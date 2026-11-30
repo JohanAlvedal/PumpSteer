@@ -104,6 +104,43 @@ const TEXT = {
     now: "Nu",
     history: "Komfort och styrning",
     historySub: "Innetemperatur mot mål – bakgrunden visar när PumpSteer bromsade eller förvärmde, och vad som är planerat framåt",
+    diag: "Diagnostik",
+    diagSub: "Hur PI-regulatorn och bromsen har jobbat",
+    copyDebug: "Kopiera felsökningsinfo",
+    copied: "Kopierat ✓",
+    dSignal: "Signalkedjan",
+    dSignalSub: "Verklig ute → vad PI vill skicka → vad som skickas. Ytan mellan PI och skickat är prisstyrningen.",
+    dPi: "PI-regulatorn",
+    dPiSub: "I-termen fryses (randigt) medan bromsen är aktiv så att värmebehovet inte glöms bort. Streckat rött = integralclamp.",
+    dBrake: "Bromsrampen",
+    dBrakeSub: "brake_factor 0–1 och fasen under. Ramp in styrs av Brake Ramp Time.",
+    dLog: "Händelselogg",
+    dLogSub: "Senaste lägesbytena i perioden, nyast först",
+    sPi: "PI vill skicka",
+    sSent: "Skickat till pumpen",
+    sBrakeArea: "Broms",
+    sPreArea: "Förvärmning",
+    sError: "Fel (mål − inne)",
+    sP: "P-term",
+    sI: "I-term",
+    sFrozen: "I fryst",
+    tError: "positivt = för kallt",
+    tP: "reagerar direkt",
+    tIof: "av clamp",
+    tDemand: "P + I",
+    tNoSafe: "ingen safe mode i perioden",
+    tThermal: "ThermalModel",
+    tSessions: "sessioner",
+    tValidated: "validerade",
+    phRampin: "Förbromsar", phBrake: "Bromsar", phHold: "Håller broms", phRampout: "Rampar ut", phPreheat: "Förvärmer", phSafe: "Säkert läge",
+    evBrake: (p, p80) => `Pris ${p} > P80 ${p80}`,
+    evPre: (m) => (m ? `Dyrt om ${m} min – rampar in` : "Dyrt snart – rampar in"),
+    evHold: (m) => (m ? `Kort billig dipp – bromsen hålls (brygga ≤ ${m} min)` : "Kort billig dipp – bromsen hålls"),
+    evRampout: "Priset tillbaka under P80 – släpper mjukt",
+    evPreheat: (p, p30) => `Billigt (${p} < P30 ${p30})`,
+    evNormal: "PI håller inne nära målet",
+    evSafe: (c) => `Indata saknas – regulatorn ${c === "held" ? "hölls (held)" : c === "reset" ? "nollställdes (reset)" : "pausad"}`,
+    noEvents: "Inga lägesbyten i perioden.",
     planned: "Planerat",
     plannedNote: "Till höger om nu: förväntad broms/förvärmning utifrån prisnivån, samma som prisplanen. Ungefärligt – styrningen kan börja bromsa lite tidigare och släpper bromsen om inne går under komfortgolvet.",
     noPrices: "Priser saknas än",
@@ -212,6 +249,43 @@ const TEXT = {
     now: "Now",
     history: "Comfort and control",
     historySub: "Indoor vs target – the background shows when PumpSteer braked or preheated, and what is planned ahead",
+    diag: "Diagnostics",
+    diagSub: "How the PI controller and the brake have worked",
+    copyDebug: "Copy debug info",
+    copied: "Copied ✓",
+    dSignal: "Signal chain",
+    dSignalSub: "Real outdoor → what PI wants to send → what is sent. The area between PI and sent is the price control.",
+    dPi: "PI controller",
+    dPiSub: "The I term is frozen (striped) while the brake is active so heat demand is not forgotten. Dashed red = integral clamp.",
+    dBrake: "Brake ramp",
+    dBrakeSub: "brake_factor 0–1 with the phase below. Ramp-in is set by Brake Ramp Time.",
+    dLog: "Event log",
+    dLogSub: "Latest mode changes in the period, newest first",
+    sPi: "PI wants to send",
+    sSent: "Sent to pump",
+    sBrakeArea: "Brake",
+    sPreArea: "Preheat",
+    sError: "Error (target − indoor)",
+    sP: "P term",
+    sI: "I term",
+    sFrozen: "I frozen",
+    tError: "positive = too cold",
+    tP: "reacts immediately",
+    tIof: "of clamp",
+    tDemand: "P + I",
+    tNoSafe: "no safe mode in the period",
+    tThermal: "ThermalModel",
+    tSessions: "sessions",
+    tValidated: "validated",
+    phRampin: "Pre-braking", phBrake: "Braking", phHold: "Holding brake", phRampout: "Ramping out", phPreheat: "Preheating", phSafe: "Safe mode",
+    evBrake: (p, p80) => `Price ${p} > P80 ${p80}`,
+    evPre: (m) => (m ? `Expensive in ${m} min – ramping in` : "Expensive soon – ramping in"),
+    evHold: (m) => (m ? `Short cheap dip – brake held (bridge ≤ ${m} min)` : "Short cheap dip – brake held"),
+    evRampout: "Price back below P80 – releasing softly",
+    evPreheat: (p, p30) => `Cheap (${p} < P30 ${p30})`,
+    evNormal: "PI holds indoor near target",
+    evSafe: (c) => `Inputs missing – controller ${c === "held" ? "held" : c === "reset" ? "reset" : "paused"}`,
+    noEvents: "No mode changes in the period.",
     planned: "Planned",
     plannedNote: "Right of now: expected brake/preheat from the price level, same as the price plan. Approximate – control may start braking slightly earlier and releases the brake if indoor drops below the comfort floor.",
     noPrices: "No prices yet",
@@ -242,6 +316,10 @@ const SAVE_COLOR = "#3ecf8e";
 
 const PHASE = { braking: "braked", pre_braking: "braked", brake_hold: "braked", preheating: "preheated" };
 const PHASE_COLOR = { braked: "rgba(255, 159, 67, 0.22)", preheated: "rgba(79, 163, 255, 0.22)" };
+// Mirrors PID_INTEGRAL_CLAMP in settings.py (display only).
+const PI_CLAMP = 6;
+const DPHASE_COLOR = { rampin: "#ffc58a", brake: "#ff9f43", hold: "#e07b1a", rampout: "#c98a4b", preheat: "#4fa3ff", safe: "#9aa3ad" };
+const STRIPE = (rgb) => `repeating-linear-gradient(135deg, rgba(${rgb}, 0.3) 0 4px, transparent 4px 9px)`;
 // Planned (not yet happened) phases: same hue, striped so they never read as history.
 const PLAN_BG = {
   braked: "repeating-linear-gradient(135deg, rgba(255, 159, 67, 0.32) 0 5px, rgba(255, 159, 67, 0.08) 5px 10px)",
@@ -274,6 +352,13 @@ class PumpSteerPanel extends HTMLElement {
     this._lastSig = null;
     this._raf = null;
     this._histHours = 24;
+    this._diagOpen = false;
+    try {
+      this._diagOpen = window.localStorage.getItem("pumpsteer.diagOpen") === "1";
+    } catch (_e) {
+      /* storage unavailable */
+    }
+    this._copied = false;
     this._helpOpen = new Set();
     this._confirm = null;
     this._onKey = (ev) => {
@@ -367,7 +452,7 @@ class PumpSteerPanel extends HTMLElement {
   _signature() {
     // Re-render only when one of our entities changed (hass updates are frequent).
     const parts = Object.values(this._ids).map((id) => this._hass.states[id]?.last_updated || "");
-    return [parts.join("|"), this._range, this._entryIndex, this._statsKey, this._narrow, !!this._stats, this._histHours, this._histKey, [...this._helpOpen].join(","), this._confirm ? this._confirm.key : ""].join("#");
+    return [parts.join("|"), this._range, this._entryIndex, this._statsKey, this._narrow, !!this._stats, this._histHours, this._histKey, this._diagOpen, this._copied, [...this._helpOpen].join(","), this._confirm ? this._confirm.key : ""].join("#");
   }
 
   async _loadStats() {
@@ -487,6 +572,16 @@ class PumpSteerPanel extends HTMLElement {
         if (this._helpOpen.has(k)) this._helpOpen.delete(k);
         else this._helpOpen.add(k);
         this._scheduleRender();
+      } else if (a === "diag") {
+        this._diagOpen = !this._diagOpen;
+        try {
+          window.localStorage.setItem("pumpsteer.diagOpen", this._diagOpen ? "1" : "0");
+        } catch (_e) {
+          /* storage unavailable */
+        }
+        this._scheduleRender();
+      } else if (a === "copydebug") {
+        await this._copyDebug();
       } else if (a === "hist") {
         this._histHours = Number(el.dataset.value);
         this._hist = null;
@@ -785,7 +880,7 @@ class PumpSteerPanel extends HTMLElement {
     return out;
   }
 
-  _lineChart(series, { t0, t1, height = 150, fixed = null, unit = "", digits = 1, bands = "" }) {
+  _lineChart(series, { t0, t1, height = 150, fixed = null, unit = "", digits = 1, bands = "", areas = [], legendExtra = "" }) {
     const vals = series.flatMap((s) => s.points.map((p) => p[1]).filter((v) => v !== null));
     if (!vals.length) return "";
     let lo = fixed ? fixed[0] : Math.min(...vals);
@@ -813,6 +908,23 @@ class PumpSteerPanel extends HTMLElement {
         return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="6 4"' : ""} vector-effect="non-scaling-stroke"></path>`;
       })
       .join("");
+    const step = (pts) => {
+      const out = [];
+      pts.forEach(([t, v], i) => {
+        if (i) out.push([t, pts[i - 1][1]]);
+        out.push([t, v]);
+      });
+      return out;
+    };
+    const areaHtml = areas
+      .map((ar) => {
+        const top = step(ar.top.filter((p) => p[1] !== null));
+        const base = step(ar.base.filter((p) => p[1] !== null)).reverse();
+        if (!top.length || !base.length) return "";
+        const pts = [...top, ...base].map(([t, v]) => `${X(t)} ${Y(v)}`).join(" L");
+        return `<path d="M${pts} Z" fill="${ar.fill}" stroke="none"></path>`;
+      })
+      .join("");
     const grid = [hi, (hi + lo) / 2, lo];
     if (lo < 0 && hi > 0) {
       const near = (g) => Math.abs(g) / (hi - lo) < 0.12;
@@ -822,14 +934,14 @@ class PumpSteerPanel extends HTMLElement {
     const gridHtml = grid
       .map((g) => `<div class="gl${g === 0 ? " zero" : ""}" style="top:${Y(g)}%"><span>${this._fmt(g, digits)}${unit}</span></div>`)
       .join("");
-    const legend = series.map((s) => `<span><i class="${s.dash ? "dash" : ""}" style="${s.dash ? `border-color:${s.color}` : `background:${s.color}`}"></i>${s.name}</span>`).join("");
+    const legend = series.filter((s) => !s.noLegend).map((s) => `<span><i class="${s.dash ? "dash" : ""}" style="${s.dash ? `border-color:${s.color}` : `background:${s.color}`}"></i>${s.name}</span>`).join("");
     return `
       <div class="lc" style="height:${height}px">
         ${bands}
         ${gridHtml}
-        <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>
+        <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">${areaHtml}${paths}</svg>
       </div>
-      <div class="legend compact">${legend}</div>`;
+      <div class="legend compact">${legend}${legendExtra}</div>`;
   }
 
   _planSlots() {
@@ -938,7 +1050,7 @@ class PumpSteerPanel extends HTMLElement {
           <div><span class="dot" style="background:${MODE_COLOR.preheating}"></span>${t.preheated} <b>${this._fmt(hours("preheated"), 1)} h</b></div>
           <div>${t.lowestIndoor} <b>${this._fmt(minIn)}°</b></div>
         </div>
-        <div class="hov">
+        <div class="hov" data-kind="comfort" data-t0="${v0}" data-t1="${v1}">
           ${chart.replace('<div class="legend compact">', `<div class="ticks">${ticks}</div><div class="legend compact">`).replace(/<\/div>\s*$/, `<span><i class="plan-key"></i>${t.planned}</span></div>`)}
           <div class="cursor" hidden></div>
           <div class="readout" hidden></div>
@@ -956,40 +1068,58 @@ class PumpSteerPanel extends HTMLElement {
   }
 
   _onHover(ev) {
+    const all = [...this.shadowRoot.querySelectorAll(".hov")];
+    if (!all.length) return;
     const box = ev && ev.composedPath().find((n) => n.classList && n.classList.contains("hov"));
-    const root = this.shadowRoot.querySelector(".hov");
-    if (!root) return;
-    const cur = root.querySelector(".cursor");
-    const out = root.querySelector(".readout");
     if (!box || !this._hist?.rows.length) {
+      all.forEach((h) => this._placeCursor(h, null, false));
+      return;
+    }
+    const AXIS = 40; // px reserved for the y-axis labels
+    const rect = box.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (ev.clientX - rect.left - AXIS) / Math.max(1, rect.width - AXIS)));
+    const t0 = Number(box.dataset.t0);
+    const t1 = Number(box.dataset.t1);
+    const tt = t0 + f * (t1 - t0);
+    // One time cursor across all charts; the readout only in the chart under the pointer.
+    all.forEach((h) => this._placeCursor(h, tt, h === box));
+  }
+
+  _placeCursor(h, tt, active) {
+    const cur = h.querySelector(".cursor");
+    const out = h.querySelector(".readout");
+    if (!cur || !out) return;
+    const t0 = Number(h.dataset.t0);
+    const t1 = Number(h.dataset.t1);
+    if (tt === null || !(tt >= t0 && tt <= t1)) {
       cur.hidden = true;
       out.hidden = true;
       return;
     }
-    const rect = root.getBoundingClientRect();
-    const AXIS = 40; // px reserved for the y-axis labels
-    const f = Math.min(1, Math.max(0, (ev.clientX - rect.left - AXIS) / Math.max(1, rect.width - AXIS)));
-    const { rows } = this._hist;
-    const view = this._view || { v0: this._hist.t0, v1: this._hist.t1, now: this._hist.t1, plan: [] };
-    const tt = view.v0 + f * (view.v1 - view.v0);
-    const t = this._t;
+    const AXIS = 40;
+    const rect = h.getBoundingClientRect();
+    const f = (tt - t0) / (t1 - t0);
     const x = AXIS + f * (rect.width - AXIS);
+    const lc = h.querySelector(".lc");
+    if (lc) {
+      // Cursor spans the plot area only, whatever sits below it.
+      cur.style.top = `${lc.offsetTop}px`;
+      cur.style.height = `${lc.offsetHeight}px`;
+      cur.style.bottom = "auto";
+    }
     cur.hidden = false;
     cur.style.left = `${x.toFixed(1)}px`;
-    out.hidden = false;
+    const html = active ? this._readout(h.dataset.kind, tt) : "";
+    out.hidden = !html;
+    if (!html) return;
     out.style.left = f > 0.55 ? "auto" : `${(x + 10).toFixed(1)}px`;
     out.style.right = f > 0.55 ? `${(rect.width - x + 10).toFixed(1)}px` : "auto";
-    if (tt > view.now) {
-      const slot = view.plan.find((p) => tt >= p.start && tt < p.end);
-      const tgt = this._futureTarget(tt, tt + 1)[0];
-      out.innerHTML = slot
-        ? `<b>${this._time(tt)} · ${t.planned}</b>
-      <div>${slot.g ? t[slot.g] : t.plannedNone}</div>
-      <div>${t.priceNow} ${this._fmt(slot.price, 2)} · ${esc(t[slot.cat] || slot.cat || "")}</div>
-      ${tgt ? `<div>${t.sTarget} ${this._fmt(tgt[1])}°</div>` : ""}`
-        : `<b>${this._time(tt)}</b><div>${t.noPrices}</div>`;
-      return;
-    }
+    out.innerHTML = html;
+  }
+
+  _rowAt(tt) {
+    const rows = this._hist?.rows || [];
+    if (!rows.length) return null;
     let lo = 0;
     let hi = rows.length - 1;
     while (lo < hi) {
@@ -997,13 +1127,301 @@ class PumpSteerPanel extends HTMLElement {
       if (rows[mid].t <= tt) lo = mid;
       else hi = mid - 1;
     }
-    const r = rows[lo];
+    return rows[lo];
+  }
+
+  _readout(kind, tt) {
+    const t = this._t;
+    const view = this._view || { now: this._hist?.t1 ?? Date.now(), plan: [] };
+    if (kind === "comfort" && tt > view.now) {
+      const slot = view.plan.find((p) => tt >= p.start && tt < p.end);
+      const tgt = this._futureTarget(tt, tt + 1)[0];
+      return slot
+        ? `<b>${this._time(tt)} · ${t.planned}</b>
+      <div>${slot.g ? t[slot.g] : t.plannedNone}</div>
+      <div>${t.priceNow} ${this._fmt(slot.price, 2)} · ${esc(t[slot.cat] || slot.cat || "")}</div>
+      ${tgt ? `<div>${t.sTarget} ${this._fmt(tgt[1])}°</div>` : ""}`
+        : `<b>${this._time(tt)}</b><div>${t.noPrices}</div>`;
+    }
+    const r = this._rowAt(tt);
+    if (!r) return "";
     const a = r.a;
-    out.innerHTML = `
-      <b>${this._time(tt)} · ${esc(t.modes[a.mode] || a.mode || "")}</b>
+    const head = `<b>${this._time(tt)} · ${esc(t.modes[a.mode] || a.mode || "")}</b>`;
+    if (kind === "signal") {
+      const off = num(a.price_offset_c) ?? 0;
+      return `${head}
+      <div>${t.sOutdoor} ${this._fmt(a.outdoor_temperature)}° · PI ${this._fmt(r.s === null ? null : r.s - off)}°</div>
+      <div>${t.sSent} ${this._fmt(r.s)}° (${off >= 0 ? "+" : ""}${this._fmt(off)}°)</div>`;
+    }
+    if (kind === "pi") {
+      const i = num(a.pi_i_term);
+      return `${head}
+      <div>${t.sError} ${this._fmt(a.pi_error_c, 2)}°</div>
+      <div>P ${this._fmt(a.pi_p_term, 2)} · I ${this._fmt(i, 2)}${(num(a.brake_factor) ?? 0) > 0 ? ` (${t.sFrozen.toLowerCase()})` : ""}${i === null ? "" : ` · ${Math.round((Math.abs(i) / PI_CLAMP) * 100)} % ${t.tIof}`}</div>`;
+    }
+    if (kind === "brake") {
+      const ph = this._phaseOf(a);
+      return `${head}
+      <div>brake_factor ${this._fmt(a.brake_factor, 2)}${ph ? ` · ${this._phaseName(ph)}` : ""}</div>`;
+    }
+    return `${head}
       <div>${t.sIndoor} ${this._fmt(a.indoor_temperature)}° · ${t.sTarget} ${this._fmt(a.target_temperature)}°</div>
       <div>${t.sFake} ${this._fmt(r.s)}° · ${t.sOutdoor} ${this._fmt(a.outdoor_temperature)}°</div>
       <div>${t.priceNow} ${this._fmt(a.current_price, 2)}</div>`;
+  }
+
+  _phaseOf(a) {
+    const bf = num(a.brake_factor) ?? 0;
+    switch (a.mode) {
+      case "pre_braking":
+        return "rampin";
+      case "braking":
+        return "brake";
+      case "brake_hold":
+        return "hold";
+      case "preheating":
+        return "preheat";
+      case "safe_mode":
+        return "safe";
+      default:
+        return bf > 0.001 ? "rampout" : null;
+    }
+  }
+
+  _phaseName(ph) {
+    const t = this._t;
+    return { rampin: t.phRampin, brake: t.phBrake, hold: t.phHold, rampout: t.phRampout, preheat: t.phPreheat, safe: t.phSafe }[ph] || "";
+  }
+
+  _diagSection() {
+    const t = this._t;
+    const head = `
+      <div class="row-head" style="margin-bottom:0">
+        <button class="diag-toggle" data-action="diag" aria-expanded="${this._diagOpen}">
+          <span class="chev">${this._diagOpen ? "▾" : "▸"}</span>
+          <span><span class="diag-title">${t.diag}</span><span class="small muted">${t.diagSub}</span></span>
+        </button>
+        <button class="seg-btn diag-copy" data-action="copydebug">${this._copied ? t.copied : t.copyDebug}</button>
+      </div>`;
+    if (!this._diagOpen) return `<section class="card">${head}</section>`;
+    const h = this._hist;
+    if (!h) return `<section class="card">${head}<div class="muted" style="margin-top:12px">${t.loading}</div></section>`;
+    if (!h.rows.length) return `<section class="card">${head}<div class="muted" style="margin-top:12px">${t.noHist}</div></section>`;
+
+    const R = h.rows;
+    const d0 = h.t0;
+    const d1 = h.t1;
+    const span = d1 - d0;
+    const a = this._state("control")?.attributes || {};
+    const pct = (x) => (((Math.min(d1, Math.max(d0, x)) - d0) / span) * 100).toFixed(3);
+    const runs = (key) => {
+      const out = [];
+      R.forEach((r) => {
+        const g = key(r);
+        const last = out[out.length - 1];
+        if (last && last.g === g) return;
+        if (last) last.end = r.t;
+        out.push({ g, start: r.t, end: d1, r });
+      });
+      return out;
+    };
+    const ticks = this._ticks(d0, d1)
+      .map((k) => `<span style="left:${k.left.toFixed(2)}%">${k.label}</span>`)
+      .join("");
+    const sw = (bg) => `<span><i style="background:${bg}"></i>`;
+    const wrap = (kind, title, sub, chart, extra = "") => `
+      <div class="diag-block">
+        <h3>${title}</h3>
+        <div class="small muted">${sub}</div>
+        <div class="hov" data-kind="${kind}" data-t0="${d0}" data-t1="${d1}">
+          ${chart.replace('<div class="legend compact">', `${extra}<div class="ticks">${ticks}</div><div class="legend compact">`)}
+          <div class="cursor" hidden></div>
+          <div class="readout" hidden></div>
+        </div>
+      </div>`;
+
+    // 1. Signal chain: outdoor, PI signal (sent − price offset), sent.
+    const piPts = R.map((r) => [r.t, r.s === null ? null : r.s - (num(r.a.price_offset_c) ?? 0)]);
+    const sentPts = R.map((r) => [r.t, r.s]);
+    const signal = this._lineChart(
+      [
+        { name: t.sOutdoor, color: "#8a94a3", points: R.map((r) => [r.t, num(r.a.outdoor_temperature)]), width: 1.5, end: d1 },
+        { name: t.sPi, color: "#b48cff", points: piPts, dash: true, end: d1 },
+        { name: t.sSent, color: "var(--primary-text-color)", points: sentPts, width: 2.2, end: d1 },
+      ],
+      {
+        t0: d0,
+        t1: d1,
+        height: 200,
+        unit: "°",
+        digits: 0,
+        areas: [
+          { fill: "rgba(255, 159, 67, 0.35)", top: R.map((r, i) => [r.t, sentPts[i][1] === null || piPts[i][1] === null ? null : Math.max(sentPts[i][1], piPts[i][1])]), base: piPts },
+          { fill: "rgba(79, 163, 255, 0.4)", top: R.map((r, i) => [r.t, sentPts[i][1] === null || piPts[i][1] === null ? null : Math.min(sentPts[i][1], piPts[i][1])]), base: piPts },
+        ],
+        legendExtra: `${sw("rgba(255, 159, 67, 0.5)")}${t.sBrakeArea}</span>${sw("rgba(79, 163, 255, 0.5)")}${t.sPreArea}</span>`,
+      }
+    );
+
+    // 2. PI terms. The integral is frozen whenever brake_factor > 0.
+    const frozen = runs((r) => (num(r.a.brake_factor) ?? 0) > 0)
+      .filter((r) => r.g)
+      .map((r) => `<div class="phase" style="left:${pct(r.start)}%;width:${(pct(r.end) - pct(r.start)).toFixed(3)}%;background:${STRIPE("180, 140, 255")}" title="${esc(`${t.sFrozen} ${this._time(r.start)}–${this._time(r.end)}`)}"></div>`)
+      .join("");
+    const piVals = R.flatMap((r) => [num(r.a.pi_error_c), num(r.a.pi_p_term), num(r.a.pi_i_term)]).filter((v) => v !== null);
+    const piMax = Math.max(PI_CLAMP, ...piVals.map(Math.abs)) * 1.1;
+    const pi = this._lineChart(
+      [
+        { name: "+clamp", color: "#ff6b6b", points: [[d0, PI_CLAMP]], dash: true, width: 1, noLegend: true },
+        { name: "−clamp", color: "#ff6b6b", points: [[d0, -PI_CLAMP]], dash: true, width: 1, noLegend: true },
+        { name: t.sP, color: "#4dd0e1", points: R.map((r) => [r.t, num(r.a.pi_p_term)]), width: 1.8, end: d1 },
+        { name: t.sError, color: "var(--primary-text-color)", points: R.map((r) => [r.t, num(r.a.pi_error_c)]), width: 2, end: d1 },
+      ],
+      {
+        t0: d0,
+        t1: d1,
+        height: 180,
+        fixed: [-piMax, piMax],
+        digits: 1,
+        bands: frozen,
+        areas: [{ fill: "rgba(180, 140, 255, 0.35)", top: R.map((r) => [r.t, num(r.a.pi_i_term)]), base: R.map((r) => [r.t, 0]) }],
+        legendExtra: `${sw("rgba(180, 140, 255, 0.5)")}${t.sI}</span>${sw(STRIPE("180, 140, 255"))}${t.sFrozen}</span>`,
+      }
+    );
+
+    // 3. Brake ramp with a phase strip.
+    const phaseRuns = runs((r) => this._phaseOf(r.a)).filter((r) => r.g);
+    const strip = `<div class="pstrip">${phaseRuns
+      .map((r) => `<div style="left:${pct(r.start)}%;width:${Math.max(0.2, pct(r.end) - pct(r.start)).toFixed(3)}%;background:${DPHASE_COLOR[r.g]}" title="${esc(`${this._phaseName(r.g)} ${this._time(r.start)}–${this._time(r.end)}`)}"></div>`)
+      .join("")}</div>`;
+    const bfPts = R.map((r) => [r.t, num(r.a.brake_factor) ?? 0]);
+    const brake = this._lineChart([{ name: "brake_factor", color: MODE_COLOR.braking, points: bfPts, width: 2, end: d1 }], {
+      t0: d0,
+      t1: d1,
+      height: 110,
+      fixed: [-0.05, 1.08],
+      digits: 1,
+      areas: [{ fill: "rgba(255, 159, 67, 0.3)", top: bfPts, base: R.map((r) => [r.t, 0]) }],
+      legendExtra: ["rampin", "brake", "hold", "rampout", "preheat", "safe"].map((k) => `${sw(DPHASE_COLOR[k])}${this._phaseName(k)}</span>`).join(""),
+    });
+
+    // Tiles from the current state.
+    const iNow = num(a.pi_i_term);
+    const ipct = iNow === null ? null : Math.min(100, Math.round((Math.abs(iNow) / PI_CLAMP) * 100));
+    const safeRows = R.filter((r) => r.a.mode === "safe_mode");
+    const lastSafe = safeRows[safeRows.length - 1];
+    const bar = (w, c) => `<div class="mbar"><div style="width:${w}%;background:${c}"></div></div>`;
+    const tile = (cap, val, sub, extra = "") => `<div class="dtile"><div class="cap">${cap}</div><div class="dval">${val}</div><div class="small muted">${sub}</div>${extra}</div>`;
+    const phNow = this._phaseOf(a);
+    const tiles = [
+      tile(t.sError, `${this._fmt(a.pi_error_c, 2)}°`, t.tError),
+      tile(t.sP, this._fmt(a.pi_p_term, 2), t.tP),
+      tile(t.sI, this._fmt(iNow, 2), ipct === null ? "–" : `${ipct} % ${t.tIof} ±${PI_CLAMP}`, ipct === null ? "" : bar(ipct, ipct > 80 ? "#ff6b6b" : "#b48cff")),
+      tile("Heating demand", `${this._fmt(a.heating_demand_c, 2)}°`, t.tDemand),
+      tile("Brake factor", this._fmt(a.brake_factor, 2), phNow ? this._phaseName(phNow) : esc(t.modes[a.mode] || a.mode || "")),
+      tile("controller_state", lastSafe ? esc(lastSafe.a.controller_state || "–") : "–", lastSafe ? `${t.phSafe} ${this._time(lastSafe.t)}` : t.tNoSafe),
+      tile(
+        t.tThermal,
+        `${this._fmt(a.thermal_confidence_percent, 0)} %`,
+        `${this._fmt(a.thermal_learning_sessions, 0)} ${t.tSessions} · ${this._fmt(a.thermal_validated_sessions, 0)} ${t.tValidated}${num(a.thermal_prediction_mae_c) !== null ? ` · MAE ${this._fmt(a.thermal_prediction_mae_c, 2)}°` : ""}`,
+        bar(Math.min(100, num(a.thermal_confidence_percent) ?? 0), "#3ecf8e")
+      ),
+    ].join("");
+
+    // Event log: mode changes (ramp-out split from normal), newest first.
+    const evKey = (r) => `${r.a.mode}|${this._phaseOf(r.a) === "rampout" ? "out" : ""}`;
+    const detail = (r) => {
+      const x = r.a;
+      switch (x.mode) {
+        case "braking":
+          return t.evBrake(this._fmt(x.current_price, 2), this._fmt(x.p80, 2));
+        case "pre_braking":
+          return t.evPre(num(x.minutes_until_expensive) !== null ? Math.round(num(x.minutes_until_expensive)) : null);
+        case "brake_hold":
+          return t.evHold(num(x.bridge_limit_minutes) !== null ? Math.round(num(x.bridge_limit_minutes)) : null);
+        case "preheating":
+          return t.evPreheat(this._fmt(x.current_price, 2), this._fmt(x.p30, 2));
+        case "safe_mode":
+          return t.evSafe(x.controller_state);
+        case "normal":
+          return this._phaseOf(x) === "rampout" ? t.evRampout : t.evNormal;
+        default:
+          return "";
+      }
+    };
+    const events = runs(evKey)
+      .slice(1) // the first run started before the period
+      .reverse()
+      .slice(0, 15)
+      .map((ev) => {
+        const ph = this._phaseOf(ev.r.a);
+        const color = ph ? DPHASE_COLOR[ph] : "#3ecf8e";
+        const name = ph === "rampout" ? t.phRampout : t.modes[ev.r.a.mode] || ev.r.a.mode || "";
+        return `<div class="ev"><span class="evt">${this._time(ev.start)}</span><span class="dot" style="background:${color}"></span><b>${esc(name)}</b><span class="muted">${esc(detail(ev.r))}</span></div>`;
+      })
+      .join("");
+
+    return `
+      <section class="card">
+        ${head}
+        <div class="diag-body">
+          <div class="dtiles">${tiles}</div>
+          ${wrap("signal", t.dSignal, t.dSignalSub, signal)}
+          ${wrap("pi", t.dPi, t.dPiSub, pi)}
+          ${wrap("brake", t.dBrake, t.dBrakeSub, brake, strip)}
+          <div class="diag-block">
+            <h3>${t.dLog}</h3>
+            <div class="small muted">${t.dLogSub}</div>
+            <div class="evlog">${events || `<div class="muted" style="padding:8px 0">${t.noEvents}</div>`}</div>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  async _copyDebug() {
+    const a = { ...(this._state("control")?.attributes || {}) };
+    delete a.price_plan;
+    const st = (k) => this._state(k)?.state ?? null;
+    const info = {
+      captured: new Date().toISOString(),
+      state: this._state("control")?.state ?? null,
+      settings: {
+        target_temperature: st("target_temperature"),
+        aggressiveness: st("aggressiveness"),
+        house_inertia: st("house_inertia"),
+        summer_threshold: st("summer_threshold"),
+        preheat: st("preheat"),
+        holiday: st("holiday"),
+      },
+      attributes: a,
+    };
+    const text = JSON.stringify(info, null, 2);
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch (_e) {
+      // Fallback for non-secure (http) origins where the clipboard API is missing.
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      this.shadowRoot.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch (_e2) {
+        ok = false;
+      }
+      ta.remove();
+    }
+    if (!ok) return;
+    this._copied = true;
+    this._scheduleRender();
+    setTimeout(() => {
+      this._copied = false;
+      this._scheduleRender();
+    }, 2000);
   }
 
   _holidayDates() {
@@ -1290,6 +1708,7 @@ class PumpSteerPanel extends HTMLElement {
             </section>
             ${this._historySection()}
             ${this._savingsSection()}
+            ${this._diagSection()}
           </main>
           <aside>
             ${this._settings()}
@@ -1428,6 +1847,27 @@ class PumpSteerPanel extends HTMLElement {
       .phase.nodata span { font-size: 11px; color: var(--secondary-text-color); padding-bottom: 4px; white-space: nowrap; }
       .lc .nowline { top: -6px; }
       .lc .nowline span { top: -14px; }
+      .diag-toggle { background: none; border: 0; color: inherit; font: inherit; padding: 6px 0; min-height: 44px; display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left; }
+      .diag-toggle .chev { width: 14px; color: var(--secondary-text-color); }
+      .diag-title { display: block; font-size: 16px; font-weight: 600; }
+      .diag-toggle .small { display: block; }
+      .diag-copy { background: var(--ps-track); }
+      .diag-body { display: flex; flex-direction: column; gap: 24px; margin-top: 14px; }
+      .diag-block h3 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+      .diag-block .hov { margin-top: 10px; }
+      .dtiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+      .dtile { background: var(--ps-track); border-radius: 10px; padding: 10px 12px; }
+      .dval { font-size: 20px; font-weight: 600; margin: 2px 0; white-space: nowrap; }
+      .mbar { height: 4px; background: var(--divider-color); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+      .mbar div { height: 100%; border-radius: 2px; }
+      .pstrip { position: relative; height: 10px; margin: 6px 0 0 40px; border-radius: 3px; overflow: hidden; background: var(--ps-track); }
+      .pstrip div { position: absolute; top: 0; bottom: 0; }
+      .evlog { margin-top: 8px; border-top: 1px solid var(--divider-color); }
+      .ev { display: grid; grid-template-columns: 52px 10px minmax(0, 150px) minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--divider-color); font-size: 13px; }
+      .ev b { font-weight: 600; }
+      .evt { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+      .ev .dot { width: 10px; height: 10px; border-radius: 50%; }
+      @media (max-width: 600px) { .ev { grid-template-columns: 46px 10px minmax(0, 1fr); } .ev .muted { grid-column: 3; } }
       .legend i.plan-key { background: repeating-linear-gradient(135deg, var(--secondary-text-color) 0 3px, transparent 3px 6px); }
       .hist-sum { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--secondary-text-color); margin-bottom: 14px; }
       .hist-sum b { color: var(--primary-text-color); font-weight: 600; margin-left: 4px; }

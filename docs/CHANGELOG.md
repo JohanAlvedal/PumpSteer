@@ -19,6 +19,14 @@ Versions follow [Semantic Versioning](https://semver.org/).
   level, same simple rule as the price plan) and the target ahead. Areas
   without published prices are marked. No indoor forecast yet.
 
+### Added
+- Panel: collapsible **Diagnostics** section at the bottom (closed by default,
+  remembered per browser): current PI/brake tiles, signal chain (outdoor → PI
+  signal → sent, with the price share shaded), PI terms with frozen-integral
+  periods and clamp, brake ramp with phase strip, an event log of mode changes,
+  and a **Copy debug info** button for issue reports. All read from the
+  recorded history of `sensor.pumpsteer`; no new entities or attributes.
+
 ### Fixed
 - Thermal confidence is now judged against the size of the drops being predicted, not a fixed 1 °C. A house that barely cools during braking could previously show over 90 % confidence while the prediction error was twice the actual drop. The validation score is now `1 − MAE / mean actual drop` (scale never below the 0.1 °C sensor resolution), and confidence is capped between 50 % and 100 % by that score.
 - Predictions are only validated against sessions of at least 60 minutes with an actual drop of at least 0.1 °C (or a predicted drop of at least 0.3 °C). Shorter sessions still count as learning sessions but mostly measure sensor quantization.

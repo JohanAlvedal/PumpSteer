@@ -50,6 +50,15 @@ The page shows:
 - aggressiveness, target temperature, summer threshold, preheat, holiday mode
   and Brake Ramp Time, each with a **?** explaining what it does
 
+The comfort chart is centred on now: history to the left, planned
+brake/preheat (striped, from the price level) and the target to the right.
+
+At the bottom, **Diagnostics** (collapsed by default) shows how the PI
+controller and the brake have worked over the same period: signal chain,
+P/I terms with frozen-integral periods, brake ramp, an event log and a
+**Copy debug info** button that copies the current attributes and settings as
+JSON — paste it into a GitHub issue.
+
 Turning on holiday mode from the panel asks for confirmation first, since it
 lowers the target to 17 °C. The dialog can also schedule a period using
 `datetime.pumpsteer_holiday_start` / `datetime.pumpsteer_holiday_end`.
