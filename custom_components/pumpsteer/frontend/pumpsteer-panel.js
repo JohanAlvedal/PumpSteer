@@ -103,7 +103,11 @@ const TEXT = {
     loading: "Laddar…",
     now: "Nu",
     history: "Komfort och styrning",
-    historySub: "Innetemperatur mot mål – bakgrunden visar när PumpSteer bromsade eller förvärmde",
+    historySub: "Innetemperatur mot mål – bakgrunden visar när PumpSteer bromsade eller förvärmde, och vad som är planerat framåt",
+    planned: "Planerat",
+    plannedNote: "Till höger om nu: förväntad broms/förvärmning utifrån prisnivån, samma som prisplanen. Ungefärligt – styrningen kan börja bromsa lite tidigare och släpper bromsen om inne går under komfortgolvet.",
+    noPrices: "Priser saknas än",
+    plannedNone: "Inget planerat",
     braked: "Bromsade",
     preheated: "Förvärmde",
     lowestIndoor: "Lägsta inne",
@@ -207,7 +211,11 @@ const TEXT = {
     loading: "Loading…",
     now: "Now",
     history: "Comfort and control",
-    historySub: "Indoor vs target – the background shows when PumpSteer braked or preheated",
+    historySub: "Indoor vs target – the background shows when PumpSteer braked or preheated, and what is planned ahead",
+    planned: "Planned",
+    plannedNote: "Right of now: expected brake/preheat from the price level, same as the price plan. Approximate – control may start braking slightly earlier and releases the brake if indoor drops below the comfort floor.",
+    noPrices: "No prices yet",
+    plannedNone: "Nothing planned",
     braked: "Braked",
     preheated: "Preheated",
     lowestIndoor: "Lowest indoor",
@@ -234,6 +242,11 @@ const SAVE_COLOR = "#3ecf8e";
 
 const PHASE = { braking: "braked", pre_braking: "braked", brake_hold: "braked", preheating: "preheated" };
 const PHASE_COLOR = { braked: "rgba(255, 159, 67, 0.22)", preheated: "rgba(79, 163, 255, 0.22)" };
+// Planned (not yet happened) phases: same hue, striped so they never read as history.
+const PLAN_BG = {
+  braked: "repeating-linear-gradient(135deg, rgba(255, 159, 67, 0.32) 0 5px, rgba(255, 159, 67, 0.08) 5px 10px)",
+  preheated: "repeating-linear-gradient(135deg, rgba(79, 163, 255, 0.32) 0 5px, rgba(79, 163, 255, 0.08) 5px 10px)",
+};
 
 const toLocalInput = (d) => {
   const p = (n) => String(n).padStart(2, "0");
@@ -719,7 +732,8 @@ class PumpSteerPanel extends HTMLElement {
     if (this._histKey === key) return;
     this._histLoading = true;
     const t1 = Date.now();
-    const t0 = t1 - this._histHours * 3600000;
+    // The window is centred on now: half history, half plan.
+    const t0 = t1 - (this._histHours / 2) * 3600000;
     try {
       const res = await this._hass.callWS({
         type: "history/history_during_period",
@@ -795,7 +809,7 @@ class PumpSteerPanel extends HTMLElement {
           d += open ? ` H${X(t)} V${Y(v)}` : ` M${X(t)} ${Y(v)}`;
           open = true;
         });
-        if (open) d += ` H1000`;
+        if (open) d += ` H${s.end != null ? X(Math.min(s.end, t1)) : 1000}`;
         return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="6 4"' : ""} vector-effect="non-scaling-stroke"></path>`;
       })
       .join("");
@@ -818,6 +832,37 @@ class PumpSteerPanel extends HTMLElement {
       <div class="legend compact">${legend}</div>`;
   }
 
+  _planSlots() {
+    const a = this._state("control")?.attributes || {};
+    const plan = Array.isArray(a.price_plan) ? a.price_plan : [];
+    const preheatOn = this._state("preheat")?.state === "on";
+    const starts = plan.map((p) => new Date(p.start).getTime());
+    const slotMs = starts.length > 1 ? starts[1] - starts[0] : 3600000;
+    return plan
+      .map((p, i) => ({
+        start: starts[i],
+        end: i + 1 < starts.length ? starts[i + 1] : starts[i] + slotMs,
+        price: num(p.price),
+        cat: p.category,
+        g: p.category === "expensive" ? "braked" : p.category === "cheap" && preheatOn ? "preheated" : null,
+      }))
+      .filter((p) => Number.isFinite(p.start));
+  }
+
+  _futureTarget(from, to) {
+    // Target ahead: the number entity, or HOLIDAY_TEMP while holiday applies.
+    const base = num(this._state("target_temperature")?.state) ?? num(this._state("control")?.attributes?.target_temperature);
+    if (base === null) return [];
+    const hol = this._holidayDates();
+    const manualHoliday = this._state("holiday")?.state === "on" && !hol;
+    const at = (x) => (manualHoliday || (hol && x >= hol.start.getTime() && x < hol.end.getTime()) ? HOLIDAY_TEMP : base);
+    const pts = [[from, at(from)]];
+    if (hol) {
+      [hol.start.getTime(), hol.end.getTime()].filter((x) => x > from && x < to).forEach((x) => pts.push([x, at(x)]));
+    }
+    return pts;
+  }
+
   _historySection() {
     const t = this._t;
     const hh = [24, 48]
@@ -831,7 +876,14 @@ class PumpSteerPanel extends HTMLElement {
       body = `<div class="muted">${t.noHist}</div>`;
     } else {
       const R = h.rows;
-      const span = h.t1 - h.t0;
+      const now = Date.now();
+      const half = (this._histHours / 2) * 3600000;
+      const v0 = now - half;
+      const v1 = now + half;
+      const span = v1 - v0;
+      const pct = (x) => (((Math.min(v1, Math.max(v0, x)) - v0) / span) * 100).toFixed(3);
+      const band = (start, end, bg, cls, label) =>
+        end > start ? `<div class="phase${cls}" style="left:${pct(start)}%;width:${(pct(end) - pct(start)).toFixed(3)}%;background:${bg}" title="${esc(label)}"></div>` : "";
       // Group consecutive rows into control phases (braking, preheating, ...).
       const runs = [];
       R.forEach((r) => {
@@ -842,25 +894,42 @@ class PumpSteerPanel extends HTMLElement {
         runs.push({ g, start: r.t, end: h.t1 });
       });
       const hours = (g) => runs.filter((r) => r.g === g).reduce((acc, r) => acc + (r.end - r.start), 0) / 3600000;
-      const bands = runs
+      const past = runs
         .filter((r) => r.g)
-        .map((r) => {
-          const left = ((r.start - h.t0) / span) * 100;
-          const w = ((r.end - r.start) / span) * 100;
-          const label = `${t[r.g]} ${this._time(r.start)}–${this._time(r.end)}`;
-          return `<div class="phase" style="left:${left.toFixed(3)}%;width:${w.toFixed(3)}%;background:${PHASE_COLOR[r.g]}" title="${esc(label)}"></div>`;
-        })
+        .map((r) => band(r.start, r.end, PHASE_COLOR[r.g], "", `${t[r.g]} ${this._time(r.start)}–${this._time(r.end)}`))
         .join("");
+      // Planned phases: same simple rule as the price plan (expensive = brake,
+      // cheap = preheat when the preheat switch is on). Display only.
+      const plan = this._planSlots();
+      const futureRuns = [];
+      plan.forEach((p) => {
+        const g = p.g;
+        const last = futureRuns[futureRuns.length - 1];
+        if (last && last.g === g && last.end === p.start) {
+          last.end = p.end;
+          return;
+        }
+        futureRuns.push({ g, start: p.start, end: p.end });
+      });
+      const planEnd = plan.length ? plan[plan.length - 1].end : now;
+      const future =
+        futureRuns
+          .filter((r) => r.g && r.end > now)
+          .map((r) => band(Math.max(r.start, now), r.end, PLAN_BG[r.g], " plan", `${t.planned}: ${t[r.g]} ${this._time(r.start)}–${this._time(r.end)}`))
+          .join("") +
+        (planEnd < v1 ? `<div class="phase nodata" style="left:${pct(planEnd)}%;width:${(100 - pct(planEnd)).toFixed(3)}%"><span>${t.noPrices}</span></div>` : "");
+      const nowLine = `<div class="nowline" style="left:${pct(now)}%"><span>${t.now} ${this._time(now)}</span></div>`;
       const indoorVals = R.map((r) => num(r.a.indoor_temperature)).filter((v) => v !== null);
       const minIn = indoorVals.length ? Math.min(...indoorVals) : null;
       const chart = this._lineChart(
         [
-          { name: t.sIndoor, color: "var(--primary-text-color)", points: R.map((r) => [r.t, num(r.a.indoor_temperature)]), width: 2.5 },
-          { name: t.sTarget, color: "#3ecf8e", points: R.map((r) => [r.t, num(r.a.target_temperature)]), dash: true },
+          { name: t.sIndoor, color: "var(--primary-text-color)", points: R.map((r) => [r.t, num(r.a.indoor_temperature)]), width: 2.5, end: h.t1 },
+          { name: t.sTarget, color: "#3ecf8e", points: [...R.map((r) => [r.t, num(r.a.target_temperature)]), ...this._futureTarget(h.t1, v1)], dash: true },
         ],
-        { t0: h.t0, t1: h.t1, height: 220, unit: "°", bands }
+        { t0: v0, t1: v1, height: 220, unit: "°", bands: past + future + nowLine }
       );
-      const ticks = this._ticks(h.t0, h.t1)
+      this._view = { v0, v1, now, plan };
+      const ticks = this._ticks(v0, v1)
         .map((k) => `<span style="left:${k.left.toFixed(2)}%">${k.label}</span>`)
         .join("");
       body = `
@@ -870,10 +939,11 @@ class PumpSteerPanel extends HTMLElement {
           <div>${t.lowestIndoor} <b>${this._fmt(minIn)}°</b></div>
         </div>
         <div class="hov">
-          ${chart.replace('<div class="legend compact">', `<div class="ticks">${ticks}</div><div class="legend compact">`)}
+          ${chart.replace('<div class="legend compact">', `<div class="ticks">${ticks}</div><div class="legend compact">`).replace(/<\/div>\s*$/, `<span><i class="plan-key"></i>${t.planned}</span></div>`)}
           <div class="cursor" hidden></div>
           <div class="readout" hidden></div>
-        </div>`;
+        </div>
+        <div class="small muted" style="margin-top:8px">${t.plannedNote}</div>`;
     }
     return `
       <section class="card">
@@ -899,8 +969,27 @@ class PumpSteerPanel extends HTMLElement {
     const rect = root.getBoundingClientRect();
     const AXIS = 40; // px reserved for the y-axis labels
     const f = Math.min(1, Math.max(0, (ev.clientX - rect.left - AXIS) / Math.max(1, rect.width - AXIS)));
-    const { t0, t1, rows } = this._hist;
-    const tt = t0 + f * (t1 - t0);
+    const { rows } = this._hist;
+    const view = this._view || { v0: this._hist.t0, v1: this._hist.t1, now: this._hist.t1, plan: [] };
+    const tt = view.v0 + f * (view.v1 - view.v0);
+    const t = this._t;
+    const x = AXIS + f * (rect.width - AXIS);
+    cur.hidden = false;
+    cur.style.left = `${x.toFixed(1)}px`;
+    out.hidden = false;
+    out.style.left = f > 0.55 ? "auto" : `${(x + 10).toFixed(1)}px`;
+    out.style.right = f > 0.55 ? `${(rect.width - x + 10).toFixed(1)}px` : "auto";
+    if (tt > view.now) {
+      const slot = view.plan.find((p) => tt >= p.start && tt < p.end);
+      const tgt = this._futureTarget(tt, tt + 1)[0];
+      out.innerHTML = slot
+        ? `<b>${this._time(tt)} · ${t.planned}</b>
+      <div>${slot.g ? t[slot.g] : t.plannedNone}</div>
+      <div>${t.priceNow} ${this._fmt(slot.price, 2)} · ${esc(t[slot.cat] || slot.cat || "")}</div>
+      ${tgt ? `<div>${t.sTarget} ${this._fmt(tgt[1])}°</div>` : ""}`
+        : `<b>${this._time(tt)}</b><div>${t.noPrices}</div>`;
+      return;
+    }
     let lo = 0;
     let hi = rows.length - 1;
     while (lo < hi) {
@@ -909,14 +998,7 @@ class PumpSteerPanel extends HTMLElement {
       else hi = mid - 1;
     }
     const r = rows[lo];
-    const t = this._t;
     const a = r.a;
-    cur.hidden = false;
-    const x = AXIS + f * (rect.width - AXIS);
-    cur.style.left = `${x.toFixed(1)}px`;
-    out.hidden = false;
-    out.style.left = f > 0.55 ? "auto" : `${(x + 10).toFixed(1)}px`;
-    out.style.right = f > 0.55 ? `${(rect.width - x + 10).toFixed(1)}px` : "auto";
     out.innerHTML = `
       <b>${this._time(tt)} · ${esc(t.modes[a.mode] || a.mode || "")}</b>
       <div>${t.sIndoor} ${this._fmt(a.indoor_temperature)}° · ${t.sTarget} ${this._fmt(a.target_temperature)}°</div>
@@ -1342,6 +1424,11 @@ class PumpSteerPanel extends HTMLElement {
       .lc { position: relative; margin-left: 40px; }
       .lc svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
       .phase { position: absolute; top: 0; bottom: 0; }
+      .phase.nodata { background: repeating-linear-gradient(135deg, var(--ps-track) 0 4px, transparent 4px 10px); opacity: .6; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+      .phase.nodata span { font-size: 11px; color: var(--secondary-text-color); padding-bottom: 4px; white-space: nowrap; }
+      .lc .nowline { top: -6px; }
+      .lc .nowline span { top: -14px; }
+      .legend i.plan-key { background: repeating-linear-gradient(135deg, var(--secondary-text-color) 0 3px, transparent 3px 6px); }
       .hist-sum { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--secondary-text-color); margin-bottom: 14px; }
       .hist-sum b { color: var(--primary-text-color); font-weight: 600; margin-left: 4px; }
       .hist-sum .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }

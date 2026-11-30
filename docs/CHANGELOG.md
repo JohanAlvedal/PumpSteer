@@ -13,6 +13,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Panel: the comfort chart is centred on now. Left of now shows history as
+  before; right of now shows planned brake/preheat (striped, from the price
+  level, same simple rule as the price plan) and the target ahead. Areas
+  without published prices are marked. No indoor forecast yet.
+
 ### Fixed
 - Thermal confidence is now judged against the size of the drops being predicted, not a fixed 1 °C. A house that barely cools during braking could previously show over 90 % confidence while the prediction error was twice the actual drop. The validation score is now `1 − MAE / mean actual drop` (scale never below the 0.1 °C sensor resolution), and confidence is capped between 50 % and 100 % by that score.
 - Predictions are only validated against sessions of at least 60 minutes with an actual drop of at least 0.1 °C (or a predicted drop of at least 0.3 °C). Shorter sessions still count as learning sessions but mostly measure sensor quantization.
