@@ -99,9 +99,8 @@ class OhmigoRelayGuard:
             return not interrupted and check()
 
         cfg = {**self.entry.data, **self.entry.options}
-        sources = [
-            cfg[k] for k in (*INDOOR_KEYS, "real_outdoor_entity") if cfg.get(k)
-        ]
+        keys = (*INDOOR_KEYS, "real_outdoor_entity")
+        sources = [cfg[k] for k in keys if cfg.get(k)]
         unsubscribe = (
             async_track_state_change_event(self.hass, sources, changed)
             if sources
