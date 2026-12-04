@@ -195,8 +195,8 @@ def test_source_mix_change_cancels_thermal_validation_and_clears_on_error(
     assert indoor_entity.extra_state_attributes is None
 
 
-def test_options_flow_validates_additional_indoor_sensors_and_weights(control):
-    controller, states, _ = control
+def test_options_flow_validates_additional_indoor_sensors_and_weights(request):
+    controller, states, _ = request.getfixturevalue("control")
     states["sensor.price_today"] = SimpleNamespace(state="1.0", attributes={})
     states["sensor.price_tomorrow"] = SimpleNamespace(state="1.0", attributes={})
     states["sensor.room2"] = SimpleNamespace(state="21.0", attributes={})

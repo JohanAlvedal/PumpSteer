@@ -100,9 +100,7 @@ class OhmigoRelayGuard:
 
         cfg = {**self.entry.data, **self.entry.options}
         sources = [
-            cfg[key]
-            for key in (*INDOOR_KEYS, "real_outdoor_entity")
-            if cfg.get(key)
+            cfg[k] for k in (*INDOOR_KEYS, "real_outdoor_entity") if cfg.get(k)
         ]
         unsubscribe = (
             async_track_state_change_event(self.hass, sources, changed)
