@@ -42,6 +42,7 @@ In **Configure**, you can optionally add up to two additional indoor temperature
 
 - **Single-sensor compatibility:** When only the primary indoor sensor is configured, PumpSteer uses it directly with weight `1.0`.
 - **Automatic re-weighting:** When multiple indoor sensors are configured, PumpSteer calculates the weighted average over currently valid sensors. If one sensor becomes unavailable or invalid, its weight is automatically redistributed proportionally among the remaining active sensors. Safe mode is entered only if all configured indoor sensors are unavailable.
+- **Mid-cycle mix changes:** If an indoor sensor drops out or recovers while a control update or output write is in progress, PumpSteer treats the changed sensor mix as an interrupted input and temporarily enters Safe Mode until the next control cycle.
 - **Template attributes on `indoor_temperature`:** The existing `indoor_temperature` entity exposes `configured_sensors`, `active_sensors`, `configured_weights`, `effective_weights`, and `sensors` (each entry containing `entity_id`, `configured_weight`, `effective_weight`, and `active`), without duplicating individual sensor readings:
 
 ```jinja2
