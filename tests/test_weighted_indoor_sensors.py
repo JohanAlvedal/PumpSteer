@@ -2,7 +2,11 @@
 
 import asyncio
 import json
+import os
+import shutil
+import subprocess
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -398,3 +402,19 @@ def test_secondary_indoor_flap_during_number_await_blocks_relay_active(
     assert not receiver.active
     assert all(call[0] == "number" for call in receiver.calls)
     assert listeners == []
+
+
+def test_panel_weighted_indoor_rendering():
+    node = shutil.which("node")
+    if node is None:
+        if os.environ.get("CI"):
+            raise AssertionError("Node.js must be installed in CI")
+        pytest.skip("Node.js not available")
+    script = Path(__file__).resolve().parent / "panel_render_check.mjs"
+    result = subprocess.run(
+        [node, str(script)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
