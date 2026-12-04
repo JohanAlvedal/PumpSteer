@@ -36,6 +36,22 @@ These are set when you first add the integration. You can change them later via
 | **Tomorrow price sensor** | ✅ | Tomorrow's prices for lookahead braking and preheat. Can be the same entity when it exposes `tomorrow` or `raw_tomorrow`. |
 | **Weather entity** | Optional | A `weather` entity used for forecast-based preheat and precool. Leave empty to disable forecast features. |
 
+### Weighted Indoor Sensors (Optional)
+
+In **Configure**, you can optionally add up to two additional indoor temperature sensors (`indoor_temp_entity_2`, `indoor_temp_entity_3`) and assign relative weights (`indoor_temp_weight_1..3`, default `1`).
+
+- **Single-sensor compatibility:** When only the primary indoor sensor is configured, PumpSteer uses it directly with weight `1.0`.
+- **Automatic re-weighting:** When multiple indoor sensors are configured, PumpSteer calculates the weighted average over currently valid sensors. If one sensor becomes unavailable or invalid, its weight is automatically redistributed proportionally among the remaining active sensors. Safe mode is entered only if all configured indoor sensors are unavailable.
+- **Template attributes on `indoor_temperature`:** The existing `indoor_temperature` entity exposes `configured_sensors`, `active_sensors`, `configured_weights`, `effective_weights`, and `sensors` (each entry containing `entity_id`, `configured_weight`, `effective_weight`, and `active`), without duplicating individual sensor readings:
+
+```jinja2
+{% for s in state_attr('sensor.pumpsteer_indoor_temperature', 'sensors') or [] %}
+  {{ state_attr(s.entity_id, 'friendly_name') or s.entity_id }}:
+  {{ (s.effective_weight * 100) | round(0) }}%
+  ({{ 'active' if s.active else 'unavailable' }})
+{% endfor %}
+```
+
 Each price list must cover its complete local calendar day at a consistent interval,
 including shorter or longer days at daylight saving time changes. Invalid entries
 are not removed or filled in: an invalid today's list triggers safe mode, while an

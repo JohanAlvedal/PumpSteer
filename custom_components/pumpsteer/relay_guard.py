@@ -18,6 +18,7 @@ from homeassistant.helpers.event import (
 )
 
 from .const import DOMAIN, OHMIGO_RELAY_ENTITY
+from .indoor_temperature import INDOOR_KEYS
 from .settings import OHMIGO_DEFAULT_INTERVAL_MINUTES
 from .utils import safe_float
 
@@ -100,7 +101,7 @@ class OhmigoRelayGuard:
         cfg = {**self.entry.data, **self.entry.options}
         sources = [
             cfg[key]
-            for key in ("indoor_temp_entity", "real_outdoor_entity")
+            for key in (*INDOOR_KEYS, "real_outdoor_entity")
             if cfg.get(key)
         ]
         unsubscribe = (
