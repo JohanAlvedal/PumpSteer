@@ -6,6 +6,7 @@
         "data": {
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
+          "outdoor_temp_entity_2": "Backup outdoor temperature sensor (optional)",
           "electricity_price_entity": "Electricity price sensor"
         }
       }
@@ -24,6 +25,7 @@
         "data": {
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
+          "outdoor_temp_entity_2": "Backup outdoor temperature sensor (optional)",
           "electricity_price_entity": "Electricity price sensor",
           "pid_kp": "Temperature response strength (Kp)",
           "pid_ki": "Long-term correction strength (Ki)",
@@ -74,6 +76,7 @@
       "required": "This field is required",
       "entity_not_found": "Entity not found",
       "entity_unavailable": "Entity unavailable",
+      "duplicate_outdoor_sensor": "Backup outdoor sensor must differ from the primary outdoor sensor",
       "invalid_range": "Min brake strength cannot be higher than max brake strength",
       "unknown": "An unknown error occurred",
       "invalid_notification_setting": "Invalid notification setting"

@@ -36,6 +36,15 @@ These are set when you first add the integration. You can change them later via
 | **Tomorrow price sensor** | ✅ | Tomorrow's prices for lookahead braking and preheat. Can be the same entity when it exposes `tomorrow` or `raw_tomorrow`. |
 | **Weather entity** | Optional | A `weather` entity used for forecast-based preheat and precool. Leave empty to disable forecast features. |
 
+### Backup Outdoor Sensor (Optional)
+
+In **Configure**, you can optionally select a backup outdoor temperature sensor (`outdoor_temp_entity_2`).
+
+- **Single-sensor compatibility:** When no backup outdoor sensor is configured, PumpSteer uses the primary outdoor sensor directly and `outdoor_temperature` exposes no extra attributes.
+- **Immediate failover and hysteresis failback:** If the primary outdoor sensor becomes unavailable, invalid, or rejected (e.g. `restored: true`), PumpSteer switches immediately to the backup sensor (when its unit is `°C` or unset). To prevent rapid flapping, PumpSteer requires two consecutive valid control cycles from the primary sensor before switching back.
+- **Safety:** Safe Mode is entered if both outdoor sensors are unavailable, or if the active outdoor source switches mid-update or during an output write (even if both sensors report the same temperature).
+- **Attributes on `outdoor_temperature`:** When a backup sensor is configured, `outdoor_temperature` exposes `primary_sensor`, `backup_sensor`, `active_sensor`, and `using_backup`.
+
 Each price list must cover its complete local calendar day at a consistent interval,
 including shorter or longer days at daylight saving time changes. Invalid entries
 are not removed or filled in: an invalid today's list triggers safe mode, while an
