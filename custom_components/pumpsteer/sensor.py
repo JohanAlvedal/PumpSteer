@@ -33,7 +33,7 @@ from .ohmigo import async_push_ohmigo
 from .outdoor_temperature import (
     OUTDOOR_BACKUP_KEY,
     OUTDOOR_PRIMARY_KEY,
-    _read_celsius,
+    read_backup_temperature,
     read_outdoor_temperature,
 )
 from .pump_log import log_event, log_mode_change
@@ -1047,7 +1047,7 @@ class PumpSteerSensor(RestoreEntity):
                 if active is None:
                     return False
                 current_val = (
-                    _read_celsius(self.hass, active, cutoff)
+                    read_backup_temperature(self.hass, active, cutoff)
                     if active == cfg.get(OUTDOOR_BACKUP_KEY)
                     else get_temperature(self.hass, active, cutoff)
                 )

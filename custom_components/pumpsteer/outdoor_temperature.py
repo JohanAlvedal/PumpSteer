@@ -38,11 +38,12 @@ class OutdoorReading:
         }
 
 
-def _read_celsius(
+def read_backup_temperature(
     hass: Any,
     entity_id: str | None,
     cutoff: datetime | None,
 ) -> float | None:
+    """Read a backup outdoor sensor if its unit is Celsius or unset."""
     if not entity_id:
         return None
     state = hass.states.get(entity_id)
@@ -81,7 +82,7 @@ def read_outdoor_temperature(
             primary_recovery_count=0,
         )
 
-    backup_temp = _read_celsius(hass, backup, cutoff)
+    backup_temp = read_backup_temperature(hass, backup, cutoff)
     if previous_active == backup and backup_temp is not None:
         if primary_temp is not None:
             next_recovery = recovery_count + 1

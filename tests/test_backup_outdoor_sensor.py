@@ -360,3 +360,141 @@ def test_backup_flap_during_number_await_blocks_relay_active(request, monkeypatc
     assert not receiver.active
     assert all(call[0] == "number" for call in receiver.calls)
     assert listeners == []
+
+
+def test_startup_rejects_restored_both_and_fails_over_to_live_backup(temperatures):
+    controller, states, clock, entities, _ = temperatures
+    _, outdoor_entity = entities
+    controller._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    states["sensor.outdoor_backup"] = SimpleNamespace(
+        state="-4.5",
+        attributes={"restored": True, "unit_of_measurement": "°C"},
+    )
+    _report(states, clock, restored=True)
+    states["sensor.outdoor_backup"].last_reported = clock[0]
+
+    asyncio.run(controller._handle_ha_started(SimpleNamespace(time_fired=clock[0])))
+    assert controller.hass.services.calls == []
+    assert outdoor_entity.available is False
+
+    # Backup receives a fresh live report while primary remains restored.
+    clock[0] += timedelta(seconds=1)
+    states["sensor.indoor"].attributes = {}
+    states["sensor.indoor"].last_reported = clock[0]
+    states["sensor.outdoor_backup"].attributes = {"unit_of_measurement": "°C"}
+    states["sensor.outdoor_backup"].last_reported = clock[0]
+    asyncio.run(controller.async_update())
+    assert controller.extra_state_attributes["mode"] == MODE_PI
+    assert outdoor_entity.native_value == -4.5
+    assert outdoor_entity.extra_state_attributes["using_backup"] is True
+
+    # Primary later receives a live report: 1st cycle stays on backup, 2nd fails back.
+    clock[0] += timedelta(minutes=1)
+    states["sensor.outdoor"].attributes = {}
+    states["sensor.outdoor"].last_reported = clock[0]
+    asyncio.run(controller.async_update())
+    assert outdoor_entity.extra_state_attributes["using_backup"] is True
+
+    clock[0] += timedelta(minutes=1)
+    asyncio.run(controller.async_update())
+    assert outdoor_entity.native_value == -3.3
+    assert outdoor_entity.extra_state_attributes["using_backup"] is False
+
+
+def test_reload_uses_live_backup_and_rejects_restored_primary(
+    temperatures, monkeypatch
+):
+    controller, states, clock, entities, _ = temperatures
+    _, outdoor_entity = entities
+    controller._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    states["sensor.outdoor"].attributes = {"restored": True}
+    states["sensor.outdoor"].last_reported = clock[0]
+    states["sensor.outdoor_backup"] = SimpleNamespace(
+        state="-4.5",
+        attributes={"unit_of_measurement": "°C"},
+        last_reported=clock[0] - timedelta(hours=2),
+    )
+    controller.hass.is_running = True
+    controller.hass.bus = SimpleNamespace(async_listen_once=lambda *args: lambda: None)
+    controller._config_entry.add_update_listener = lambda callback: lambda: None
+
+    async def no_extra():
+        return None
+
+    monkeypatch.setattr(
+        controller, "async_get_last_extra_data", no_extra, raising=False
+    )
+    asyncio.run(controller.async_added_to_hass())
+    assert controller.extra_state_attributes["mode"] == MODE_PI
+    assert outdoor_entity.native_value == -4.5
+    assert outdoor_entity.extra_state_attributes["using_backup"] is True
+
+
+def test_safe_mode_passes_through_backup_outdoor_when_indoor_missing(temperatures):
+    controller, states, clock, entities, _ = temperatures
+    _, outdoor_entity = entities
+    controller._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    states["sensor.indoor"].state = "unavailable"
+    states["sensor.outdoor"].state = "unavailable"
+    states["sensor.outdoor_backup"] = SimpleNamespace(
+        state="-4.5",
+        attributes={"unit_of_measurement": "°C"},
+        last_reported=clock[0],
+    )
+    asyncio.run(controller.async_update())
+    assert controller.extra_state_attributes["mode"] == MODE_SAFE
+    assert controller.state == -4.5
+    assert outdoor_entity.native_value == -4.5
+    assert outdoor_entity.extra_state_attributes["using_backup"] is True
+
+
+def test_mid_write_backup_loss_while_on_backup_blocks_relay_active(
+    request, monkeypatch
+):
+    sensor, states, clock, manager, receiver = request.getfixturevalue("rig")
+    sensor._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    states["sensor.outdoor"].state = "unavailable"
+    states["sensor.outdoor_backup"] = SimpleNamespace(
+        state="-3.3",
+        attributes={"unit_of_measurement": "°C"},
+    )
+    _report(states, clock)
+    states["sensor.outdoor_backup"].last_reported = clock[0]
+
+    asyncio.run(update(sensor, manager))
+    assert receiver.active
+    assert sensor._outdoor_active_entity == "sensor.outdoor_backup"
+
+    # Primary recovers (cycle 1 of 2, so backup remains active), then backup drops
+    # mid-write while switch.relay is off.
+    clock[0] += timedelta(minutes=5)
+    states["switch.relay"].state = "off"
+    states["sensor.outdoor"].state = "-3.3"
+    states["sensor.outdoor"].last_reported = clock[0]
+
+    listeners = []
+    original = sensor.hass.services.async_call
+
+    def subscribe(hass, entities, listener):
+        listeners.append(listener)
+        return lambda: listeners.remove(listener)
+
+    monkeypatch.setattr(relay_guard, "async_track_state_change_event", subscribe)
+
+    async def dispatch(domain, service, data, blocking=False):
+        await original(domain, service, data, blocking)
+        if domain == "number":
+            states["sensor.outdoor_backup"].state = "unavailable"
+            for callback in list(listeners):
+                callback(SimpleNamespace(data={"entity_id": "sensor.outdoor_backup"}))
+            await asyncio.sleep(0)
+
+    sensor.hass.services.async_call = dispatch
+    before_switches = [c for c in receiver.calls if c[0] == "switch"]
+    asyncio.run(update(sensor, manager))
+    after_switches = [c for c in receiver.calls if c[0] == "switch"]
+    assert after_switches == before_switches
+    assert sensor.state is None
+    assert sensor.extra_state_attributes["mode"] == MODE_SAFE
+    assert sensor.extra_state_attributes["temperature_input_status"] == "interrupted"
+    assert listeners == []
