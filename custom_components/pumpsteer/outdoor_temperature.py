@@ -59,6 +59,7 @@ def read_outdoor_temperature(
     cutoff: datetime | None,
     *,
     previous_active: str | None = None,
+    previous_primary: str | None = None,
     recovery_count: int = 0,
 ) -> OutdoorReading:
     """Read outdoor temperature with immediate failover and 2-cycle failback."""
@@ -85,7 +86,8 @@ def read_outdoor_temperature(
     backup_temp = read_backup_temperature(hass, backup, cutoff)
     if previous_active == backup and backup_temp is not None:
         if primary_temp is not None:
-            next_recovery = recovery_count + 1
+            effective_recovery = recovery_count if previous_primary == primary else 0
+            next_recovery = effective_recovery + 1
             if next_recovery >= FAILBACK_RECOVERY_CYCLES:
                 return OutdoorReading(
                     temperature=primary_temp,

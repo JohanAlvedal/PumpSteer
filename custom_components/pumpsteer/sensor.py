@@ -153,6 +153,7 @@ class PumpSteerSensor(RestoreEntity):
         self._input_temperatures: Dict[str, Optional[float]] = {}
         self._input_temperature_attributes: Dict[str, Optional[Dict[str, Any]]] = {}
         self._outdoor_active_entity: Optional[str] = None
+        self._outdoor_primary_entity: Optional[str] = None
         self._outdoor_primary_recovery: int = 0
         self._input_temperature_signal = (
             f"{DOMAIN}_{config_entry.entry_id}_input_temperatures"
@@ -1259,6 +1260,7 @@ class PumpSteerSensor(RestoreEntity):
             cfg,
             cutoff,
             previous_active=self._outdoor_active_entity,
+            previous_primary=self._outdoor_primary_entity,
             recovery_count=self._outdoor_primary_recovery,
         )
         if (
@@ -1267,6 +1269,7 @@ class PumpSteerSensor(RestoreEntity):
         ):
             self._thermal_model.cancel_validation_session()
         self._outdoor_active_entity = outdoor_reading.active_entity
+        self._outdoor_primary_entity = outdoor_reading.primary_entity
         self._outdoor_primary_recovery = outdoor_reading.primary_recovery_count
         outdoor = outdoor_reading.temperature
         self._input_temperatures = {

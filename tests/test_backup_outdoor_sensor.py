@@ -498,3 +498,60 @@ def test_mid_write_backup_loss_while_on_backup_blocks_relay_active(
     assert sensor.extra_state_attributes["mode"] == MODE_SAFE
     assert sensor.extra_state_attributes["temperature_input_status"] == "interrupted"
     assert listeners == []
+
+
+def test_changing_primary_entity_resets_failback_recovery_hysteresis(temperatures):
+    controller, states, clock, entities, _ = temperatures
+    _, outdoor_entity = entities
+    controller._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    states["sensor.outdoor"].state = "unavailable"
+    states["sensor.outdoor_backup"] = SimpleNamespace(
+        state="-5.5",
+        attributes={"unit_of_measurement": "°C"},
+    )
+    states["sensor.outdoor_new"] = SimpleNamespace(
+        state="-2.0",
+        attributes={"unit_of_measurement": "°C"},
+    )
+    _report(states, clock)
+    states["sensor.outdoor_backup"].last_reported = clock[0]
+    states["sensor.outdoor_new"].last_reported = clock[0]
+
+    # Fail over to backup.
+    asyncio.run(controller.async_update())
+    assert outdoor_entity.native_value == -5.5
+    assert outdoor_entity.extra_state_attributes["using_backup"] is True
+
+    # Old primary has 1 valid cycle -> stays on backup with recovery count = 1.
+    clock[0] += timedelta(minutes=1)
+    states["sensor.outdoor"].state = "-3.3"
+    states["sensor.outdoor"].last_reported = clock[0]
+    asyncio.run(controller.async_update())
+    assert outdoor_entity.native_value == -5.5
+    assert controller._outdoor_primary_recovery == 1
+
+    # Change primary entity in Configure while backup is active: must reset
+    # recovery credit so the new primary still requires 2 consecutive cycles.
+    clock[0] += timedelta(minutes=1)
+    controller._config_entry.options["real_outdoor_entity"] = "sensor.outdoor_new"
+    asyncio.run(
+        controller.async_options_update_listener(
+            controller.hass, controller._config_entry
+        )
+    )
+    assert outdoor_entity.native_value == -5.5
+    assert outdoor_entity.extra_state_attributes["active_sensor"] == (
+        "sensor.outdoor_backup"
+    )
+    assert outdoor_entity.extra_state_attributes["using_backup"] is True
+    assert controller._outdoor_primary_recovery == 1
+
+    # 2nd consecutive cycle on new primary -> now fails back to sensor.outdoor_new.
+    clock[0] += timedelta(minutes=1)
+    asyncio.run(controller.async_update())
+    assert outdoor_entity.native_value == -2.0
+    assert outdoor_entity.extra_state_attributes["active_sensor"] == (
+        "sensor.outdoor_new"
+    )
+    assert outdoor_entity.extra_state_attributes["using_backup"] is False
+    assert controller._outdoor_primary_recovery == 0
