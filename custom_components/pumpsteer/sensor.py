@@ -1036,11 +1036,11 @@ class PumpSteerSensor(RestoreEntity):
             if key == OUTDOOR_PRIMARY_KEY and (
                 cfg.get(OUTDOOR_BACKUP_KEY) or current_cfg.get(OUTDOOR_BACKUP_KEY)
             ):
+                primary = cfg.get(OUTDOOR_PRIMARY_KEY)
+                backup = cfg.get(OUTDOOR_BACKUP_KEY)
                 if (
-                    current_cfg.get(OUTDOOR_PRIMARY_KEY)
-                    != cfg.get(OUTDOOR_PRIMARY_KEY)
-                    or current_cfg.get(OUTDOOR_BACKUP_KEY)
-                    != cfg.get(OUTDOOR_BACKUP_KEY)
+                    current_cfg.get(OUTDOOR_PRIMARY_KEY) != primary
+                    or current_cfg.get(OUTDOOR_BACKUP_KEY) != backup
                 ):
                     return False
                 active = self._outdoor_active_entity
@@ -1304,9 +1304,8 @@ class PumpSteerSensor(RestoreEntity):
                         f"and '{outdoor_reading.backup_entity}'"
                     )
                 else:
-                    missing.append(
-                        f"outdoor sensor '{cfg.get('real_outdoor_entity') or 'not configured'}'"
-                    )
+                    outdoor_id = cfg.get(OUTDOOR_PRIMARY_KEY) or "not configured"
+                    missing.append(f"outdoor sensor '{outdoor_id}'")
             await self._enter_safe_mode(
                 "Missing sensors: " + ", ".join(missing),
                 outdoor,
