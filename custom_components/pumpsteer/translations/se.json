@@ -42,7 +42,12 @@
           "notification_level": "Prisnotiser",
           "notification_cooldown_minutes": "Spärrtid för upprepade prisnotiser",
           "savings_kwh_per_c_hour": "Uppskattad besparing: kWh per °C och timme",
-          "show_panel": "Visa PumpSteer-panel i sidomenyn"
+          "show_panel": "Visa PumpSteer-panel i sidomenyn",
+          "indoor_temp_weight_1": "Vikt för primär inomhusgivare",
+          "indoor_temp_entity_2": "Sekundär inomhustemperaturgivare (valfri)",
+          "indoor_temp_weight_2": "Vikt för sekundär inomhusgivare",
+          "indoor_temp_entity_3": "Tredje inomhustemperaturgivare (valfri)",
+          "indoor_temp_weight_3": "Vikt för tredje inomhusgivare"
         },
         "data_description": {
           "pid_kp": "Hur kraftigt PumpSteer reagerar på aktuell temperaturdifferens. Typiskt intervall: 2,0 till 5,0.",
@@ -61,7 +66,12 @@
           "notification_level": "Välj alla prisnotiser, endast bromsning eller inga. Den befintliga notisbrytaren är fortfarande huvudbrytare.",
           "notification_cooldown_minutes": "Minsta tid mellan två notiser av samma typ. Välj 0 för ingen spärr; 60 minuter rekommenderas. Bromsning och förvärmning har separata spärrtider.",
           "savings_kwh_per_c_hour": "Antagen elförbrukning per °C signalförskjutning och timme. Används bara för sensorn Estimated Savings. 0,07 är en grov standard för ett hus som förlorar ~200 W/K med COP ~3. Påverkar inte styrningen.",
-          "show_panel": "Lägger till en PumpSteer-sida i Home Assistants sidomeny. Endast visning; stäng av för att ta bort sidan."
+          "show_panel": "Lägger till en PumpSteer-sida i Home Assistants sidomeny. Endast visning; stäng av för att ta bort sidan.",
+          "indoor_temp_weight_1": "Relativ vikt för den primära inomhusgivaren när flera inomhusgivare är konfigurerade.",
+          "indoor_temp_entity_2": "Valfri andra inomhusgivare för viktad medeltemperatur.",
+          "indoor_temp_weight_2": "Relativ vikt för den sekundära inomhusgivaren.",
+          "indoor_temp_entity_3": "Valfri tredje inomhusgivare för viktad medeltemperatur.",
+          "indoor_temp_weight_3": "Relativ vikt för den tredje inomhusgivaren."
         }
       }
     },
@@ -69,7 +79,9 @@
       "required": "Det här fältet är obligatoriskt",
       "entity_not_found": "Entiteten hittades inte",
       "entity_unavailable": "Entiteten är otillgänglig",
-      "invalid_notification_setting": "Ogiltig notisinställning"
+      "invalid_notification_setting": "Ogiltig notisinställning",
+      "duplicate_indoor_sensor": "Varje inomhusgivare kan bara väljas en gång",
+      "invalid_weight": "Vikten måste vara ett positivt tal"
     }
   },
   "entity": {
