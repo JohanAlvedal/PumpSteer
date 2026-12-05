@@ -14,6 +14,7 @@ from .const import (
     SAVINGS_KWH_OPTION,
     SHOW_PANEL_OPTION,
 )
+from .outdoor_temperature import OUTDOOR_BACKUP_KEY
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,6 +62,14 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Required(
                         "real_outdoor_entity",
                         default=current_data.get("real_outdoor_entity"),
+                    ): selector(
+                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        OUTDOOR_BACKUP_KEY,
+                        description={
+                            "suggested_value": current_data.get(OUTDOOR_BACKUP_KEY)
+                        },
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),
@@ -237,6 +246,14 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
         cooldown = user_input.get(NOTIFICATION_COOLDOWN_OPTION, "0")
         if str(cooldown) not in {str(value) for value in NOTIFICATION_COOLDOWN_CHOICES}:
             errors[NOTIFICATION_COOLDOWN_OPTION] = "invalid_notification_setting"
+
+        # Optional backup outdoor sensor.
+        backup_outdoor = user_input.get(OUTDOOR_BACKUP_KEY)
+        if backup_outdoor:
+            if not self._entity_exists(backup_outdoor):
+                errors[OUTDOOR_BACKUP_KEY] = "entity_not_found"
+            elif backup_outdoor == user_input.get("real_outdoor_entity"):
+                errors[OUTDOOR_BACKUP_KEY] = "duplicate_outdoor_sensor"
 
         # weather_entity is optional — validate only if set
         weather = user_input.get("weather_entity")

@@ -30,6 +30,12 @@ from .electricity_price import (
 )
 from .holiday import async_update_holiday
 from .ohmigo import async_push_ohmigo
+from .outdoor_temperature import (
+    OUTDOOR_BACKUP_KEY,
+    OUTDOOR_PRIMARY_KEY,
+    read_backup_temperature,
+    read_outdoor_temperature,
+)
 from .pump_log import log_event, log_mode_change
 from .savings import (
     DEFAULT_KWH_PER_C_HOUR,
@@ -145,6 +151,10 @@ class PumpSteerSensor(RestoreEntity):
         self._attributes: Dict[str, Any] = {}
         # Only live, qualified inputs; never populated from restored attributes.
         self._input_temperatures: Dict[str, Optional[float]] = {}
+        self._input_temperature_attributes: Dict[str, Optional[Dict[str, Any]]] = {}
+        self._outdoor_active_entity: Optional[str] = None
+        self._outdoor_primary_entity: Optional[str] = None
+        self._outdoor_primary_recovery: int = 0
         self._input_temperature_signal = (
             f"{DOMAIN}_{config_entry.entry_id}_input_temperatures"
         )
@@ -422,7 +432,7 @@ class PumpSteerSensor(RestoreEntity):
     async def async_will_remove_from_hass(self) -> None:
         """Cancel options update listener on unload."""
         self._temperature_unloaded = True
-        self._input_temperatures = {}
+        self._clear_input_temperatures()
         async_dispatcher_send(self.hass, self._input_temperature_signal)
         if self._remove_start_listener is not None:
             self._remove_start_listener()
@@ -1012,22 +1022,47 @@ class PumpSteerSensor(RestoreEntity):
         # A large clock jump in either direction cannot prove a short outage.
         return abs(elapsed) > _SAFE_MODE_STATE_HOLD_SECONDS
 
+    def _clear_input_temperatures(self) -> None:
+        self._input_temperatures = {}
+        self._input_temperature_attributes = {}
+
     def _temperature_inputs_match(self, cfg, expected) -> bool:
         current_cfg = self._cfg()
-        return (
-            not self._temperature_unloaded
-            and current_cfg == cfg
-            and all(
-                value is not None
-                and current_cfg.get(key) == cfg.get(key)
-                and get_temperature(self.hass, cfg.get(key), self._temperature_cutoff())
-                == value
-                for key, value in expected.items()
-            )
-        )
+        if self._temperature_unloaded or current_cfg != cfg:
+            return False
+        cutoff = self._temperature_cutoff()
+        for key, value in expected.items():
+            if value is None:
+                return False
+            if key == OUTDOOR_PRIMARY_KEY and (
+                cfg.get(OUTDOOR_BACKUP_KEY) or current_cfg.get(OUTDOOR_BACKUP_KEY)
+            ):
+                primary = cfg.get(OUTDOOR_PRIMARY_KEY)
+                backup = cfg.get(OUTDOOR_BACKUP_KEY)
+                if (
+                    current_cfg.get(OUTDOOR_PRIMARY_KEY) != primary
+                    or current_cfg.get(OUTDOOR_BACKUP_KEY) != backup
+                ):
+                    return False
+                active = self._outdoor_active_entity
+                if active is None:
+                    return False
+                current_val = (
+                    read_backup_temperature(self.hass, active, cutoff)
+                    if active == cfg.get(OUTDOOR_BACKUP_KEY)
+                    else get_temperature(self.hass, active, cutoff)
+                )
+                if current_val != value:
+                    return False
+            elif (
+                current_cfg.get(key) != cfg.get(key)
+                or get_temperature(self.hass, cfg.get(key), cutoff) != value
+            ):
+                return False
+        return True
 
     async def _temperature_interrupted(self, cfg) -> None:
-        self._input_temperatures = {}
+        self._clear_input_temperatures()
         # Options invalidation is retried; it must not reset PI/ramp history.
         if self._cfg() != cfg:
             return
@@ -1168,7 +1203,7 @@ class PumpSteerSensor(RestoreEntity):
         try:
             while True:
                 self._options_update_pending = False
-                self._input_temperatures = {}
+                self._clear_input_temperatures()
                 try:
                     if self._temperature_unloaded or not getattr(
                         self.hass, "is_running", True
@@ -1179,7 +1214,7 @@ class PumpSteerSensor(RestoreEntity):
                         return
                     await self._do_update()
                 except Exception as err:
-                    self._input_temperatures = {}
+                    self._clear_input_temperatures()
                     self._thermal_model.cancel_validation_session()
                     self._thermal_learning_active = False
                     self._thermal_learning_reason = "update_error"
@@ -1194,7 +1229,7 @@ class PumpSteerSensor(RestoreEntity):
                 if not self._options_update_pending:
                     break
         except asyncio.CancelledError:
-            self._input_temperatures = {}
+            self._clear_input_temperatures()
             raise
         finally:
             self._update_in_progress = False
@@ -1218,15 +1253,31 @@ class PumpSteerSensor(RestoreEntity):
             self._preheat_last_t = now
         cfg = self._cfg()
 
-        indoor = get_temperature(
-            self.hass, cfg.get("indoor_temp_entity"), self._temperature_cutoff()
+        cutoff = self._temperature_cutoff()
+        indoor = get_temperature(self.hass, cfg.get("indoor_temp_entity"), cutoff)
+        outdoor_reading = read_outdoor_temperature(
+            self.hass,
+            cfg,
+            cutoff,
+            previous_active=self._outdoor_active_entity,
+            previous_primary=self._outdoor_primary_entity,
+            recovery_count=self._outdoor_primary_recovery,
         )
-        outdoor = get_temperature(
-            self.hass, cfg.get("real_outdoor_entity"), self._temperature_cutoff()
-        )
+        if (
+            self._outdoor_active_entity is not None
+            and outdoor_reading.active_entity != self._outdoor_active_entity
+        ):
+            self._thermal_model.cancel_validation_session()
+        self._outdoor_active_entity = outdoor_reading.active_entity
+        self._outdoor_primary_entity = outdoor_reading.primary_entity
+        self._outdoor_primary_recovery = outdoor_reading.primary_recovery_count
+        outdoor = outdoor_reading.temperature
         self._input_temperatures = {
             "indoor_temperature": indoor,
             "outdoor_temperature": outdoor,
+        }
+        self._input_temperature_attributes = {
+            "outdoor_temperature": outdoor_reading.entity_attributes,
         }
         target = self._helper_value_with_fallback(
             helper_key="target_temperature",
@@ -1250,9 +1301,14 @@ class PumpSteerSensor(RestoreEntity):
                     f"indoor sensor '{cfg.get('indoor_temp_entity') or 'not configured'}'"
                 )
             if outdoor is None:
-                missing.append(
-                    f"outdoor sensor '{cfg.get('real_outdoor_entity') or 'not configured'}'"
-                )
+                if outdoor_reading.backup_entity:
+                    missing.append(
+                        f"outdoor sensors '{outdoor_reading.primary_entity}' "
+                        f"and '{outdoor_reading.backup_entity}'"
+                    )
+                else:
+                    outdoor_id = cfg.get(OUTDOOR_PRIMARY_KEY) or "not configured"
+                    missing.append(f"outdoor sensor '{outdoor_id}'")
             await self._enter_safe_mode(
                 "Missing sensors: " + ", ".join(missing),
                 outdoor,
@@ -2341,6 +2397,7 @@ class PumpSteerInputTemperatureSensor(SensorEntity):
     _attr_device_class = "temperature"
     _attr_state_class = "measurement"
     _attr_native_value = None
+    _attr_extra_state_attributes: Optional[Dict[str, Any]] = None
 
     def __init__(self, controller: PumpSteerSensor, key: str) -> None:
         self._controller = controller
@@ -2352,6 +2409,10 @@ class PumpSteerInputTemperatureSensor(SensorEntity):
     @property
     def available(self) -> bool:
         return self._attr_native_value is not None
+
+    @property
+    def extra_state_attributes(self) -> Optional[Dict[str, Any]]:
+        return self._attr_extra_state_attributes
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -2368,8 +2429,13 @@ class PumpSteerInputTemperatureSensor(SensorEntity):
     @callback
     def _async_update_from_controller(self) -> None:
         value = self._controller._input_temperatures.get(self._key)
-        if value != self._attr_native_value:
+        attrs = self._controller._input_temperature_attributes.get(self._key)
+        if (
+            value != self._attr_native_value
+            or attrs != self._attr_extra_state_attributes
+        ):
             self._attr_native_value = value
+            self._attr_extra_state_attributes = attrs
             self.async_write_ha_state()
 
 
