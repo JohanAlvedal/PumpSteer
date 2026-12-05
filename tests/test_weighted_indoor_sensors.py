@@ -418,3 +418,69 @@ def test_panel_weighted_indoor_rendering():
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_weighted_indoor_normalizes_fahrenheit_and_kelvin_to_celsius(temperatures):
+    controller, states, clock, entities, _ = temperatures
+    indoor_entity, _ = entities
+    controller._config_entry.options.update(
+        indoor_temp_entity_2="sensor.room2",
+        indoor_temp_weight_1=1,
+        indoor_temp_weight_2=1,
+    )
+    states["sensor.indoor"].state = "20"
+    states["sensor.indoor"].attributes = {"unit_of_measurement": "°C"}
+    states["sensor.room2"] = SimpleNamespace(
+        state="68",
+        attributes={"unit_of_measurement": "°F"},
+        last_reported=clock[0],
+    )
+    asyncio.run(controller.async_update())
+    assert indoor_entity.native_value == pytest.approx(20.0)
+    assert indoor_entity.extra_state_attributes["effective_weights"] == {
+        "sensor.indoor": 0.5,
+        "sensor.room2": 0.5,
+    }
+
+    clock[0] += timedelta(minutes=1)
+    controller._config_entry.options.update(
+        indoor_temp_entity_3="sensor.room3",
+        indoor_temp_weight_3=1,
+    )
+    states["sensor.room3"] = SimpleNamespace(
+        state="299.15",
+        attributes={"unit_of_measurement": "K"},
+        last_reported=clock[0],
+    )
+    asyncio.run(controller.async_update())
+    assert indoor_entity.native_value == pytest.approx(22.0)
+
+
+def test_weighted_indoor_rejects_incompatible_unit(temperatures):
+    controller, states, clock, entities, _ = temperatures
+    indoor_entity, _ = entities
+    controller._config_entry.options.update(
+        indoor_temp_entity_2="sensor.room2",
+        indoor_temp_weight_1=1,
+        indoor_temp_weight_2=1,
+    )
+    states["sensor.indoor"].state = "20"
+    states["sensor.indoor"].attributes = {"unit_of_measurement": "°C"}
+    states["sensor.room2"] = SimpleNamespace(
+        state="50",
+        attributes={"unit_of_measurement": "%"},
+        last_reported=clock[0],
+    )
+    asyncio.run(controller.async_update())
+    assert indoor_entity.native_value == 20.0
+    assert indoor_entity.extra_state_attributes["active_sensors"] == ["sensor.indoor"]
+    assert indoor_entity.extra_state_attributes["effective_weights"] == {
+        "sensor.indoor": 1.0,
+        "sensor.room2": 0.0,
+    }
+
+    clock[0] += timedelta(minutes=1)
+    states["sensor.indoor"].attributes = {"unit_of_measurement": "%"}
+    asyncio.run(controller.async_update())
+    assert controller.extra_state_attributes["mode"] == MODE_SAFE
+    assert indoor_entity.available is False

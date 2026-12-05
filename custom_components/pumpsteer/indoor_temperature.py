@@ -77,6 +77,19 @@ class WeightedIndoorReading:
         }
 
 
+def _to_celsius(hass: Any, entity_id: str, temp: float) -> float | None:
+    """Convert a temperature reading to Celsius, or reject incompatible units."""
+    state = hass.states.get(entity_id)
+    unit = (getattr(state, "attributes", {}) or {}).get("unit_of_measurement")
+    if unit in (None, "°C"):
+        return temp
+    if unit == "°F":
+        return (temp - 32.0) * 5.0 / 9.0
+    if unit == "K":
+        return temp - 273.15
+    return None
+
+
 def read_indoor_temperature(
     hass: Any,
     cfg: dict[str, Any],
@@ -102,6 +115,8 @@ def read_indoor_temperature(
             (entity, float(weight) if weight is not None and weight > 0 else 0.0)
         )
         temp = get_temperature(hass, entity, cutoff)
+        if temp is not None and multiple:
+            temp = _to_celsius(hass, entity, temp)
         if temp is not None and weight is not None and weight > 0:
             rows.append((entity, float(weight), temp))
 
