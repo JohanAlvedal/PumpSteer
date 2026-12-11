@@ -23,7 +23,7 @@ Before installing, make sure you have:
 - **Home Assistant** 2024.4 or later
 - A **Nordpool** (or compatible) electricity price source with `today` / `raw_today` and `tomorrow` / `raw_tomorrow` price lists
 - An **indoor temperature** sensor
-- An **outdoor temperature** sensor
+- A **physical outdoor temperature** sensor for pump control. You can finish setup without one by choosing a weather source for display.
 - *(Optional)* A **weather entity** — required for forecast-based preheat and precool
 - *(Optional)* An **[Ohmigo](https://www.ohmigo.io/)** WiFi controller for direct hardware push
 
@@ -67,24 +67,40 @@ A full restart is required after installing a new custom integration.
 ### Step 3 — Add the integration
 Go to Settings → Devices & Services → Add Integration.
 Search for PumpSteer and select it.
-Fill in the required entities:
+Confirm the suggested entities or pick different ones by name. Suggestions are based on
+temperature sensor names and available price lists. Check that the selected thermometers
+actually measure indoors and outdoors at your home.
 
 | Field | Description |
 |---|---|
-| **Indoor temperature sensor** | Your indoor thermometer sensor |
-| **Outdoor temperature sensor** | The real outdoor temperature |
-| **Electricity price sensor** | Today's price list (e.g. Nordpool) |
-| **Tomorrow price sensor** | Tomorrow's price list |
-| **Weather entity** *(optional)* | Used for forecast-based preheat |
+| **Indoor temperature sensor** | Your indoor thermometer. The guide shows its current reading when it can suggest a match. |
+| **Outdoor temperature sensor** | Your physical outdoor thermometer. This is the preferred source and is required for pump control. |
+| **Electricity price source** | One sensor with a complete list for today, such as Nord Pool. PumpSteer checks today's slot count and any supplied timestamps and does not fill gaps. |
+| **Separate price source for tomorrow** *(optional)* | Leave blank to use the same source. Tomorrow's prices can be missing at setup and will be used when a valid list becomes available. |
+| **Weather forecast for preheat** *(optional)* | The existing forecast input for preheat. |
+| **Weather source (display only)** *(optional)* | If you lack an outdoor thermometer in Home Assistant, leave the outdoor sensor blank and actively select a weather entity here. |
+
+In display mode, PumpSteer creates a **Weather temperature (display only)** sensor with
+a `source_entity` attribute. It uses the weather entity's current temperature in °C or °F,
+and the display becomes unavailable if the value or unit is invalid or Home Assistant's
+last report is older than one hour. The report time only indicates when Home Assistant
+received the state. It cannot establish when the provider measured it.
+
+To start controlling the pump, select a physical outdoor thermometer in **Configure**.
+The display-only source never feeds pump control. An Ohmigo receiver may hold the
+last value until its watchdog switches to bypass, and generic outputs may retain the
+last command. The installation guide does not send pump commands or test physical bypass.
 
 ### Step 4 — Verify
 
-After setup, check that:
+For a setup with a physical outdoor sensor, check that:
 
 - `sensor.pumpsteer` is active and shows a temperature value
 - The `status` attribute reads `ok`
 - The `mode` attribute changes sensibly over time (normal → braking → normal)
 - The `price_category` attribute reflects current electricity prices
+
+For weather-only setup, check the weather display sensor and its source. The control sensor should report safe mode without producing a control value.
 
 {: .note }
 It can take a few minutes after HA startup before all entities report valid states.

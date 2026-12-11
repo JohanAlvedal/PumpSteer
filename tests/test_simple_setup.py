@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from test_safe_mode_output import setup_sensor  # noqa: F401
 
 from custom_components.pumpsteer.config_flow import PumpSteerConfigFlow
 
@@ -102,3 +103,83 @@ def test_setup_prices(tomorrow, separate, valid_today, monkeypatch):
         assert result["data"] == user_input
     else:
         assert result["errors"] == {"electricity_price_entity": "invalid_today_prices"}
+
+
+def test_explicit_weather_setup(monkeypatch):
+    from datetime import datetime, timezone
+
+    from custom_components.pumpsteer import config_flow
+
+    now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(config_flow.dt_util, "now", lambda: now)
+    flow, states = make_flow(today=[1.2] * 96)
+    del states["sensor.outdoor"]
+    weather = state("weather.home", "cloudy", temperature=3, temperature_unit="°C")
+    weather.last_reported = now
+    states[weather.entity_id] = weather
+    assert (
+        asyncio.run(flow.async_step_user())["description_placeholders"]["outdoor"]
+        == "—"
+    )
+    data = {
+        "indoor_temp_entity": "sensor.indoor",
+        "electricity_price_entity": "sensor.nordpool",
+    }
+    assert asyncio.run(flow.async_step_user(data))["errors"] == {
+        "real_outdoor_entity": "required"
+    }
+    data["display_weather_entity"] = weather.entity_id
+    assert asyncio.run(flow.async_step_user(data))["data"] == data
+    weather.attributes.pop("temperature")
+    assert asyncio.run(flow.async_step_user(data))["errors"] == {
+        "display_weather_entity": "invalid_weather_temperature"
+    }
+
+
+@pytest.mark.parametrize(
+    "separate,available", [(False, True), (True, True), (False, False)]
+)
+def test_saved_price_choices_feed_runtime(separate, available, request):
+    controller, states, clock = request.getfixturevalue("setup_sensor")
+    flow, entries = make_flow(today=[1.2] * 96)
+    entries["sensor.nordpool"].attributes["tomorrow"] = (
+        [0.8] * 96 if available and not separate else None
+    )
+    data = {
+        "indoor_temp_entity": "sensor.indoor",
+        "real_outdoor_entity": "sensor.outdoor",
+        "electricity_price_entity": "sensor.nordpool",
+    }
+    if separate:
+        data["price_tomorrow_entity"] = "sensor.other_prices"
+        entries["sensor.other_prices"] = state(
+            "sensor.other_prices", "0.8", tomorrow=[0.8] * 96
+        )
+    result = asyncio.run(flow.async_step_user(data))
+    states.update(entries)
+    prices, _, interval, _ = asyncio.run(
+        controller._get_prices(result["data"], clock[0])
+    )
+    assert interval == 15
+    assert prices == [1.2] * 96 + ([0.8] * 96 if available else [])
+
+
+def test_display_sensor_cannot_be_chosen_for_control():
+    from custom_components.pumpsteer.options_flow import PumpSteerOptionsFlowHandler
+
+    flow, states = make_flow(today=[1.2] * 96)
+    states["sensor.outdoor"].attributes["display_only"] = True
+    selection = {
+        "indoor_temp_entity": "sensor.indoor",
+        "real_outdoor_entity": "sensor.outdoor",
+        "electricity_price_entity": "sensor.nordpool",
+    }
+    options = PumpSteerOptionsFlowHandler()
+    options.hass = flow.hass
+    options.config_entry = SimpleNamespace(
+        data={"display_weather_entity": "weather.home"}, options={}
+    )
+    for handler in (flow, options):
+        assert handler._validate_entities(selection) == {
+            "real_outdoor_entity": "physical_outdoor_required"
+        }

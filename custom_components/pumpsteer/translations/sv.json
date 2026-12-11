@@ -9,6 +9,9 @@
       },
       "control_temperature": {
         "name": "Styrtemperatur"
+      },
+      "weather_display_temperature": {
+        "name": "Vädertemperatur (visning)"
       }
     }
   },
@@ -22,15 +25,20 @@
           "real_outdoor_entity": "Utegivare",
           "electricity_price_entity": "Elpriskälla",
           "price_tomorrow_entity": "Separat elpriskälla för imorgon (valfritt)",
-          "weather_entity": "Väderprognos för förvärmning (valfritt)"
+          "weather_entity": "Väderprognos för förvärmning (valfritt)",
+          "display_weather_entity": "Väderkälla (endast visning)"
         },
         "data_description": {
-          "price_tomorrow_entity": "Lämna tomt för att läsa morgondagens priser från samma källa."
+          "price_tomorrow_entity": "Lämna tomt för att läsa morgondagens priser från samma källa.",
+          "display_weather_entity": "Välj en väderkälla här om du saknar utegivare i Home Assistant. Lämna då utegivaren tom. PumpSteer visar temperaturen och väntar med styrningen tills en utegivare har valts."
         }
       }
     },
     "error": {
-      "invalid_today_prices": "Dagens prislista saknar giltiga tidsintervall."
+      "invalid_today_prices": "Dagens prislista saknar giltiga tidsintervall.",
+      "choose_one_outdoor_source": "Välj antingen en utegivare eller en väderkälla för visning.",
+      "invalid_weather_temperature": "Väderkällan behöver en aktuell temperatur med giltig enhet.",
+      "physical_outdoor_required": "Välj en fysisk utegivare för styrning."
     }
   }
 }

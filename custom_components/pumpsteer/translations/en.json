@@ -8,11 +8,13 @@
           "real_outdoor_entity": "Outdoor temperature sensor",
           "electricity_price_entity": "Electricity price source",
           "price_tomorrow_entity": "Separate price source for tomorrow (optional)",
-          "weather_entity": "Weather forecast for preheat (optional)"
+          "weather_entity": "Weather forecast for preheat (optional)",
+          "display_weather_entity": "Weather source (display only)"
         },
         "description": "Confirm the suggestions or choose your own entities. Indoor: {indoor}. Outdoor: {outdoor}. Price source with a valid list for today: {price}.",
         "data_description": {
-          "price_tomorrow_entity": "Leave blank to read tomorrow's prices from the same source."
+          "price_tomorrow_entity": "Leave blank to read tomorrow's prices from the same source.",
+          "display_weather_entity": "If you have no outdoor sensor in Home Assistant, choose a weather source here and leave the outdoor sensor blank. PumpSteer displays the temperature and waits for an outdoor sensor before controlling the pump."
         }
       }
     },
@@ -20,7 +22,10 @@
       "required": "This field is required",
       "entity_not_found": "Entity not found",
       "entity_unavailable": "Entity unavailable",
-      "invalid_today_prices": "Today's price list has missing, invalid or misaligned slots."
+      "invalid_today_prices": "Today's price list has missing, invalid or misaligned slots.",
+      "choose_one_outdoor_source": "Choose either an outdoor sensor or a weather source for display.",
+      "invalid_weather_temperature": "The weather source needs a recent current temperature with a valid unit.",
+      "physical_outdoor_required": "Choose a physical outdoor temperature sensor for control."
     }
   },
   "options": {
@@ -75,7 +80,8 @@
       "required": "This field is required",
       "entity_not_found": "Entity not found",
       "entity_unavailable": "Entity unavailable",
-      "invalid_notification_setting": "Invalid notification setting"
+      "invalid_notification_setting": "Invalid notification setting",
+      "physical_outdoor_required": "Choose a physical outdoor temperature sensor for control."
     }
   },
   "entity": {
@@ -88,6 +94,9 @@
       },
       "control_temperature": {
         "name": "Control temperature"
+      },
+      "weather_display_temperature": {
+        "name": "Weather temperature (display only)"
       }
     }
   }

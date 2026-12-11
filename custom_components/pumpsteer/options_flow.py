@@ -31,6 +31,11 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
         entry = self.config_entry
         current_data = {**entry.data, **entry.options}
 
+        weather_only = current_data.get(
+            "display_weather_entity"
+        ) and not current_data.get("real_outdoor_entity")
+        outdoor_marker = vol.Optional if weather_only else vol.Required
+
         # Build list of number entities for the Ohmigo dropdown.
         number_entities = sorted(
             s.entity_id for s in self.hass.states.async_all("number")
@@ -63,9 +68,12 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),
-                    vol.Required(
+                    outdoor_marker(
                         "real_outdoor_entity",
-                        default=current_data.get("real_outdoor_entity"),
+                        description={
+                            "suggested_value": current_data.get("real_outdoor_entity")
+                            or None
+                        },
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),
@@ -220,6 +228,14 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
             "electricity_price_entity": "Electricity price sensor",
         }
 
+        cfg = {**self.config_entry.data, **self.config_entry.options}
+        if (
+            cfg.get("display_weather_entity")
+            and not cfg.get("real_outdoor_entity")
+            and not user_input.get("real_outdoor_entity")
+        ):
+            del required_entities["real_outdoor_entity"]
+
         for field, description in required_entities.items():
             entity_id = user_input.get(field)
             if not entity_id:
@@ -232,6 +248,14 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
             if not self._entity_available(entity_id):
                 _LOGGER.warning("%s unavailable: %s", description, entity_id)
                 errors[field] = "entity_unavailable"
+
+        outdoor = user_input.get("real_outdoor_entity")
+        if outdoor and "real_outdoor_entity" not in errors:
+            state = self.hass.states.get(outdoor)
+            if not outdoor.startswith("sensor.") or state.attributes.get(
+                "display_only"
+            ):
+                errors["real_outdoor_entity"] = "physical_outdoor_required"
 
         # Restrict notification preferences to recognized selection values.
         level = user_input.get(NOTIFICATION_LEVEL_OPTION, "all")

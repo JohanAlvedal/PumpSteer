@@ -7,6 +7,7 @@ from homeassistant.util import dt as dt_util
 
 from .options_flow import PumpSteerOptionsFlowHandler
 from .sensor import PumpSteerSensor
+from .weather_display import current_weather_temperature
 
 DOMAIN = "pumpsteer"
 
@@ -31,6 +32,7 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             state
             for state in sensors
             if state.attributes.get("device_class") == "temperature"
+            and not state.attributes.get("display_only")
             and self._entity_available(state.entity_id)
         ]
         indoor = self._temperature_suggestion(temperatures, ("indoor", "inne", "room"))
@@ -52,18 +54,18 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         fields = {}
         for field, selected in suggestions.items():
             value = (user_input or {}).get(
-                field, selected.entity_id if selected else None
+                field, selected.entity_id if selected and user_input is None else None
             )
-            fields[vol.Required(field, description={"suggested_value": value})] = (
-                selector(
-                    {"entity": {"domain": "sensor"}}
-                    if field == "electricity_price_entity"
-                    else temperature_selector
-                )
+            marker = vol.Optional if field == "real_outdoor_entity" else vol.Required
+            fields[marker(field, description={"suggested_value": value})] = selector(
+                {"entity": {"domain": "sensor"}}
+                if field == "electricity_price_entity"
+                else temperature_selector
             )
         for field, domain in (
             ("price_tomorrow_entity", "sensor"),
             ("weather_entity", "weather"),
+            ("display_weather_entity", "weather"),
         ):
             fields[
                 vol.Optional(
@@ -116,7 +118,6 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         required_fields = (
             "indoor_temp_entity",
-            "real_outdoor_entity",
             "electricity_price_entity",
         )
 
@@ -130,6 +131,24 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 continue
             if not self._entity_available(entity_id):
                 errors[field] = "entity_unavailable"
+
+        outdoor = user_input.get("real_outdoor_entity")
+        display_weather = user_input.get("display_weather_entity")
+        if outdoor:
+            if not outdoor.startswith("sensor.") or not self._entity_exists(outdoor):
+                errors["real_outdoor_entity"] = "entity_not_found"
+            elif self.hass.states.get(outdoor).attributes.get("display_only"):
+                errors["real_outdoor_entity"] = "physical_outdoor_required"
+            elif not self._entity_available(outdoor):
+                errors["real_outdoor_entity"] = "entity_unavailable"
+            if display_weather:
+                errors["display_weather_entity"] = "choose_one_outdoor_source"
+        elif not display_weather:
+            errors["real_outdoor_entity"] = "required"
+        else:
+            weather_state = self.hass.states.get(display_weather)
+            if current_weather_temperature(weather_state, dt_util.now()) is None:
+                errors["display_weather_entity"] = "invalid_weather_temperature"
 
         price = user_input.get("electricity_price_entity")
         if price and "electricity_price_entity" not in errors:

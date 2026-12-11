@@ -2490,16 +2490,17 @@ async def async_setup_entry(
 
     sensor = PumpSteerSensor(hass, config_entry)
     outlook_sensor = ThermalOutlookSensor(hass, config_entry)
-    async_add_entities(
-        [
-            sensor,
-            outlook_sensor,
-            PumpSteerInputTemperatureSensor(sensor, "indoor_temperature"),
-            PumpSteerInputTemperatureSensor(sensor, "outdoor_temperature"),
-            # Created before the first control cycle can emit a sample.
-            PumpSteerSavingsSensor(
-                hass, config_entry.entry_id, sensor._attr_device_info
-            ),
-        ],
-        update_before_add=False,
-    )
+    entities = [
+        sensor,
+        outlook_sensor,
+        PumpSteerInputTemperatureSensor(sensor, "indoor_temperature"),
+        PumpSteerInputTemperatureSensor(sensor, "outdoor_temperature"),
+        # Created before the first control cycle can emit a sample.
+        PumpSteerSavingsSensor(hass, config_entry.entry_id, sensor._attr_device_info),
+    ]
+    if source := sensor._cfg().get("display_weather_entity"):
+        from .weather_display import PumpSteerWeatherDisplaySensor
+
+        entities.append(PumpSteerWeatherDisplaySensor(source, sensor))
+
+    async_add_entities(entities, update_before_add=False)

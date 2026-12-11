@@ -18,7 +18,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - Predictions are only validated against sessions of at least 60 minutes with an actual drop of at least 0.1 °C (or a predicted drop of at least 0.3 °C). Shorter sessions still count as learning sessions but mostly measure sensor quantization.
 
 ### Added
+- New installations suggest indoor and outdoor temperature entities and a compatible electricity price source. Users confirm each choice and can select other entities. A separate price source for tomorrow is optional. When unset, PumpSteer reads tomorrow's list from today's source. Missing tomorrow prices are accepted and today's slot validation still applies.
+- New installations without a physical outdoor sensor can opt into a separate weather display sensor. It exposes the selected source and only displays a current °C or °F reading with a Home Assistant report no older than one hour. It has no connection to pump output.
 - `thermal_expected_drop_c_per_hour` (k × (indoor − outdoor) right now), `thermal_relative_prediction_error` and `thermal_validation_mean_drop_c` attributes on `sensor.pumpsteer`.
+
+### Breaking changes
+- None for existing tuning. No settings, defaults, saved entity selections or control entity IDs were migrated.
 
 ### Compatibility
 - Thermal Learning remains diagnostic only; PI, pricing and relay decisions are unchanged.

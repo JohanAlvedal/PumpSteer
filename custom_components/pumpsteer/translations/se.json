@@ -8,11 +8,13 @@
           "real_outdoor_entity": "Utegivare",
           "electricity_price_entity": "Elpriskälla",
           "price_tomorrow_entity": "Separat elpriskälla för imorgon (valfritt)",
-          "weather_entity": "Väderprognos för förvärmning (valfritt)"
+          "weather_entity": "Väderprognos för förvärmning (valfritt)",
+          "display_weather_entity": "Väderkälla (endast visning)"
         },
         "description": "Bekräfta förslagen eller välj själv. Inne: {indoor}. Ute: {outdoor}. Elpris med giltig dagslista: {price}.",
         "data_description": {
-          "price_tomorrow_entity": "Lämna tomt för att läsa morgondagens priser från samma källa."
+          "price_tomorrow_entity": "Lämna tomt för att läsa morgondagens priser från samma källa.",
+          "display_weather_entity": "Välj en väderkälla här om du saknar utegivare i Home Assistant. Lämna då utegivaren tom. PumpSteer visar temperaturen och väntar med styrningen tills en utegivare har valts."
         }
       }
     },
@@ -21,7 +23,10 @@
       "entity_not_found": "Entiteten hittades inte",
       "entity_unavailable": "Entiteten är otillgänglig",
       "unknown": "Ett okänt fel uppstod",
-      "invalid_today_prices": "Dagens prislista saknar giltiga tidsintervall."
+      "invalid_today_prices": "Dagens prislista saknar giltiga tidsintervall.",
+      "choose_one_outdoor_source": "Välj antingen en utegivare eller en väderkälla för visning.",
+      "invalid_weather_temperature": "Väderkällan behöver en aktuell temperatur med giltig enhet.",
+      "physical_outdoor_required": "Välj en fysisk utegivare för styrning."
     }
   },
   "options": {
@@ -76,7 +81,8 @@
       "required": "Det här fältet är obligatoriskt",
       "entity_not_found": "Entiteten hittades inte",
       "entity_unavailable": "Entiteten är otillgänglig",
-      "invalid_notification_setting": "Ogiltig notisinställning"
+      "invalid_notification_setting": "Ogiltig notisinställning",
+      "physical_outdoor_required": "Välj en fysisk utegivare för styrning."
     }
   },
   "entity": {
@@ -89,6 +95,9 @@
       },
       "control_temperature": {
         "name": "Styrtemperatur"
+      },
+      "weather_display_temperature": {
+        "name": "Vädertemperatur (visning)"
       }
     }
   }
