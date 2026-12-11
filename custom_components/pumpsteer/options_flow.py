@@ -42,7 +42,12 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                 errors = {**entity_errors}
 
                 if not errors:
-                    return self.async_create_entry(title="", data={**user_input})
+                    data = {
+                        **user_input,
+                        "price_tomorrow_entity": user_input.get("price_tomorrow_entity")
+                        or "",
+                    }
+                    return self.async_create_entry(title="", data=data)
 
             except Exception as err:
                 _LOGGER.exception("Options flow save failed: %s", err)
@@ -77,12 +82,12 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                             "sensor.elpris_today",
                         ),
                     ): selector({"entity": {"domain": "sensor"}}),
-                    vol.Required(
+                    vol.Optional(
                         "price_tomorrow_entity",
-                        default=current_data.get(
-                            "price_tomorrow_entity",
-                            "sensor.elpris_tomorrow",
-                        ),
+                        description={
+                            "suggested_value": current_data.get("price_tomorrow_entity")
+                            or None
+                        },
                     ): selector({"entity": {"domain": "sensor"}}),
                     vol.Optional(
                         "notify_service",
@@ -213,7 +218,6 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
             "indoor_temp_entity": "Indoor temperature sensor",
             "real_outdoor_entity": "Outdoor temperature sensor",
             "electricity_price_entity": "Electricity price sensor",
-            "price_tomorrow_entity": "Tomorrow electricity price sensor",
         }
 
         for field, description in required_entities.items():

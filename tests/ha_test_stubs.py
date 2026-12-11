@@ -251,11 +251,11 @@ def Schema(val):
     return val
 
 
-def Required(name, default=None):
+def Required(name, default=None, description=None):
     return name
 
 
-def Optional(name, default=None):  # FIX: saknades tidigare
+def Optional(name, default=None, description=None):  # FIX: saknades tidigare
     return name
 
 

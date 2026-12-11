@@ -11,5 +11,26 @@
         "name": "Styrtemperatur"
       }
     }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Konfigurera PumpSteer",
+        "description": "Bekräfta förslagen eller välj själv. Inne: {indoor}. Ute: {outdoor}. Elpris med giltig dagslista: {price}.",
+        "data": {
+          "indoor_temp_entity": "Innegivare",
+          "real_outdoor_entity": "Utegivare",
+          "electricity_price_entity": "Elpriskälla",
+          "price_tomorrow_entity": "Separat elpriskälla för imorgon (valfritt)",
+          "weather_entity": "Väderprognos för förvärmning (valfritt)"
+        },
+        "data_description": {
+          "price_tomorrow_entity": "Lämna tomt för att läsa morgondagens priser från samma källa."
+        }
+      }
+    },
+    "error": {
+      "invalid_today_prices": "Dagens prislista saknar giltiga tidsintervall."
+    }
   }
 }

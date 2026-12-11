@@ -4,9 +4,15 @@
       "user": {
         "title": "PumpSteer – inställningar",
         "data": {
-          "indoor_temp_entity": "Inomhustemperatursensor",
-          "real_outdoor_entity": "Utomhustemperatursensor",
-          "electricity_price_entity": "Elprisensor"
+          "indoor_temp_entity": "Innegivare",
+          "real_outdoor_entity": "Utegivare",
+          "electricity_price_entity": "Elpriskälla",
+          "price_tomorrow_entity": "Separat elpriskälla för imorgon (valfritt)",
+          "weather_entity": "Väderprognos för förvärmning (valfritt)"
+        },
+        "description": "Bekräfta förslagen eller välj själv. Inne: {indoor}. Ute: {outdoor}. Elpris med giltig dagslista: {price}.",
+        "data_description": {
+          "price_tomorrow_entity": "Lämna tomt för att läsa morgondagens priser från samma källa."
         }
       }
     },
@@ -14,7 +20,8 @@
       "required": "Det här fältet är obligatoriskt",
       "entity_not_found": "Entiteten hittades inte",
       "entity_unavailable": "Entiteten är otillgänglig",
-      "unknown": "Ett okänt fel uppstod"
+      "unknown": "Ett okänt fel uppstod",
+      "invalid_today_prices": "Dagens prislista saknar giltiga tidsintervall."
     }
   },
   "options": {
@@ -25,7 +32,7 @@
           "indoor_temp_entity": "Inomhustemperatursensor",
           "real_outdoor_entity": "Utomhustemperatursensor",
           "electricity_price_entity": "Elprisensor (idag)",
-          "price_tomorrow_entity": "Elprisensor (imorgon)",
+          "price_tomorrow_entity": "Separat elpriskälla för imorgon (valfritt)",
           "pid_kp": "Temperaturrespons (Kp)",
           "pid_ki": "Långsiktig korrigering (Ki)",
           "pid_kd": "Dämpning vid snabba förändringar (Kd)",

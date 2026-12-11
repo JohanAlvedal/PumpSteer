@@ -6,7 +6,13 @@
         "data": {
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
-          "electricity_price_entity": "Electricity price sensor"
+          "electricity_price_entity": "Electricity price source",
+          "price_tomorrow_entity": "Separate price source for tomorrow (optional)",
+          "weather_entity": "Weather forecast for preheat (optional)"
+        },
+        "description": "Confirm the suggestions or choose your own entities. Indoor: {indoor}. Outdoor: {outdoor}. Price source with a valid list for today: {price}.",
+        "data_description": {
+          "price_tomorrow_entity": "Leave blank to read tomorrow's prices from the same source."
         }
       }
     },
@@ -14,7 +20,8 @@
       "required": "This field is required",
       "entity_not_found": "Entity not found",
       "entity_unavailable": "Entity unavailable",
-      "unknown": "An unknown error occurred"
+      "unknown": "An unknown error occurred",
+      "invalid_today_prices": "Today's price list has missing, invalid or misaligned slots."
     }
   },
   "options": {
@@ -39,7 +46,7 @@
           "min_brake_strength": "Minimum brake strength",
           "max_brake_strength": "Maximum brake strength",
           "experimental_ml_enabled": "Enable Experimental ML",
-          "price_tomorrow_entity": "Tomorrow electricity price sensor",
+          "price_tomorrow_entity": "Separate price source for tomorrow (optional)",
           "modbus_service": "Generic output service",
           "modbus_payload_template": "Generic output payload template",
           "modbus_interval_minutes": "Generic output push interval",

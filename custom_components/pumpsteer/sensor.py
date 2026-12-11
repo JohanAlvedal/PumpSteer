@@ -2141,6 +2141,19 @@ class PumpSteerSensor(RestoreEntity):
 
         return prices, categories, interval_minutes, current_slot
 
+    @classmethod
+    def valid_today_prices(cls, attributes, now: datetime) -> bool:
+        """Check today's setup candidate with the runtime slot rules."""
+        raw = cls._sort_by_utc_start(
+            cls._prefer_timestamped_prices(
+                attributes.get("today"), attributes.get("raw_today")
+            )
+        )
+        interval = detect_price_interval_minutes(raw)
+        return bool(cls._parse_price_day(raw)) and cls._price_day_matches_slots(
+            raw, now, interval
+        )
+
     @staticmethod
     def _sort_by_utc_start(items: List[Any]) -> List[Any]:
         """Sort fully timestamped, timezone-aware slots by their UTC start.

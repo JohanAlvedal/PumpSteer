@@ -1,14 +1,13 @@
-import logging
-
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers.selector import selector
+from homeassistant.util import dt as dt_util
 
 from .options_flow import PumpSteerOptionsFlowHandler
+from .sensor import PumpSteerSensor
 
-_LOGGER = logging.getLogger(__name__)
 DOMAIN = "pumpsteer"
 
 
@@ -20,39 +19,96 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         """Handle the initial setup step."""
         errors = {}
-
         if user_input is not None:
-            combined = {**user_input}
             errors = self._validate_entities(user_input)
-
             if not errors:
-                return self.async_create_entry(title="PumpSteer", data=combined)
+                return self.async_create_entry(title="PumpSteer", data=user_input)
+
+        sensors = sorted(
+            self.hass.states.async_all("sensor"), key=lambda s: s.entity_id
+        )
+        temperatures = [
+            state
+            for state in sensors
+            if state.attributes.get("device_class") == "temperature"
+            and self._entity_available(state.entity_id)
+        ]
+        indoor = self._temperature_suggestion(temperatures, ("indoor", "inne", "room"))
+        outdoor = self._temperature_suggestion(
+            temperatures, ("outdoor", "outside", "ute")
+        )
+        price = next(
+            (state for state in sensors if self._valid_today(state)),
+            None,
+        )
+        suggestions = {
+            "indoor_temp_entity": indoor,
+            "real_outdoor_entity": outdoor,
+            "electricity_price_entity": price,
+        }
+        temperature_selector = {
+            "entity": {"domain": "sensor", "device_class": "temperature"}
+        }
+        fields = {}
+        for field, selected in suggestions.items():
+            value = (user_input or {}).get(
+                field, selected.entity_id if selected else None
+            )
+            fields[vol.Required(field, description={"suggested_value": value})] = (
+                selector(
+                    {"entity": {"domain": "sensor"}}
+                    if field == "electricity_price_entity"
+                    else temperature_selector
+                )
+            )
+        for field, domain in (
+            ("price_tomorrow_entity", "sensor"),
+            ("weather_entity", "weather"),
+        ):
+            fields[
+                vol.Optional(
+                    field,
+                    description={"suggested_value": (user_input or {}).get(field)},
+                )
+            ] = selector({"entity": {"domain": domain}})
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("indoor_temp_entity"): selector(
-                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
-                    ),
-                    vol.Required("real_outdoor_entity"): selector(
-                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
-                    ),
-                    vol.Optional("weather_entity"): selector(
-                        {"entity": {"domain": "weather"}}
-                    ),
-                    vol.Required(
-                        "electricity_price_entity",
-                        default="sensor.elpris_today",
-                    ): selector({"entity": {"domain": "sensor"}}),
-                    vol.Required(
-                        "price_tomorrow_entity",
-                        default="sensor.elpris_tomorrow",
-                    ): selector({"entity": {"domain": "sensor"}}),
-                }
-            ),
+            data_schema=vol.Schema(fields),
             errors=errors,
+            description_placeholders={
+                "indoor": self._describe_temperature(indoor),
+                "outdoor": self._describe_temperature(outdoor),
+                "price": self._describe(price, str(price.state)) if price else "—",
+            },
         )
+
+    @staticmethod
+    def _temperature_suggestion(states, keywords):
+        for state in states:
+            text = (
+                f"{state.entity_id} {state.attributes.get('friendly_name', '')}".lower()
+            )
+            words = text.replace(".", " ").replace("_", " ").replace("-", " ").split()
+            if any(word.startswith(keywords) for word in words):
+                return state
+        return None
+
+    @staticmethod
+    def _describe(state, value):
+        name = state.attributes.get("friendly_name") or state.entity_id
+        unit = state.attributes.get("unit_of_measurement") or ""
+        return f"{name} ({value} {unit})".replace(" )", ")")
+
+    @classmethod
+    def _describe_temperature(cls, state):
+        return cls._describe(state, state.state) if state else "—"
+
+    @staticmethod
+    def _valid_today(state):
+        if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return False
+        return PumpSteerSensor.valid_today_prices(state.attributes, dt_util.now())
 
     def _validate_entities(self, user_input: dict) -> dict:
         """Validate selected entities."""
@@ -62,7 +118,6 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "indoor_temp_entity",
             "real_outdoor_entity",
             "electricity_price_entity",
-            "price_tomorrow_entity",
         )
 
         for field in required_fields:
@@ -75,6 +130,16 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 continue
             if not self._entity_available(entity_id):
                 errors[field] = "entity_unavailable"
+
+        price = user_input.get("electricity_price_entity")
+        if price and "electricity_price_entity" not in errors:
+            if not self._valid_today(self.hass.states.get(price)):
+                errors["electricity_price_entity"] = "invalid_today_prices"
+
+        for field in ("price_tomorrow_entity", "weather_entity"):
+            entity_id = user_input.get(field)
+            if entity_id and not self._entity_exists(entity_id):
+                errors[field] = "entity_not_found"
 
         return errors
 
