@@ -17,9 +17,14 @@ from __future__ import annotations
 import logging
 import math
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Deque, Optional, Sequence
+from typing import TYPE_CHECKING, Deque, Optional, Sequence
+
+from .settings import THERMAL_SHADOW_HORIZONS, THERMAL_SHADOW_TOLERANCE_MINUTES
+
+if TYPE_CHECKING:
+    from .forecast import ForecastPoint
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,6 +81,104 @@ _REFIT_MAE_THRESHOLD_C = 0.3
 _UNVALIDATED_CONFIDENCE_CAP = 0.5
 
 
+@dataclass(frozen=True)
+class _ShadowForecast:
+    """Immutable issue-time inputs and results. Never retain live weather objects."""
+
+    start: float
+    indoor: float
+    outdoor: float
+    k: float
+    generation: int
+    factor: float
+    depth: float
+    floor: float
+    weather: tuple[float, ...]
+    predictions: tuple[tuple[float, str], ...]
+
+
+@dataclass
+class _ShadowScore:
+    """Last outcome and running totals for one horizon, independent of confidence."""
+
+    status: str = "idle"
+    source: str | None = None
+    reason: str | None = None
+    last_interruption: str | None = None
+    predicted: float | None = None
+    actual: float | None = None
+    elapsed: float | None = None
+    completed: int = 0
+    interrupted: int = 0
+    unavailable: int = 0
+    absolute: float = 0.0
+    signed: float = 0.0
+    reference: float = 0.0
+
+    def issue(
+        self, predicted: float | None, source: str | None, reason: str | None = None
+    ) -> None:
+        self.predicted = predicted
+        self.source = source
+        self.actual = self.elapsed = None
+        self.reason = reason
+        if predicted is None:
+            self.status = "unavailable"
+            self.unavailable += 1
+        else:
+            self.status = "pending"
+
+    def interrupt(self, reason: str) -> None:
+        if self.status == "pending":
+            self.status = "interrupted"
+            self.interrupted += 1
+            self.reason = self.last_interruption = reason
+
+    def score(self, elapsed: float, actual: float) -> None:
+        error = actual - self.predicted
+        self.status = "complete"
+        self.elapsed = elapsed
+        self.actual = actual
+        self.completed += 1
+        self.absolute += abs(error)
+        self.signed += error
+        self.reference += abs(actual)
+
+    def diagnostics(self) -> dict:
+        n = self.completed
+        error = self.actual - self.predicted if self.actual is not None else None
+        # Avoid dividing by a mean change below the assumed sensor resolution.
+        skill = (
+            1 - self.absolute / self.reference
+            if n and self.reference / n >= _SENSOR_RESOLUTION_C - 1e-9
+            else None
+        )
+        values = {
+            "predicted_c": self.predicted,
+            "actual_c": self.actual,
+            "elapsed_min": self.elapsed,
+            "error_c": error,
+            "reference_error_c": abs(self.actual) if self.actual is not None else None,
+            "mae_c": self.absolute / n if n else None,
+            "bias_c": self.signed / n if n else None,
+            "reference_mae_c": self.reference / n if n else None,
+            "skill": skill,
+        }
+        return {
+            "status": self.status,
+            "source": self.source,
+            "reason": self.reason,
+            "last_interruption": self.last_interruption,
+            "completed": n,
+            "interrupted": self.interrupted,
+            "unavailable": self.unavailable,
+            **{
+                key: round(value, 4) if value is not None else None
+                for key, value in values.items()
+            },
+        }
+
+
 @dataclass
 class ThermalSample:
     """One relevant data point collected during a stable braking period."""
@@ -127,6 +230,15 @@ class ThermalModel:
         self._last_session_duration_minutes: Optional[float] = None
         self._last_session_actual_drop: Optional[float] = None
         self._last_session_predicted_drop: Optional[float] = None
+
+        # Issue at most once until the actual brake phase has fully ended.
+        self._shadow_issued = False
+        self._shadow: _ShadowForecast | None = None
+        self._comfort_release: dict | None = None
+        self._shadow_last = 0.0
+        self._generation = 0
+        self._shadow_generation = 0
+        self._scores = {h: _ShadowScore() for h in THERMAL_SHADOW_HORIZONS}
 
     # ── Public properties ──────────────────────────────────────────────────────
 
@@ -464,6 +576,7 @@ class ThermalModel:
 
             self._k = k
             self._valid = True
+            self._generation += 1
             self._sample_count = len(samples)
             self._fit_rmse = math.sqrt(residual_sq / len(samples))
 
@@ -676,6 +789,231 @@ class ThermalModel:
             index += 1
 
         return max(0.0, indoor - temp)
+
+    def _freeze_shadow(
+        self,
+        timestamp: float,
+        indoor: float,
+        outdoor: float,
+        points: Sequence[ForecastPoint],
+        factor: float,
+        depth: float,
+        floor: float,
+    ) -> _ShadowForecast:
+        # The profile starts with measured outdoor temperature. Each subsequent
+        # step uses the UTC hourly bin containing that step's start.
+        hourly = {int(p.timestamp.timestamp() // 3600): p.outdoor_temp for p in points}
+        weather = []
+        for offset in range(1, max(self._scores) // 60):
+            value = hourly.get(int(timestamp // 3600) + offset)
+            if value is None or not math.isfinite(value):
+                break
+            weather.append(value)
+
+        predictions = []
+        for h in self._scores:
+            if h > 60 and len(weather) >= h // 60 - 1:
+                drop = self.predict_drop_profile(indoor, outdoor, weather, h)
+                source = "weather_profile"
+            else:
+                drop = self.predict_drop(indoor, outdoor, h)
+                source = "constant"
+            if not math.isfinite(drop):
+                raise ValueError("Non-finite shadow prediction")
+            predictions.append((drop, source))
+        return _ShadowForecast(
+            timestamp,
+            indoor,
+            outdoor,
+            self.k,
+            self._generation,
+            factor,
+            depth,
+            floor,
+            tuple(weather),
+            tuple(predictions),
+        )
+
+    def observe_shadow(
+        self,
+        now: datetime,
+        indoor: float,
+        outdoor: float,
+        points: Sequence[ForecastPoint],
+        factor: float,
+        depth: float,
+        floor: float,
+    ) -> None:
+        """Observe only qualified braking. Never recompute an issued prediction."""
+        timestamp = now.timestamp()
+        if not self._shadow_issued:
+            self._shadow_issued = True
+            self._comfort_release = None
+            if self._shadow_generation != self._generation:
+                # Start a new score cohort only when the next model is first used.
+                self._scores = {h: _ShadowScore() for h in THERMAL_SHADOW_HORIZONS}
+                self._shadow_generation = self._generation
+            if (
+                not self._valid
+                or not math.isfinite(indoor)
+                or not math.isfinite(outdoor)
+            ):
+                reason = "unfitted" if not self._valid else "missing_sensor"
+                for score in self._scores.values():
+                    score.issue(None, None, reason)
+                return
+
+            try:
+                self._shadow = self._freeze_shadow(
+                    timestamp, indoor, outdoor, points, factor, depth, floor
+                )
+            except Exception:
+                # A partially computed set must never leave pending targets.
+                for score in self._scores.values():
+                    score.issue(None, None, "diagnostic_error")
+                _LOGGER.exception("Could not issue thermal shadow predictions")
+                return
+            for score, (drop, source) in zip(
+                self._scores.values(), self._shadow.predictions, strict=True
+            ):
+                score.issue(drop, source)
+            self._shadow_last = timestamp
+            return
+
+        forecast = self._shadow
+        if forecast is None:
+            return
+        if not 0 < timestamp - self._shadow_last <= _MAX_TEMP_GAP_MINUTES * 60:
+            self.interrupt_shadow("observation_gap")
+            return
+        if not math.isfinite(indoor) or not math.isfinite(outdoor):
+            self.interrupt_shadow("missing_sensor")
+            return
+        self._shadow_last = timestamp
+        elapsed = (timestamp - forecast.start) / 60
+        for h, score in self._scores.items():
+            if score.status != "pending" or elapsed < h:
+                continue
+            if elapsed > h + THERMAL_SHADOW_TOLERANCE_MINUTES:
+                score.interrupt("missed_target")
+            else:
+                score.score(elapsed, forecast.indoor - indoor)
+
+    def record_shadow_release(self, now: datetime, indoor: float) -> None:
+        """Compare a comfort release with the frozen curve, outside target MAE."""
+        forecast = self._shadow
+        if forecast is None:
+            return
+        elapsed = (now.timestamp() - forecast.start) / 60
+        if not 0 < now.timestamp() - self._shadow_last <= _MAX_TEMP_GAP_MINUTES * 60:
+            return
+        # The existing profile is piecewise linear within each hourly step.
+        previous = 0.0
+        for h, (drop, source) in zip(self._scores, forecast.predictions, strict=True):
+            if elapsed <= h:
+                if source == "constant":
+                    expected = drop * elapsed / h
+                else:
+                    expected = previous + (drop - previous) * (elapsed - h + 60) / 60
+                predicted = forecast.indoor - expected
+                self._comfort_release = {
+                    "elapsed_min": round(elapsed, 2),
+                    "observed_c": indoor,
+                    "predicted_c": round(predicted, 4),
+                    "margin_c": round(predicted - forecast.floor, 4),
+                }
+                return
+            previous = drop
+
+    def interrupt_shadow(self, reason: str) -> None:
+        """Close outstanding targets but keep the episode latch through a hold."""
+        for score in self._scores.values():
+            score.interrupt(reason)
+        self._shadow = None
+
+    def end_shadow_episode(self, reason: str = "brake_ended") -> None:
+        self.interrupt_shadow(reason)
+        self._shadow_issued = False
+
+    def shadow_diagnostics(self) -> dict:
+        return {str(h): score.diagnostics() for h, score in self._scores.items()}
+
+    def shadow_summary(self) -> dict:
+        """Expose current scores without publishing time series or weather lists."""
+        data = self.shadow_diagnostics()
+        data["generation"] = self._shadow_generation
+        if self._shadow is not None:
+            data["start"] = self._shadow.start
+            data["k"] = self._shadow.k
+        if self._comfort_release is not None:
+            data["comfort_release"] = self._comfort_release.copy()
+        return data
+
+    def shadow_state(self) -> dict:
+        """Persist three bounded summaries, never observations or weather data."""
+        return {
+            "version": 1,
+            "issued": self._shadow_issued,
+            "generation": self._generation,
+            "cohort": self._shadow_generation,
+            "scores": {str(h): asdict(score) for h, score in self._scores.items()},
+        }
+
+    def restore_shadow(self, state: dict) -> None:
+        """Reject invalid summaries atomically and never bridge a restart."""
+        if not isinstance(state, dict) or state.get("version") != 1:
+            return
+        try:
+            scores = {}
+            for h in THERMAL_SHADOW_HORIZONS:
+                score = _ShadowScore(**state["scores"][str(h)])
+                counts = (
+                    score.completed,
+                    score.interrupted,
+                    score.unavailable,
+                    state["generation"],
+                    state["cohort"],
+                )
+                if any(type(n) is not int or not 0 <= n < 2**63 for n in counts):
+                    return
+                if score.status not in (
+                    "idle",
+                    "unavailable",
+                    "pending",
+                    "complete",
+                    "interrupted",
+                ):
+                    return
+                if any(
+                    v is not None and (not isinstance(v, str) or len(v) > 64)
+                    for v in (score.source, score.reason, score.last_interruption)
+                ):
+                    return
+                if any(
+                    not math.isfinite(v)
+                    for v in (score.absolute, score.signed, score.reference)
+                ):
+                    return
+                if score.absolute < 0 or score.reference < 0:
+                    return
+                if any(
+                    v is not None and not math.isfinite(v)
+                    for v in (score.actual, score.predicted, score.elapsed)
+                ):
+                    return
+                if (
+                    score.actual is not None or score.status == "pending"
+                ) and score.predicted is None:
+                    return
+                score.interrupt("restart")
+                scores[h] = score
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
+        self._scores = scores
+        self._generation = state["generation"]
+        self._shadow_generation = state["cohort"]
+        self._shadow_issued = state.get("issued") is True
+        self._shadow = None
 
     def brake_is_safe(
         self,

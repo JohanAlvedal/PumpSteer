@@ -5,6 +5,10 @@ _LOGGER = logging.getLogger(__name__)
 
 PUMPSTEER_VERSION: Final[str] = "2.3.0"
 
+# Diagnostic only. Sample once at or after each target, never before it.
+THERMAL_SHADOW_HORIZONS: Final = (60, 120, 180)
+THERMAL_SHADOW_TOLERANCE_MINUTES: Final[int] = 2
+
 # === TEMPERATURE INPUT QUALIFICATION ===
 # After a Home Assistant start, temperature inputs must report after the start
 # event so that unmarked cached values (e.g. RestoreSensor) are not trusted.
