@@ -156,3 +156,118 @@ def test_gap_exceeding_five_minutes_breaks_history():
     model.record_temp(now + timedelta(minutes=5, seconds=1), 20.9)
     model.collect_braking_sample(20.9, 5)
     assert model.pending_samples == 0
+
+
+def test_shadow_diagnostics_cannot_change_controller_or_output(monkeypatch):
+    traces = []
+    statuses = []
+    for mode in ("enabled", "disabled", "failure", "report_failure"):
+        sensor, states = _sensor()
+        model = sensor._thermal_model
+        model.restore_k(0.01)
+        states["sensor.price"].attributes["today"][32:39] = [10.0] * 7
+        states["sensor.indoor"].state = "21"
+        outputs = []
+
+        async def capture(value, cfg, expected):
+            outputs.append(value)
+
+        def fail(*args):
+            raise RuntimeError("Injected diagnostic failure")
+
+        monkeypatch.setattr(sensor, "_push_validated_temperature", capture)
+        if mode == "disabled":
+            monkeypatch.setattr(sensor, "_report_shadow", lambda *args, **kwargs: None)
+        if mode == "failure":
+            monkeypatch.setattr(model, "predict_drop", fail)
+        if mode == "report_failure":
+            monkeypatch.setattr(model, "shadow_summary", fail)
+        trace = []
+        for minute in range(130):
+            if minute == 86:
+                states["sensor.indoor"].state = "unknown"
+            if minute == 87:
+                states["sensor.indoor"].state = "21"
+            _cycle(sensor, monkeypatch, minute)
+            attrs = dict(sensor.extra_state_attributes)
+            attrs.pop("thermal_shadow", None)
+            trace.append(
+                (
+                    sensor.state,
+                    attrs,
+                    sensor._pi._integral,
+                    sensor._brake_ramp,
+                    sensor._preheat_ramp,
+                )
+            )
+        assert outputs
+        traces.append((trace, outputs))
+        statuses.append(model.shadow_diagnostics()["60"]["status"])
+        if mode == "enabled":
+            assert model.shadow_diagnostics()["120"]["reason"] == "missing_sensor"
+            assert model.shadow_diagnostics()["120"]["interrupted"] == 1
+            assert "thermal_shadow" in sensor.extra_state_attributes
+        if mode == "report_failure":
+            assert (
+                sensor.extra_state_attributes["thermal_shadow"]["status"]
+                == "diagnostic_error"
+            )
+    assert statuses == ["complete", "idle", "unavailable", "complete"]
+    assert traces[0] == traces[1] == traces[2] == traces[3]
+
+
+def test_sensor_reuses_existing_weather_and_reports_comfort_release(monkeypatch):
+    from custom_components.pumpsteer import forecast
+
+    sensor, states = _sensor()
+    sensor._thermal_model.restore_k(0.01)
+    states["sensor.indoor"].state = "21"
+    sensor._config_entry.options["weather_entity"] = "weather.test"
+    calls = []
+
+    async def weather(*args, **kwargs):
+        calls.append(1)
+        return [
+            SimpleNamespace(
+                timestamp=datetime(2026, 10, 11, hour, tzinfo=timezone.utc),
+                outdoor_temp=-5,
+            )
+            for hour in (9, 10)
+        ]
+
+    async def no_temps():
+        return None
+
+    monkeypatch.setattr(sensor, "_forecast_temps", no_temps)
+    monkeypatch.setattr(forecast, "async_build_forecast", weather)
+    monkeypatch.setattr(
+        forecast, "analyze_thermal_outlook", lambda *args, **kwargs: None
+    )
+    for minute in range(18):
+        _cycle(sensor, monkeypatch, minute)
+    shadow = sensor.extra_state_attributes["thermal_shadow"]
+    assert shadow["180"]["source"] == "weather_profile"
+    assert shadow["60"]["status"] == "pending"
+    assert len(calls) == 18
+    assert "thermal_shadow" in sensor._unrecorded_attributes
+    states["sensor.indoor"].state = "19"
+    _cycle(sensor, monkeypatch, 18)
+    data = sensor.extra_state_attributes["thermal_shadow"]
+    assert data["60"]["reason"] == "comfort_floor"
+    assert data["60"]["completed"] == 0
+    assert data["comfort_release"]["observed_c"] == 19
+    assert data["comfort_release"]["predicted_c"] > 20.5
+
+
+def test_price_loss_interrupts_all_pending_horizons(monkeypatch):
+    sensor, states = _sensor()
+    sensor._thermal_model.restore_k(0.01)
+    states["sensor.indoor"].state = "21"
+    for minute in range(18):
+        _cycle(sensor, monkeypatch, minute)
+    states.pop("sensor.price")
+    _cycle(sensor, monkeypatch, 18)
+    assert sensor.extra_state_attributes["mode"] == "safe_mode"
+    for row in sensor._thermal_model.shadow_diagnostics().values():
+        assert row["reason"] == "safe_mode"
+        assert row["interrupted"] == 1

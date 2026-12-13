@@ -1,5 +1,17 @@
 # PumpSteer – arbetsstatus
 
+## Stage B — diagnostic shadow predictions
+
+2026-12-13 · `feature/thermal-shadow-predictions` · base `aa54c14` · local review pending
+
+- `sensor.pumpsteer` exposes one Recorder-excluded `thermal_shadow` summary. Keys `60`, `120` and `180` report predicted and observed drops, signed error (positive means faster cooling), MAE, bias, unchanged-temperature reference error and MAE, skill, and separate completion, interruption and unavailability counts. Skill is omitted as a numeric result below 0.1 °C mean absolute reference change.
+- One forecast set per brake episode starts at the first qualifying observation. Each horizon uses the first qualified reading from its target through two minutes late, inclusive. Gaps over five minutes, invalid time order, loss of eligibility or restart interrupt pending targets only. Early comfort release is reported separately. Only fixed-size scores and episode metadata survive restart. A successful refit starts fresh shadow scores at the next issue.
+- Existing hourly weather is frozen at issue. The first step uses current outdoor temperature. Horizons lacking consecutive forecast hours use constant outdoor temperature. Scores describe continued qualified braking and may underrepresent early releases.
+- Local verification on Python 3.14.4 passed 813 tests (792 existing, 21 new), Ruff lint and format checks. Simulated cycles produced identical controller states and output requests with diagnostics enabled, disabled, or failing. No physical hardware or production accuracy was verified.
+- Next decision: approve Stage B for publication and CI. No control changes or Stage C work.
+
+## Previous baseline
+
 2026-12-13 · `feature/thermal-learning-validation` · basrevision `5630f54`
 
 **Grön testbaslinje.** Thermal K-korrigeringen och Ohmigos uppdaterade testförväntningar är verifierade lokalt. Inga kända testfel blockerar fortsatt arbete med skuggprognoser.
