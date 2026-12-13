@@ -383,7 +383,8 @@ class PumpSteerSensor(RestoreEntity):
 
         saved_k = safe_float(self._attributes.get("thermal_k"))
         if saved_k is not None:
-            self._thermal_model.restore_k(saved_k)
+            if self._attributes.get("thermal_k_valid") is not False:
+                self._thermal_model.restore_k(saved_k)
             self._thermal_model.restore_diagnostics(
                 sample_count=self._attributes.get("thermal_k_samples", 0),
                 fit_rmse=self._attributes.get("thermal_fit_rmse_c_per_hour"),

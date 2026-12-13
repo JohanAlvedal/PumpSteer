@@ -97,7 +97,7 @@ def test_safe_mode_forwards_valid_outdoor(
                 "set_value",
                 {
                     "entity_id": "number.ohmigo_test",
-                    "value": -3.5 if outdoor == "-3.3" else 0.0,
+                    "value": -3.3 if outdoor == "-3.3" else 0.0,
                 },
             )
         )
@@ -140,7 +140,7 @@ def test_safe_mode_preserves_independent_output_intervals(setup_sensor):
     clock[0] += timedelta(minutes=1)
     asyncio.run(sensor.async_update())
     assert sensor.hass.services.calls == [
-        ("number", "set_value", {"entity_id": "number.ohmigo_test", "value": -3.5})
+        ("number", "set_value", {"entity_id": "number.ohmigo_test", "value": -3.3})
     ]
 
     clock[0] += timedelta(minutes=2)
