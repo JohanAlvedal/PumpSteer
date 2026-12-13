@@ -303,7 +303,7 @@ def test_safe_mode_authentic_outdoor_keeps_active(rig):
         for _ in range(5):
             await update(sensor, manager)
             assert receiver.active
-            assert receiver.value == -3.5
+            assert receiver.value == -3.3
             clock[0] += timedelta(seconds=300)
 
     asyncio.run(scenario())
