@@ -59,7 +59,7 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
     show_panel: true,
   };
   const writes = [];
-  panel._entries = [{ entry_id: "only-entry", title: "PumpSteer" }];
+  panel._entries = [{ entry_id: "only-entry", title: "PumpSteer", version: "2.3.1-beta.1" }];
   panel._hass = {
     user: { is_admin: true },
     states: {
@@ -154,6 +154,7 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(snapshot.format, "pumpsteer-debug");
   assert.equal(snapshot.schema_version, 1);
   assert.equal(snapshot.home_assistant_version, "2026.12.0");
+  assert.equal(snapshot.pumpsteer_version, "2.3.1-beta.1");
   assert.equal(snapshot.controller.attributes.mode, "braking");
   assert.equal(snapshot.controller.attributes.status, "safe_mode: Missing sensors: [entity]");
   assert.equal(snapshot.thermal_shadow["60"].skill, 0.6);

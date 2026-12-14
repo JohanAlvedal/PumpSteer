@@ -1049,6 +1049,7 @@ class PumpSteerPanel extends HTMLElement {
     const result = {
       format: "pumpsteer-debug",
       schema_version: 1,
+      pumpsteer_version: safeScalar(entry?.version),
       generated_at_utc: new Date().toISOString(),
       note: "Read-only selected diagnostics. Names, entity IDs, URLs, tokens and templates are omitted. Review before sharing.",
       home_assistant_version: safeScalar(this._hass?.config?.version),
