@@ -175,3 +175,26 @@ def test_types_are_normalized_without_changing_other_fields():
     assert normalized["modbus_interval_minutes"] == 10
     assert normalized["savings_kwh_per_c_hour"] == 0.07
     assert normalized["show_panel"] is True
+
+
+def test_temporary_ruff_diff():
+    """Temporarily print the formatter's exact expected changes."""
+    import shutil
+    import subprocess
+
+    if shutil.which("ruff") is None:
+        pytest.skip("Ruff is unavailable")
+    result = subprocess.run(
+        [
+            "ruff",
+            "format",
+            "--diff",
+            "custom_components/pumpsteer/panel.py",
+            "custom_components/pumpsteer/panel_options.py",
+            "tests/test_panel_full_options.py",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
