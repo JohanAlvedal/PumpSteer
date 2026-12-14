@@ -158,9 +158,10 @@ def _is_temp_source(state: Any, *, allow_other_units: bool) -> bool:
 def _is_price_source(state: Any) -> bool:
     """Recognize sensors exposing actual price information."""
     attrs = state.attributes or {}
-    if any(isinstance(attrs.get(k), (list, tuple)) for k in (
-        "today", "raw_today", "tomorrow", "raw_tomorrow"
-    )):
+    if any(
+        isinstance(attrs.get(k), (list, tuple))
+        for k in ("today", "raw_today", "tomorrow", "raw_tomorrow")
+    ):
         return True
     unit = str(attrs.get("unit_of_measurement") or "").lower()
     return "/kwh" in unit or "/mwh" in unit
@@ -195,9 +196,12 @@ def validate_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
         state = hass.states.get(entity_id)
         if state is None:
             errors[key] = "entity_not_found"
-        elif state.state not in ("unavailable", "unknown", "", None) and not _is_temp_source(
-            state, allow_other_units=True
-        ):
+        elif state.state not in (
+            "unavailable",
+            "unknown",
+            "",
+            None,
+        ) and not _is_temp_source(state, allow_other_units=True):
             errors[key] = "invalid_temperature_source"
 
     for key in PRICE_FIELDS:

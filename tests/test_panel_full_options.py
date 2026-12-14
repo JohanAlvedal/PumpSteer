@@ -28,9 +28,7 @@ def _hass():
         "sensor.indoor_2": _state("22", "°C", "temperature"),
         "sensor.indoor_f": _state("71.6", "°F", "temperature"),
         "sensor.outdoor": _state("-2", "°C", "temperature"),
-        "sensor.price": _state(
-            "1.5", "SEK/kWh", today=[1, 2, 3], tomorrow=[2, 3]
-        ),
+        "sensor.price": _state("1.5", "SEK/kWh", today=[1, 2, 3], tomorrow=[2, 3]),
         "sensor.temperature_as_price": _state("21", "°C", "temperature"),
         "sensor.price_without_slots": _state("1.5", "SEK/kWh"),
         "sensor.unavailable_indoor": _state("unavailable", "°C", "temperature"),
@@ -80,7 +78,11 @@ def test_options_override_data_without_copying_unrelated_fields():
         ("indoor_temp_entity", "sensor.temperature_as_price", None),
         ("indoor_temp_entity", "sensor.price", "invalid_temperature_source"),
         ("real_outdoor_entity", "sensor.price", "invalid_temperature_source"),
-        ("electricity_price_entity", "sensor.temperature_as_price", "invalid_price_source"),
+        (
+            "electricity_price_entity",
+            "sensor.temperature_as_price",
+            "invalid_price_source",
+        ),
         ("ohmigo_entity", "sensor.indoor", "invalid_domain"),
         ("ohmigo_relay_entity", "number.ohmigo", "invalid_domain"),
         ("indoor_temp_entity_2", "sensor.price", "invalid_temperature_source"),
@@ -175,26 +177,3 @@ def test_types_are_normalized_without_changing_other_fields():
     assert normalized["modbus_interval_minutes"] == 10
     assert normalized["savings_kwh_per_c_hour"] == 0.07
     assert normalized["show_panel"] is True
-
-
-def test_temporary_ruff_diff():
-    """Temporarily print the formatter's exact expected changes."""
-    import shutil
-    import subprocess
-
-    if shutil.which("ruff") is None:
-        pytest.skip("Ruff is unavailable")
-    result = subprocess.run(
-        [
-            "ruff",
-            "format",
-            "--diff",
-            "custom_components/pumpsteer/panel.py",
-            "custom_components/pumpsteer/panel_options.py",
-            "tests/test_panel_full_options.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr

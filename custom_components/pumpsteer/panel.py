@@ -154,8 +154,6 @@ def _ws_sensor_config_save(
     connection.send_result(msg["id"], {"success": True, "values": values})
 
 
-
-
 @websocket_api.websocket_command(
     {vol.Required("type"): "pumpsteer/config/get", vol.Required("entry_id"): str}
 )
@@ -208,9 +206,7 @@ def _ws_config_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, **normalized}
         )
-    connection.send_result(
-        msg["id"], {"success": True, "values": normalized}
-    )
+    connection.send_result(msg["id"], {"success": True, "values": normalized})
 
 
 def _file_mtime(path: Path) -> int:
