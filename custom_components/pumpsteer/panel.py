@@ -1,7 +1,7 @@
-"""Optional PumpSteer sidebar panel (display only).
+"""Optional PumpSteer sidebar panel and admin-only sensor configuration.
 
-Imported lazily from __init__.py so the core integration never depends on
-the frontend. Nothing here can influence control decisions.
+Imported lazily from __init__.py so the control core never depends on the
+frontend. Configuration changes go through existing config entry listeners.
 """
 
 from __future__ import annotations
@@ -18,6 +18,12 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, SHOW_PANEL_OPTION
 from .settings import PUMPSTEER_VERSION
+from .sensor_config import (
+    SENSOR_FIELDS,
+    configured_sensor_fields,
+    normalized_sensor_fields,
+    validate_sensor_fields,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +69,82 @@ def _ws_entities(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     connection.send_result(msg["id"], result)
 
 
+
+def _source_entry(hass: HomeAssistant, connection, msg: dict[str, Any]):
+    """Resolve only a PumpSteer entry; fail closed for unknown entries."""
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN:
+        connection.send_error(msg["id"], "not_found", "PumpSteer entry not found")
+        return None
+    return entry
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "pumpsteer/sensor_config/get", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def _ws_sensor_config_get(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Return the editable sensor selections for an administrator."""
+    entry = _source_entry(hass, connection, msg)
+    if entry is None:
+        return
+    connection.send_result(
+        msg["id"],
+        {"entry_id": entry.entry_id, "values": configured_sensor_fields(entry)},
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "pumpsteer/sensor_config/save",
+        vol.Required("entry_id"): str,
+        vol.Required("expected"): dict,
+        vol.Required("values"): dict,
+    }
+)
+@websocket_api.require_admin
+@callback
+def _ws_sensor_config_save(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Write only sensor fields, retaining all unrelated options."""
+    entry = _source_entry(hass, connection, msg)
+    if entry is None:
+        return
+
+    incoming = msg["values"]
+    expected = msg["expected"]
+    if set(incoming) != set(SENSOR_FIELDS) or set(expected) != set(SENSOR_FIELDS):
+        connection.send_error(msg["id"], "invalid_fields", "Unexpected sensor fields")
+        return
+    if not all(isinstance(value, str) for value in (*incoming.values(), *expected.values())):
+        connection.send_error(msg["id"], "invalid_format", "Sensor IDs must be strings")
+        return
+
+    current = configured_sensor_fields(entry)
+    if expected != current:
+        connection.send_result(
+            msg["id"], {"success": False, "conflict": True, "values": current}
+        )
+        return
+
+    values = normalized_sensor_fields(incoming)
+    errors = validate_sensor_fields(hass, values)
+    if errors:
+        connection.send_result(msg["id"], {"success": False, "errors": errors})
+        return
+
+    if values != current:
+        # Updating the config entry triggers the existing update listeners.
+        # Preserve unrelated Ohmigo, pricing, notification and future options.
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, **values}
+        )
+    connection.send_result(msg["id"], {"success": True, "values": values})
+
 def _file_mtime(path: Path) -> int:
     try:
         return int(path.stat().st_mtime)
@@ -99,6 +181,8 @@ async def async_sync_panel(
             state["static"] = True
         if not state["ws"]:
             websocket_api.async_register_command(hass, _ws_entities)
+            websocket_api.async_register_command(hass, _ws_sensor_config_get)
+            websocket_api.async_register_command(hass, _ws_sensor_config_save)
             state["ws"] = True
         js_file = Path(__file__).parent / "frontend" / "pumpsteer-panel.js"
         mtime = await hass.async_add_executor_job(_file_mtime, js_file)
