@@ -1,5 +1,9 @@
 # PumpSteer – arbetsstatus
 
+## Relay Guard — source report clock
+
+A change confined to source_report_clock preserves an otherwise valid write after rechecking the inputs. Other changes still revoke the grant. Offline tests cover dispatch, stabilization and verification. The full suite passed on Python 3.12–3.14. Awaiting review before submission.
+
 ## PR #300 — Relay Guard source selection
 
 Guarded writes track the selected outdoor sensor and every configured indoor sensor. Standby reports cannot block relay recovery. Tests cover both outdoor roles during dispatch, reconnect and verification, including transient loss of the selected source. Unknown selections retain both outdoor listeners.
