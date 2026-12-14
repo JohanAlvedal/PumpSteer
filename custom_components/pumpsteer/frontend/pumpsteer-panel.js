@@ -1158,7 +1158,8 @@ class PumpSteerPanel extends HTMLElement {
   async _downloadDebugData() {
     // An optional admin-only read adds sensor health without exporting secrets.
     let config = null;
-    const entryId = this._entries?.[this._entryIndex]?.entry_id;
+    const selectedIndex = this._entryIndex;
+    const entryId = this._entries?.[selectedIndex]?.entry_id;
     if (entryId && this._hass?.user?.is_admin) {
       try {
         const response = await this._hass.callWS({
@@ -1169,6 +1170,11 @@ class PumpSteerPanel extends HTMLElement {
         // The basic read-only snapshot still works if config access is denied.
       }
     }
+    // Never mix config for one installation with another installation's state.
+    if (
+      this._entryIndex !== selectedIndex ||
+      this._entries?.[selectedIndex]?.entry_id !== entryId
+    ) return;
     const snapshot = this._buildDebugSnapshot(config);
     const blob = new Blob([JSON.stringify(snapshot, null, 2) + "\n"], {
       type: "application/json;charset=utf-8",
