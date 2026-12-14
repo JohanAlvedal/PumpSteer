@@ -60,6 +60,22 @@ controller. The existing native OptionsFlow remains available.
 The **Diagnostics / Debug** page is read-only. It displays the selected
 PumpSteer entity's state, operating mode, input temperatures, price/braking
 data, available Thermal Learning diagnostics and expandable raw attributes.
+
+The **Download debug data** button on that page saves a timestamped
+`pumpsteer-debug-*.json` file locally in the user's browser. The file is
+designed for GitHub issues or AI-assisted troubleshooting and includes a
+bounded, selected snapshot of control attributes, pricing-slot samples,
+thermal predictions, weighted sensor health, output statuses and (for HA
+administrators) anonymized summaries of configured input entities.
+
+**Privacy:** This is a deliberately allowlisted export, **not** a raw Home
+Assistant state/configuration or log dump. It excludes entity IDs, device names,
+notification recipients, MQTT/Modbus payload templates, authentication tokens
+and arbitrary attributes. It does not send anything to a server. Administrators'
+source IDs are used only locally to collect state, then discarded. Review the
+JSON before attaching it to a public issue. The snapshot represents the
+instant it was downloaded; it is not a historical event log.
+
 It does not issue service calls or modify the controller. In the option
 page, Notifications, Ohmigo Push and Relay Guard switches use existing
 Home Assistant entities; arming Relay Guard requires explicit confirmation.
