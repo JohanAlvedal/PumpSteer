@@ -3,8 +3,10 @@ permissions:
   contents: read
 
 on:
-  - pull_request
-  - workflow_dispatch
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
 
 jobs:
   check:
@@ -20,7 +22,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-        
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24.22.3"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -45,5 +52,29 @@ jobs:
         if: ${{ !cancelled() }}
 
       - name: pytest
-        run: pytest tests/ -v
+        run: python -m pytest tests/ -v --junitxml="$RUNNER_TEMP/pytest-results.xml"
         if: ${{ !cancelled() }}
+
+      - name: Verify frontend tests passed
+        if: ${{ !cancelled() }}
+        run: |
+          python - "$RUNNER_TEMP/pytest-results.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          report = ET.parse(sys.argv[1])
+          for classname, name in (
+              ("tests.test_panel_frontend_sensor_config", "test_panel_javascript_syntax_and_sensor_workflow"),
+              ("tests.test_weighted_indoor_sensors", "test_panel_weighted_indoor_rendering"),
+          ):
+              results = [
+                  case for case in report.iter("testcase")
+                  if case.get("classname") == classname and case.get("name") == name
+              ]
+              if len(results) != 1 or any(
+                  results[0].find(outcome) is not None
+                  for outcome in ("skipped", "failure", "error")
+              ):
+                  sys.exit(f"Frontend test must run and pass exactly once: {classname}.{name}")
+              print(f"Verified frontend test passed: {classname}.{name}")
+          PY
