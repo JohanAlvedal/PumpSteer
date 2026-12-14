@@ -196,6 +196,31 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(downloadedJson.sources.electricity_price_entity.price_lists.raw_today.total_slots, 1);
   assert(!JSON.stringify(downloadedJson).includes("api-super-secret"));
 
+
+  // A delayed config read must never mix diagnostics from two PumpSteer entries.
+  let resolveDelayedConfig;
+  panel._entries.push({
+    entry_id: "another-entry", title: "PumpSteer B",
+    entities: { control: "sensor.other_pumpsteer" },
+  });
+  panel._hass.states["sensor.other_pumpsteer"] = {
+    entity_id: "sensor.other_pumpsteer", state: "-3",
+    attributes: { mode: "safe_mode", indoor_temperature: 19 },
+  };
+  panel._hass.callWS = () => new Promise((resolve) => {
+    resolveDelayedConfig = resolve;
+  });
+  panel._entryIndex = 0;
+  downloaded = null;
+  clicked = false;
+  const delayedDownload = panel._downloadDebugData();
+  assert.equal(typeof resolveDelayedConfig, "function");
+  panel._entryIndex = 1;
+  resolveDelayedConfig({ values: { ...values, indoor_temp_entity: "sensor.indoor" } });
+  await delayedDownload;
+  assert.equal(clicked, false, "A switched entry must not produce a download");
+  assert.equal(downloaded, null, "A switched entry must not produce a Blob");
+
   console.log("Frontend full settings and debug smoke test passed");
 })().catch((err) => { console.error(err); process.exitCode = 1; });
 """
