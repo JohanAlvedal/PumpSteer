@@ -73,7 +73,12 @@ def _ws_entities(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
             for key, (domain, suffix) in _ENTITY_MAP.items()
         }
         result.append(
-            {"entry_id": entry.entry_id, "title": entry.title, "version": PUMPSTEER_VERSION, "entities": entities}
+            {
+                "entry_id": entry.entry_id,
+                "title": entry.title,
+                "version": PUMPSTEER_VERSION,
+                "entities": entities,
+            }
         )
     connection.send_result(msg["id"], result)
 
