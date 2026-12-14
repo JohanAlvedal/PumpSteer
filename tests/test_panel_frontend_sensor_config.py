@@ -130,6 +130,71 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.match(panel.shadowRoot.innerHTML, /thermal_confidence/);
   assert.match(panel.shadowRoot.innerHTML, /braking/);
   assert.match(panel.shadowRoot.innerHTML, /Diagnostik|Diagnostics/);
+
+  // Debug exports must be useful for AI triage without leaking secrets or IDs.
+  const attrs = panel._hass.states["sensor.pumpsteer"].attributes;
+  attrs.status = "safe_mode: Missing sensors: sensor.private_bedroom";
+  attrs.thermal_shadow = { "60": { status: "complete", completed: 2, skill: 0.6 } };
+  attrs.price_plan = [{ start: "2026-12-14T07:00:00+01:00", price: 1.4, category: "expensive", token: "hidden" }];
+  attrs.api_key = "api-super-secret";
+  panel._hass.config = { version: "2026.12.0" };
+  panel._hass.states["sensor.price"].attributes = {
+    raw_today: [{ start: "2026-12-14T07:00:00+01:00", end: "2026-12-14T07:15:00+01:00", value: 1.2, secret: "hidden-raw" }],
+    access_token: "do-not-export",
+  };
+  panel._hass.states["sensor.indoor"].attributes.friendly_name = "Bedroom private";
+  const config = {
+    ...values, indoor_temp_entity: "sensor.indoor",
+    notify_service: "notify.mobile_app_private_person",
+    modbus_service: "mqtt.publish",
+    modbus_payload_template: "password: secret value",
+  };
+  const snapshot = panel._buildDebugSnapshot(config);
+  const json = JSON.stringify(snapshot);
+  assert.equal(snapshot.format, "pumpsteer-debug");
+  assert.equal(snapshot.schema_version, 1);
+  assert.equal(snapshot.home_assistant_version, "2026.12.0");
+  assert.equal(snapshot.controller.attributes.mode, "braking");
+  assert.equal(snapshot.controller.attributes.status, "safe_mode: Missing sensors: [entity]");
+  assert.equal(snapshot.thermal_shadow["60"].skill, 0.6);
+  assert.equal(snapshot.price_plan.included_slots[0].price, 1.4);
+  assert.equal(snapshot.sources.electricity_price_entity.price_lists.raw_today.sampled_slots[0].price, 1.2);
+  assert.equal(snapshot.sources.indoor_temp_entity.configured, true);
+  assert.equal(snapshot.options.generic_output_enabled, true);
+  for (const secret of [
+    "api-super-secret", "hidden-raw", "do-not-export", "Bedroom private",
+    "mobile_app_private_person", "password:", "sensor.indoor",
+    "sensor.private_bedroom", "mqtt.publish", "sensor.price",
+  ]) assert(!json.includes(secret), "Leaked " + secret);
+  assert.match(json, /thermal_shadow/);
+  assert.match(json, /raw_today/);
+  assert.match(panel.shadowRoot.innerHTML, /download-debug/);
+
+  // The download button must trigger a local JSON file (no outbound network).
+  let downloaded = null;
+  let clicked = false;
+  let revoked = false;
+  global.URL = {
+    createObjectURL(blob) { downloaded = blob; return "blob:pumpsteer-test"; },
+    revokeObjectURL(url) { assert.equal(url, "blob:pumpsteer-test"); revoked = true; },
+  };
+  global.document = {
+    createElement(tag) {
+      assert.equal(tag, "a");
+      return { click() { clicked = true; }, remove() {} };
+    },
+    body: { appendChild() {} },
+  };
+  global.setTimeout = (fn) => { fn(); return 1; };
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "download-debug" } }] });
+  assert(clicked);
+  assert(downloaded instanceof Blob);
+  assert(revoked);
+  const downloadedJson = JSON.parse(await downloaded.text());
+  assert.equal(downloadedJson.format, "pumpsteer-debug");
+  assert.equal(downloadedJson.sources.electricity_price_entity.price_lists.raw_today.total_slots, 1);
+  assert(!JSON.stringify(downloadedJson).includes("api-super-secret"));
+
   console.log("Frontend full settings and debug smoke test passed");
 })().catch((err) => { console.error(err); process.exitCode = 1; });
 """
