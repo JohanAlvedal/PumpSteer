@@ -36,6 +36,16 @@ These are set when you first add the integration. You can change them later via
 | **Tomorrow price sensor** | ✅ | Tomorrow's prices for lookahead braking and preheat. Can be the same entity when it exposes `tomorrow` or `raw_tomorrow`. |
 | **Weather entity** | Optional | A `weather` entity used for forecast-based preheat and precool. Leave empty to disable forecast features. |
 
+### Backup Outdoor Sensor (Optional)
+
+In **Configure** or the panel settings, you can optionally select a backup outdoor temperature sensor (`outdoor_temp_entity_2`). If the primary exists but is unavailable, a valid backup can satisfy the outdoor availability check when saving settings.
+
+- **Single-sensor compatibility:** When no backup outdoor sensor is configured, PumpSteer uses the primary outdoor sensor directly and `outdoor_temperature` exposes no extra attributes.
+- **Immediate failover and hysteresis failback:** If the primary outdoor sensor becomes unavailable, invalid, or rejected (e.g. `restored: true`), PumpSteer switches immediately to the backup sensor (when its unit is `°C` or unset). To prevent rapid flapping, PumpSteer requires two consecutive valid control cycles from the primary sensor before switching back.
+- **Safety:** Safe Mode is entered if both outdoor sensors are unavailable, or if the active outdoor source switches mid-update or during an output write (even if both sensors report the same temperature).
+- **Relay Guard:** The guard watches the outdoor sensor used for the current command and all configured indoor sensors. Standby outdoor reports do not interrupt the write. The controller evaluates failback on subsequent control cycles.
+- **Attributes on `outdoor_temperature`:** When a backup sensor is configured, `outdoor_temperature` exposes `primary_sensor`, `backup_sensor`, `active_sensor`, and `using_backup`.
+
 ### Weighted Indoor Sensors (Optional)
 
 In **Configure**, you can optionally add up to two additional indoor temperature sensors (`indoor_temp_entity_2`, `indoor_temp_entity_3`) and assign relative weights (`indoor_temp_weight_1..3`, default `1`).

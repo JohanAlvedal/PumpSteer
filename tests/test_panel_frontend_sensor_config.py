@@ -42,6 +42,7 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
     indoor_temp_weight_1: 1,
     indoor_temp_weight_2: 1,
     indoor_temp_weight_3: 1,
+    outdoor_temp_entity_2: "",
     real_outdoor_entity: "sensor.outdoor",
     electricity_price_entity: "sensor.price",
     price_tomorrow_entity: "sensor.price",
@@ -97,6 +98,8 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(panel._sourceDraft.indoor_temp_entity, "sensor.indoor");
   assert.equal(panel._sourceCandidates("indoor_temp_entity").length, 2);
   assert.equal(panel._sourceCandidates("indoor_temp_entity_2").length, 3);
+  assert.equal(panel._sourceCandidates("outdoor_temp_entity_2").length, 2);
+  assert.match(panel._sourceRows(), /outdoor_temp_entity_2/);
   assert(!panel._sourceCandidates("electricity_price_entity").some(x => x.entity_id === "sensor.non_price"));
   assert.equal(panel._sourceCandidates("electricity_price_entity")[0].entity_id, "sensor.price");
   assert.match(panel._sourceRows(), /Indoor temperature|Inomhustemperatur/);
@@ -111,12 +114,25 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(panel._sourceDraft.weather_entity, "");
   await panel._saveSourceConfig();
   assert.equal(writes.at(-1).type, "pumpsteer/config/save");
-  assert.equal(Object.keys(writes.at(-1).values).length, 21);
+  assert.equal(Object.keys(writes.at(-1).values).length, 22);
   assert.equal(writes.at(-1).values.show_panel, true);
   assert.equal(writes.at(-1).expected.weather_entity, "weather.home");
   assert.equal(writes.at(-1).values.weather_entity, "");
   assert.equal(panel._sourceSnapshot.weather_entity, "");
   assert.equal(panel._sourceDraft.weather_entity, "");
+  panel._hass.states["sensor.outdoor"].state = "unavailable";
+  panel._hass.states["sensor.outdoor"].attributes = {};
+  panel._hass.states["sensor.backup"] = {
+    entity_id: "sensor.backup", state: "0", attributes: { unit_of_measurement: "°C" },
+  };
+  panel._onInput({
+    type: "change",
+    composedPath: () => [{ dataset: { source: "outdoor_temp_entity_2" }, value: "sensor.backup" }],
+  });
+  assert.match(panel._configInput("real_outdoor_entity"), /value="sensor.outdoor" selected/);
+  await panel._saveSourceConfig();
+  assert.equal(writes.at(-1).values.real_outdoor_entity, "sensor.outdoor");
+  assert.equal(writes.at(-1).values.outdoor_temp_entity_2, "sensor.backup");
   panel._entries[0].entities = { control: "sensor.pumpsteer" };
   panel._hass.states["sensor.pumpsteer"] = {
     entity_id: "sensor.pumpsteer",

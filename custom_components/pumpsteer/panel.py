@@ -145,7 +145,13 @@ def _ws_sensor_config_save(
         return
 
     values = normalized_sensor_fields(incoming)
+    # The legacy five-field editor cannot change the backup.
+    backup = entry.options.get(
+        "outdoor_temp_entity_2", entry.data.get("outdoor_temp_entity_2")
+    )
     errors = validate_sensor_fields(hass, values)
+    if backup and values["real_outdoor_entity"] == backup:
+        errors["real_outdoor_entity"] = "duplicate_outdoor_sensor"
     if errors:
         connection.send_result(msg["id"], {"success": False, "errors": errors})
         return

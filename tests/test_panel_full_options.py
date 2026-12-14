@@ -51,7 +51,7 @@ def _valid():
 
 
 def test_full_panel_options_are_explicit_allowlist():
-    assert len(OPTION_FIELDS) == 21
+    assert len(OPTION_FIELDS) == 22
     assert OPTION_FIELDS == tuple(DEFAULTS)
     assert validate_options(_hass(), _valid()) == {}
 
@@ -184,3 +184,58 @@ def test_legacy_integer_notification_cooldown_remains_editable():
     normalized, errors = normalize_options(values)
     assert errors == {}
     assert normalized["notification_cooldown_minutes"] == "60"
+
+
+def test_backup_outdoor_with_weighted_indoor():
+    values = {
+        **_valid(),
+        "indoor_temp_entity_2": "sensor.indoor_2",
+        "outdoor_temp_entity_2": "sensor.indoor",
+    }
+    assert validate_options(_hass(), values) == {}
+    for source, error in [
+        ("sensor.outdoor", "duplicate_outdoor_sensor"),
+        ("sensor.indoor_f", "unsupported_unit"),
+        ("sensor.price", "unsupported_unit"),
+    ]:
+        values["outdoor_temp_entity_2"] = source
+        assert validate_options(_hass(), values) == {"outdoor_temp_entity_2": error}
+
+
+@pytest.mark.parametrize("outage", ["unknown", "unavailable"])
+def test_backup_can_cover_outdoor_outage_in_both_editors(outage):
+    from custom_components.pumpsteer.options_flow import PumpSteerOptionsFlowHandler
+
+    hass = _hass()
+    flow = PumpSteerOptionsFlowHandler()
+    flow.hass = hass
+    primary = hass.states.get("sensor.outdoor")
+    primary.state = outage
+    primary.attributes = {}
+    values = _valid()
+    backup = hass.states.get("sensor.indoor_2")
+    for validate in (flow._validate_entities, lambda v: validate_options(hass, v)):
+        assert validate(values)["real_outdoor_entity"] == "entity_unavailable"
+        configured = {**values, "outdoor_temp_entity_2": "sensor.indoor_2"}
+        assert validate(configured) == {}
+        for invalid in ("unknown", "unavailable", "nan", "bad"):
+            backup.state = invalid
+            assert validate(configured)["real_outdoor_entity"] == "entity_unavailable"
+        backup.state = "0"
+        backup.attributes["restored"] = True
+        assert validate(configured)["real_outdoor_entity"] == "entity_unavailable"
+        backup.attributes.pop("restored")
+        assert validate(configured) == {}
+        for invalid in ("sensor.indoor_f", "sensor.missing", "sensor.outdoor"):
+            assert (
+                validate({**configured, "outdoor_temp_entity_2": invalid})[
+                    "real_outdoor_entity"
+                ]
+                == "entity_unavailable"
+            )
+        assert (
+            validate({**configured, "real_outdoor_entity": "sensor.missing"})[
+                "real_outdoor_entity"
+            ]
+            == "entity_not_found"
+        )

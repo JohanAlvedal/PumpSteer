@@ -1,5 +1,17 @@
 # PumpSteer – arbetsstatus
 
+## PR #300 — Relay Guard source selection
+
+Guarded writes track the selected outdoor sensor and every configured indoor sensor. Standby reports cannot block relay recovery. Tests cover both outdoor roles during dispatch, reconnect and verification, including transient loss of the selected source. Unknown selections retain both outdoor listeners.
+
+## PR #300 — outdoor availability during configuration
+
+Configure and full panel settings accept a live backup during a primary outage. Tests exercise both validators and the panel save payload. Single-source requirements and runtime guards remain unchanged.
+
+## PR #300 — backup outdoor sensor
+
+Updated against ad34014 with weighted indoor inputs and panel settings. Local Python 3.13 passed 891 tests including failback, interrupted writes and shadow interruption. Ruff checks passed. Await PR CI and maintainer review.
+
 ## Stage B — diagnostic shadow predictions
 
 2026-12-13 · `feature/thermal-shadow-predictions` · base `aa54c14` · local review pending

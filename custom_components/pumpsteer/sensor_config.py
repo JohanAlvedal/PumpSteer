@@ -10,6 +10,8 @@ from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
+from .outdoor_temperature import read_backup_temperature
+
 SENSOR_FIELDS: tuple[str, ...] = (
     "indoor_temp_entity",
     "real_outdoor_entity",
@@ -55,13 +57,33 @@ def validate_sensor_fields(hass: Any, values: dict[str, Any]) -> dict[str, str]:
             "",
             None,
         ):
-            errors[field] = "entity_unavailable"
-            continue
+            backup = values.get("outdoor_temp_entity_2")
+            if not (
+                field == "real_outdoor_entity"
+                and isinstance(backup, str)
+                and backup.startswith("sensor.")
+                and backup != entity_id
+                and read_backup_temperature(hass, backup, None) is not None
+            ):
+                errors[field] = "entity_unavailable"
+                continue
 
         if field in TEMPERATURE_SENSOR_FIELDS:
             unit = state.attributes.get("unit_of_measurement")
             if unit in ("°F", "F", "°K", "K"):
                 errors[field] = "unsupported_unit"
+
+    backup = values.get("outdoor_temp_entity_2")
+    if backup:
+        key = "outdoor_temp_entity_2"
+        if not isinstance(backup, str) or not backup.startswith("sensor."):
+            errors[key] = "invalid_domain"
+        elif backup == values.get("real_outdoor_entity"):
+            errors[key] = "duplicate_outdoor_sensor"
+        elif (state := hass.states.get(backup)) is None:
+            errors[key] = "entity_not_found"
+        elif state.attributes.get("unit_of_measurement") not in (None, "°C"):
+            errors[key] = "unsupported_unit"
 
     return errors
 

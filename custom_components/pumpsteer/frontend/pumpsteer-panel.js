@@ -139,6 +139,7 @@ const TEXT = {
     },
     sourceLabels: {
       indoor_temp_entity: "Inomhustemperatur",
+      outdoor_temp_entity_2: "Reservgivare utomhus",
       real_outdoor_entity: "Utomhustemperatur",
       electricity_price_entity: "Elpris idag",
       price_tomorrow_entity: "Elpris imorgon",
@@ -146,6 +147,7 @@ const TEXT = {
     },
     sourceHelp: {
       indoor_temp_entity: "Använd en representativ inomhusgivare i °C. Den avgör hur PI-regulatorn håller komforten och när prisbromsningen måste släppa.",
+      outdoor_temp_entity_2: "Valfri givare i °C som används när ordinarie utegivare saknas.",
       real_outdoor_entity: "Det verkliga utomhusvärdet är grunden för den virtuella temperaturen som skickas till värmepumpen. Välj en tillförlitlig temperaturgivare i °C.",
       electricity_price_entity: "Välj en sensor som ger dagens prislista via today eller raw_today. PumpSteer kontrollerar tidsintervallen innan prisstyrning tillåts.",
       price_tomorrow_entity: "Välj sensorn med morgondagens prislista (tomorrow eller raw_tomorrow). Det kan vara samma sensor som används för idag.",
@@ -368,6 +370,7 @@ const TEXT = {
     },
     sourceLabels: {
       indoor_temp_entity: "Indoor temperature",
+      outdoor_temp_entity_2: "Backup outdoor temperature",
       real_outdoor_entity: "Outdoor temperature",
       electricity_price_entity: "Today's electricity price",
       price_tomorrow_entity: "Tomorrow's electricity price",
@@ -375,6 +378,7 @@ const TEXT = {
     },
     sourceHelp: {
       indoor_temp_entity: "Use a representative indoor sensor reporting °C. It determines comfort control and when price braking must be released.",
+      outdoor_temp_entity_2: "Optional °C sensor used when the primary outdoor sensor is unavailable.",
       real_outdoor_entity: "The real outdoor reading is the reference for the virtual temperature sent to the heat pump. Choose a reliable °C sensor.",
       electricity_price_entity: "Choose a sensor providing today's price list through today or raw_today. PumpSteer validates price slots before optimizing.",
       price_tomorrow_entity: "Choose a sensor with tomorrow or raw_tomorrow prices. It may be the same entity as today's price sensor.",
@@ -692,7 +696,7 @@ class PumpSteerPanel extends HTMLElement {
         "indoor_temp_entity", "indoor_temp_weight_1",
         "indoor_temp_entity_2", "indoor_temp_weight_2",
         "indoor_temp_entity_3", "indoor_temp_weight_3",
-        "real_outdoor_entity",
+        "real_outdoor_entity", "outdoor_temp_entity_2",
       ] },
       { id: "prices", fields: ["electricity_price_entity", "price_tomorrow_entity", "weather_entity"] },
       { id: "notifications", fields: ["notify_service", "notification_level", "notification_cooldown_minutes"] },
@@ -706,7 +710,7 @@ class PumpSteerPanel extends HTMLElement {
     if (key === "weather_entity") return "weather";
     if (key === "ohmigo_entity") return "number";
     if (key === "ohmigo_relay_entity") return "switch";
-    if (key.startsWith("indoor_temp_entity") || key === "real_outdoor_entity") return "temperature";
+    if (key.startsWith("indoor_temp_entity") || key === "real_outdoor_entity" || key === "outdoor_temp_entity_2") return "temperature";
     if (key === "electricity_price_entity" || key === "price_tomorrow_entity") return "price";
     return null;
   }
@@ -720,6 +724,7 @@ class PumpSteerPanel extends HTMLElement {
     if (kind === "weather" || kind === "number" || kind === "switch") return entityDomain === kind;
     if (entityDomain !== "sensor") return false;
     if (kind === "temperature") {
+      if (key === "outdoor_temp_entity_2" && attrs.unit_of_measurement != null && attrs.unit_of_measurement !== "°C") return false;
       const convertible = key.startsWith("indoor_temp_entity_");
       if (["°f", "f", "k", "°k"].includes(unit)) return convertible && attrs.device_class === "temperature";
       return (attrs.device_class === "temperature" || ["°c", "c"].includes(unit)) &&

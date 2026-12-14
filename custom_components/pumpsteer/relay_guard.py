@@ -18,6 +18,7 @@ from homeassistant.helpers.event import (
 )
 
 from .const import DOMAIN, OHMIGO_RELAY_ENTITY
+from .outdoor_temperature import OUTDOOR_KEYS
 from .indoor_temperature import INDOOR_KEYS
 from .settings import OHMIGO_DEFAULT_INTERVAL_MINUTES
 from .utils import safe_float
@@ -86,7 +87,9 @@ class OhmigoRelayGuard:
         self._temperature_check: Callable[[], bool] | None = None
 
     @contextmanager
-    def temperature_write(self, check: Callable[[], bool]):
+    def temperature_write(
+        self, check: Callable[[], bool], *, active_outdoor: str | None = None
+    ):
         """Latch source changes from before number dispatch through ACTIVE."""
         interrupted = False
 
@@ -99,8 +102,11 @@ class OhmigoRelayGuard:
             return not interrupted and check()
 
         cfg = {**self.entry.data, **self.entry.options}
-        keys = (*INDOOR_KEYS, "real_outdoor_entity")
-        sources = [cfg[k] for k in keys if cfg.get(k)]
+        # Keep watching the entire indoor mix, including sensors that may rejoin.
+        # Failback belongs to the next control cycle, never to a standby report.
+        sources = [cfg[k] for k in INDOOR_KEYS if cfg.get(k)]
+        outdoor = [cfg[k] for k in OUTDOOR_KEYS if cfg.get(k)]
+        sources.extend([active_outdoor] if active_outdoor in outdoor else outdoor)
         unsubscribe = (
             async_track_state_change_event(self.hass, sources, changed)
             if sources

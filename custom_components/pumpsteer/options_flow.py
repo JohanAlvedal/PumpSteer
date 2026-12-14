@@ -14,6 +14,7 @@ from .const import (
     SAVINGS_KWH_OPTION,
     SHOW_PANEL_OPTION,
 )
+from .outdoor_temperature import OUTDOOR_BACKUP_KEY
 from .indoor_temperature import INDOOR_KEYS, INDOOR_WEIGHT_KEYS
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
 from .sensor_config import validate_sensor_fields
@@ -119,6 +120,14 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Required(
                         "real_outdoor_entity",
                         default=current_data.get("real_outdoor_entity"),
+                    ): selector(
+                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        OUTDOOR_BACKUP_KEY,
+                        description={
+                            "suggested_value": current_data.get(OUTDOOR_BACKUP_KEY)
+                        },
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),

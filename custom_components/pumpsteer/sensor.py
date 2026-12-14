@@ -31,6 +31,12 @@ from .electricity_price import (
 )
 from .holiday import async_update_holiday
 from .ohmigo import async_push_ohmigo
+from .outdoor_temperature import (
+    OUTDOOR_BACKUP_KEY,
+    OUTDOOR_PRIMARY_KEY,
+    read_backup_temperature,
+    read_outdoor_temperature,
+)
 from .pump_log import log_event, log_mode_change
 from .savings import (
     DEFAULT_KWH_PER_C_HOUR,
@@ -147,6 +153,9 @@ class PumpSteerSensor(RestoreEntity):
         # Only live, qualified inputs; never populated from restored attributes.
         self._input_temperatures: Dict[str, Optional[float]] = {}
         self._input_temperature_attributes: Dict[str, Optional[Dict[str, Any]]] = {}
+        self._outdoor_active_entity: Optional[str] = None
+        self._outdoor_primary_entity: Optional[str] = None
+        self._outdoor_primary_recovery: int = 0
         self._indoor_source_identity: Optional[tuple] = None
         self._input_temperature_signal = (
             f"{DOMAIN}_{config_entry.entry_id}_input_temperatures"
@@ -1069,6 +1078,26 @@ class PumpSteerSensor(RestoreEntity):
                     and reading.source_identity != self._indoor_source_identity
                 ):
                     return False
+            elif key == OUTDOOR_PRIMARY_KEY and (
+                cfg.get(OUTDOOR_BACKUP_KEY) or current_cfg.get(OUTDOOR_BACKUP_KEY)
+            ):
+                primary = cfg.get(OUTDOOR_PRIMARY_KEY)
+                backup = cfg.get(OUTDOOR_BACKUP_KEY)
+                if (
+                    current_cfg.get(OUTDOOR_PRIMARY_KEY) != primary
+                    or current_cfg.get(OUTDOOR_BACKUP_KEY) != backup
+                ):
+                    return False
+                active = self._outdoor_active_entity
+                if active is None:
+                    return False
+                current_val = (
+                    read_backup_temperature(self.hass, active, cutoff)
+                    if active == cfg.get(OUTDOOR_BACKUP_KEY)
+                    else get_temperature(self.hass, active, cutoff)
+                )
+                if current_val != value:
+                    return False
             elif (
                 current_cfg.get(key) != cfg.get(key)
                 or get_temperature(self.hass, cfg.get(key), cutoff) != value
@@ -1106,6 +1135,7 @@ class PumpSteerSensor(RestoreEntity):
                 fake_temp,
                 self._ohmigo_last_push,
                 temperature_check=check,
+                active_outdoor=self._outdoor_active_entity,
             )
         if not check():
             await self._temperature_interrupted(cfg)
@@ -1279,12 +1309,30 @@ class PumpSteerSensor(RestoreEntity):
             self._thermal_model.cancel_validation_session()
             self._thermal_model.record_temp(now, None)
         self._indoor_source_identity = indoor_reading.source_identity
-        outdoor = get_temperature(self.hass, cfg.get("real_outdoor_entity"), cutoff)
+        outdoor_reading = read_outdoor_temperature(
+            self.hass,
+            cfg,
+            cutoff,
+            previous_active=self._outdoor_active_entity,
+            previous_primary=self._outdoor_primary_entity,
+            recovery_count=self._outdoor_primary_recovery,
+        )
+        if (
+            self._outdoor_active_entity is not None
+            and outdoor_reading.active_entity != self._outdoor_active_entity
+        ):
+            self._thermal_model.cancel_validation_session()
+            self._report_shadow("outdoor_source_changed")
+        self._outdoor_active_entity = outdoor_reading.active_entity
+        self._outdoor_primary_entity = outdoor_reading.primary_entity
+        self._outdoor_primary_recovery = outdoor_reading.primary_recovery_count
+        outdoor = outdoor_reading.temperature
         self._input_temperatures = {
             "indoor_temperature": indoor,
             "outdoor_temperature": outdoor,
         }
         self._input_temperature_attributes = {
+            "outdoor_temperature": outdoor_reading.entity_attributes,
             "indoor_temperature": indoor_reading.entity_attributes,
         }
         target = self._helper_value_with_fallback(
@@ -1309,9 +1357,14 @@ class PumpSteerSensor(RestoreEntity):
                     f"indoor sensor '{cfg.get('indoor_temp_entity') or 'not configured'}'"
                 )
             if outdoor is None:
-                missing.append(
-                    f"outdoor sensor '{cfg.get('real_outdoor_entity') or 'not configured'}'"
-                )
+                if outdoor_reading.backup_entity:
+                    missing.append(
+                        f"outdoor sensors '{outdoor_reading.primary_entity}' "
+                        f"and '{outdoor_reading.backup_entity}'"
+                    )
+                else:
+                    outdoor_id = cfg.get(OUTDOOR_PRIMARY_KEY) or "not configured"
+                    missing.append(f"outdoor sensor '{outdoor_id}'")
             await self._enter_safe_mode(
                 "Missing sensors: " + ", ".join(missing),
                 outdoor,

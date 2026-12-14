@@ -24,6 +24,7 @@
         "data": {
           "indoor_temp_entity": "Inomhustemperatursensor",
           "real_outdoor_entity": "Utomhustemperatursensor",
+          "outdoor_temp_entity_2": "Reservsensor för utomhustemperatur (valfri)",
           "electricity_price_entity": "Elprisensor (idag)",
           "price_tomorrow_entity": "Elprisensor (imorgon)",
           "pid_kp": "Temperaturrespons (Kp)",
@@ -79,6 +80,8 @@
       "required": "Det här fältet är obligatoriskt",
       "entity_not_found": "Entiteten hittades inte",
       "entity_unavailable": "Entiteten är otillgänglig",
+      "unsupported_unit": "Temperaturenheten stöds inte",
+      "duplicate_outdoor_sensor": "Reservgivaren måste skilja sig från den primära utegivaren",
       "invalid_notification_setting": "Ogiltig notisinställning",
       "duplicate_indoor_sensor": "Varje inomhusgivare kan bara väljas en gång",
       "invalid_weight": "Vikten måste vara ett positivt tal"

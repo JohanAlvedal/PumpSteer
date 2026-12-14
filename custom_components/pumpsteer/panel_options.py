@@ -33,6 +33,7 @@ DEFAULTS: dict[str, Any] = {
     "indoor_temp_weight_2": 1.0,
     "indoor_temp_weight_3": 1.0,
     "real_outdoor_entity": "",
+    "outdoor_temp_entity_2": "",
     "electricity_price_entity": "",
     "price_tomorrow_entity": "",
     "weather_entity": "",
@@ -54,6 +55,7 @@ OPTION_FIELD_SET = frozenset(OPTION_FIELDS)
 TEXT_FIELDS = frozenset(
     (
         *SENSOR_FIELDS,
+        "outdoor_temp_entity_2",
         "indoor_temp_entity_2",
         "indoor_temp_entity_3",
         "notify_service",
@@ -181,6 +183,15 @@ def validate_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
         if key in errors:
             continue
         state = hass.states.get(normalized[key])
+        # A primary outage can leave no metadata to classify until it returns.
+        if (
+            key == "real_outdoor_entity"
+            and state is not None
+            and state.state in ("unknown", "unavailable", "", None)
+            and not state.attributes.get("unit_of_measurement")
+            and not state.attributes.get("device_class")
+        ):
+            continue
         if state is not None and not _is_temp_source(state, allow_other_units=False):
             errors[key] = "invalid_temperature_source"
 
