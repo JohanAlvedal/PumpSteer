@@ -120,7 +120,9 @@ def _ws_sensor_config_save(
     if set(incoming) != set(SENSOR_FIELDS) or set(expected) != set(SENSOR_FIELDS):
         connection.send_error(msg["id"], "invalid_fields", "Unexpected sensor fields")
         return
-    if not all(isinstance(value, str) for value in (*incoming.values(), *expected.values())):
+    if not all(
+        isinstance(value, str) for value in (*incoming.values(), *expected.values())
+    ):
         connection.send_error(msg["id"], "invalid_format", "Sensor IDs must be strings")
         return
 

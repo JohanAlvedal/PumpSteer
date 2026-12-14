@@ -19,7 +19,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 global.HTMLElement = class {
-  attachShadow() { return { addEventListener() {}, querySelector() { return null; } }; }
+  attachShadow() {
+    this.shadowRoot = { addEventListener() {}, querySelector() { return null; } };
+    return this.shadowRoot;
+  }
   addEventListener() {}
 };
 const components = new Map();

@@ -44,7 +44,10 @@ def test_sensor_fields_match_existing_flow_options():
 def test_sensor_fields_follow_options_precedence_without_other_options():
     entry = SimpleNamespace(
         data={**VALUES, "notify_service": "notify.home"},
-        options={"indoor_temp_entity": "sensor.new_indoor", "ohmigo_entity": "number.gos"},
+        options={
+            "indoor_temp_entity": "sensor.new_indoor",
+            "ohmigo_entity": "number.gos",
+        },
     )
     values = configured_sensor_fields(entry)
     assert values["indoor_temp_entity"] == "sensor.new_indoor"

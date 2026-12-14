@@ -19,9 +19,7 @@ SENSOR_FIELDS: tuple[str, ...] = (
 )
 
 REQUIRED_SENSOR_FIELDS = frozenset(SENSOR_FIELDS[:-1])
-TEMPERATURE_SENSOR_FIELDS = frozenset(
-    ("indoor_temp_entity", "real_outdoor_entity")
-)
+TEMPERATURE_SENSOR_FIELDS = frozenset(("indoor_temp_entity", "real_outdoor_entity"))
 
 
 def configured_sensor_fields(entry: Any) -> dict[str, str]:
