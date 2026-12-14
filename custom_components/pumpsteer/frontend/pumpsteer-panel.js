@@ -952,7 +952,7 @@ class PumpSteerPanel extends HTMLElement {
       return value.slice(0, 256)
         .replace(/https?:\/\/[^\s"'<]+/gi, "[url]")
         .replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "[email]")
-        .replace(/\b[a-z_]+\.[a-z0-9_]+\b/gi, "[entity]");
+        .replace(/\b(?:sensor|binary_sensor|weather|number|switch|climate|datetime|input_number|input_boolean|input_datetime|select|light|device_tracker)\.[a-z0-9_]+\b/gi, "[entity]");
     };
     const safeScalar = (value) => {
       if (value === null || typeof value === "boolean") return value;
