@@ -99,6 +99,9 @@ def normalize_options(values: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
     for key in OPTION_FIELDS:
         value = values[key]
         if key in TEXT_FIELDS:
+            # Older installs may store notification cooldown as an integer.
+            if key == NOTIFICATION_COOLDOWN_OPTION and type(value) is int:
+                value = str(value)
             if not isinstance(value, str):
                 errors[key] = "invalid_format"
                 continue

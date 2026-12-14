@@ -177,3 +177,10 @@ def test_types_are_normalized_without_changing_other_fields():
     assert normalized["modbus_interval_minutes"] == 10
     assert normalized["savings_kwh_per_c_hour"] == 0.07
     assert normalized["show_panel"] is True
+
+
+def test_legacy_integer_notification_cooldown_remains_editable():
+    values = {**_valid(), "notification_cooldown_minutes": 60}
+    normalized, errors = normalize_options(values)
+    assert errors == {}
+    assert normalized["notification_cooldown_minutes"] == "60"
