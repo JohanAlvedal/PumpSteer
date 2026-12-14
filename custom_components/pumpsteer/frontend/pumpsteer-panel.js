@@ -57,9 +57,9 @@ const TEXT = {
     debugThermal: "Termisk modell",
     debugAll: "Alla sensorattribut (felsökning)",
     debugNoData: "Inga aktuella diagnostikvärden finns. Kontrollera integrationens status och Home Assistants loggar.",
-    sourceIntro: "Välj vilka Home Assistant-entiteter PumpSteer ska använda. Sensorförslagen är vägledning, inte automatiska ändringar.",
-    sourceHint: "Ändringar sparas i PumpSteers befintliga integrationsalternativ. Under ett sensorbyte kan PumpSteer tillfälligt gå till säkert läge.",
-    sourceSave: "Spara sensorval",
+    sourceIntro: "Här finns samtliga inställningar från PumpSteers integrationsdialog, samlade i tydliga grupper. Sensorlistorna visar bara kompatibla källor. Ändringar sker först när du sparar.",
+    sourceHint: "Alla inställningar sparas i PumpSteers befintliga integrationsalternativ. Byte av sensorer kan tillfälligt aktivera säkert läge. GOS och Ohmigo påverkar fysiska utgångar; kontrollera dem noggrant.",
+    sourceSave: "Spara inställningar",
     sourceReset: "Ångra ändringar",
     sourceSaved: "Sensorvalen har sparats.",
     sourceLoading: "Hämtar sensorinställningar…",
@@ -86,6 +86,9 @@ const TEXT = {
     sourceTurnOffWarning: "Om du stänger av panelen försvinner PumpSteer från sidomenyn. Du kan aktivera den igen i integrationens inställningar.",
     sourceSavedHint: "Inställningar sparas för den valda PumpSteer-instansen. Övriga inställningar bevaras.",
     sourceControls: "Direktreglage",
+    sourceLiveLabels: { notifications: "Prisnotiser aktiverade", ohmigo_push: "Ohmigo-utskick", relay_guard: "Ohmigo Relay Guard" },
+    sourceGuardConfirm: "Är du säker på att Ohmigos relä, signalväg och watchdog är kontrollerade? Relay Guard får inte aktiveras med fel inkoppling.",
+    sourcePriceNote: "Källans typ har verifierats. Full prislista och tidsintervall kontrolleras av PumpSteer vid drift.",
     sourceControlsHelp: "Dessa reglage sparas som vanliga Home Assistant-entiteter och styrs direkt. Relay Guard får endast aktiveras när du är säker på Ohmigos koppling och watchdog.",
     sourceLabelsExtra: {
       indoor_temp_entity_2: "Extra inomhusgivare 2 (valfri)",
@@ -272,9 +275,9 @@ const TEXT = {
     debugThermal: "Thermal model",
     debugAll: "All sensor attributes (troubleshooting)",
     debugNoData: "No diagnostic data available. Check integration status and the Home Assistant logs.",
-    sourceIntro: "Choose the Home Assistant entities PumpSteer should use. Suggestions are guidance, never automatic changes.",
-    sourceHint: "Changes are saved in the existing integration options. PumpSteer may temporarily enter safe mode when a sensor is changed.",
-    sourceSave: "Save sensors",
+    sourceIntro: "All settings from PumpSteers integration options are grouped here. Sensor lists only show compatible sources. Changes take effect only after saving.",
+    sourceHint: "Settings use the existing integration options. Changing sensors may temporarily enter safe mode. GOS and Ohmigo can affect physical outputs; verify them carefully.",
+    sourceSave: "Save settings",
     sourceReset: "Discard changes",
     sourceSaved: "Sensor settings were saved.",
     sourceLoading: "Loading sensor settings…",
@@ -301,6 +304,9 @@ const TEXT = {
     sourceTurnOffWarning: "Disabling the panel removes PumpSteer from the sidebar. You can enable it again from the integration options.",
     sourceSavedHint: "Settings are saved for this PumpSteer instance. Unrelated settings are preserved.",
     sourceControls: "Live controls",
+    sourceLiveLabels: { notifications: "Price notifications enabled", ohmigo_push: "Ohmigo output", relay_guard: "Ohmigo Relay Guard" },
+    sourceGuardConfirm: "Have you verified the physical Ohmigo relay, signal path and watchdog? Relay Guard must not be armed with incorrect wiring.",
+    sourcePriceNote: "Source type verified. PumpSteer validates actual price slots and timestamps during control.",
     sourceControlsHelp: "These are normal Home Assistant entities and take effect immediately. Only enable Relay Guard after checking the Ohmigo wiring and watchdog.",
     sourceLabelsExtra: {
       indoor_temp_entity_2: "Additional indoor sensor 2 (optional)",
@@ -652,59 +658,221 @@ class PumpSteerPanel extends HTMLElement {
     }
   }
 
+
+  _configGroups() {
+    return [
+      { id: "temperature", fields: [
+        "indoor_temp_entity", "indoor_temp_weight_1",
+        "indoor_temp_entity_2", "indoor_temp_weight_2",
+        "indoor_temp_entity_3", "indoor_temp_weight_3",
+        "real_outdoor_entity",
+      ] },
+      { id: "prices", fields: ["electricity_price_entity", "price_tomorrow_entity", "weather_entity"] },
+      { id: "notifications", fields: ["notify_service", "notification_level", "notification_cooldown_minutes"] },
+      { id: "ohmigo", fields: ["ohmigo_entity", "ohmigo_relay_entity", "ohmigo_interval_minutes"] },
+      { id: "output", fields: ["modbus_service", "modbus_payload_template", "modbus_interval_minutes"] },
+      { id: "other", fields: ["savings_kwh_per_c_hour", "show_panel"] },
+    ];
+  }
+
+  _sourceKind(key) {
+    if (key === "weather_entity") return "weather";
+    if (key === "ohmigo_entity") return "number";
+    if (key === "ohmigo_relay_entity") return "switch";
+    if (key.startsWith("indoor_temp_entity") || key === "real_outdoor_entity") return "temperature";
+    if (key === "electricity_price_entity" || key === "price_tomorrow_entity") return "price";
+    return null;
+  }
+
+  _isSourceCandidate(key, state) {
+    const kind = this._sourceKind(key);
+    if (!kind || !state?.entity_id) return false;
+    const entityDomain = state.entity_id.split(".")[0];
+    const attrs = state.attributes || {};
+    const unit = String(attrs.unit_of_measurement || "").toLowerCase();
+    if (kind === "weather" || kind === "number" || kind === "switch") return entityDomain === kind;
+    if (entityDomain !== "sensor") return false;
+    if (kind === "temperature") {
+      const convertible = key.startsWith("indoor_temp_entity_");
+      if (["°f", "f", "k", "°k"].includes(unit)) return convertible && attrs.device_class === "temperature";
+      return (attrs.device_class === "temperature" || ["°c", "c"].includes(unit)) &&
+        (!unit || ["°c", "c"].includes(unit));
+    }
+    const hasPriceSlots = ["today", "raw_today", "tomorrow", "raw_tomorrow"].some(
+      (part) => Array.isArray(attrs[part])
+    );
+    return hasPriceSlots || unit.includes("/kwh") || unit.includes("/mwh");
+  }
+
   _sourceCandidates(key) {
-    const isWeather = key === "weather_entity";
-    const isTemperature = key === "indoor_temp_entity" || key === "real_outdoor_entity";
-    const prefix = isWeather ? "weather." : "sensor.";
-    const states = Object.values(this._hass?.states || {}).filter((s) => s.entity_id?.startsWith(prefix));
-    const score = (state) => {
-      const a = state.attributes || {};
-      if (isWeather) return 10;
-      if (isTemperature) {
-        if (["°F", "F", "K", "°K"].includes(a.unit_of_measurement)) return -1;
-        return a.device_class === "temperature" ? 30 : a.unit_of_measurement === "°C" ? 20 : -1;
+    return Object.values(this._hass?.states || {})
+      .filter((state) => this._isSourceCandidate(key, state))
+      .sort((a, b) => {
+        const aName = a.attributes?.friendly_name || a.entity_id;
+        const bName = b.attributes?.friendly_name || b.entity_id;
+        return aName.localeCompare(bName, this._lang);
+      });
+  }
+
+  _sourceHealth(key) {
+    const t = this._t;
+    const value = this._sourceDraft?.[key];
+    const kind = this._sourceKind(key);
+    const error = this._sourceFieldErrors[key];
+    if (error) return { state: "invalid", text: t.sourceErrors[error] || error };
+    if (kind) {
+      if (!value) {
+        const required = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity"].includes(key);
+        return { state: required ? "invalid" : "neutral", text: required ? t.sourceErrors.required : t.sourceNoEntity };
       }
-      const hasSlots = ["today", "raw_today", "tomorrow", "raw_tomorrow"].some((name) => Array.isArray(a[name]) && a[name].length > 0);
-      if (hasSlots) return 30;
-      return /price|spot|elpris|nordpool|tibber/i.test(state.entity_id + " " + (a.friendly_name || "")) ? 10 : 0;
-    };
-    return states.map((state) => ({ state, score: score(state) }))
-      .filter((item) => item.score >= 0)
-      .sort((a, b) => b.score - a.score || a.state.entity_id.localeCompare(b.state.entity_id))
-      .slice(0, 100);
+      const st = this._hass?.states?.[value];
+      if (!st) return { state: "invalid", text: t.sourceNotFound };
+      if (!this._isSourceCandidate(key, st)) return { state: "invalid", text: t.sourceErrors.invalid_domain };
+      if (["unknown", "unavailable"].includes(st.state)) return { state: "warning", text: t.sourceUnavailable };
+      if (kind === "price") {
+        const attrs = st.attributes || {};
+        const names = key === "price_tomorrow_entity" ? ["raw_tomorrow", "tomorrow"] : ["raw_today", "today"];
+        const slots = names.find((name) => Array.isArray(attrs[name]) && attrs[name].length > 0);
+        return slots
+          ? { state: "valid", text: t.sourcePriceNote }
+          : { state: "warning", text: t.sourcePricePending };
+      }
+      if (kind === "temperature" && !Number.isFinite(Number(st.state))) return { state: "warning", text: t.sourceWarning };
+      const unit = st.attributes?.unit_of_measurement || "";
+      return { state: "valid", text: `${t.sourceValid}: ${st.state}${unit ? " " + unit : ""}` };
+    }
+    if (key.endsWith("interval_minutes")) {
+      const n = Number(value);
+      return Number.isInteger(n) && n >= 1 && n <= 60
+        ? { state: "valid", text: `${t.sourceValid}: ${n} min` }
+        : { state: "invalid", text: t.sourceErrors.invalid_interval };
+    }
+    if (key.startsWith("indoor_temp_weight")) {
+      const n = Number(value);
+      return Number.isFinite(n) && n >= 0.1 && n <= 100
+        ? { state: "valid", text: t.sourceValid }
+        : { state: "invalid", text: t.sourceErrors.invalid_weight };
+    }
+    if (key === "savings_kwh_per_c_hour") {
+      const n = Number(value);
+      return Number.isFinite(n) && n >= 0 && n <= 1
+        ? { state: "valid", text: t.sourceValid }
+        : { state: "invalid", text: t.sourceErrors.invalid_savings };
+    }
+    if (key === "modbus_service") {
+      if (!value) return { state: "neutral", text: t.sourceNoEntity };
+      return /^[a-z0-9_]+\.[a-z0-9_]+$/i.test(String(value))
+        ? { state: "warning", text: t.sourceWarning }
+        : { state: "invalid", text: t.sourceErrors.invalid_service };
+    }
+    if (key === "modbus_payload_template") {
+      if (!this._sourceDraft?.modbus_service) return { state: "neutral", text: t.sourceNoEntity };
+      return String(value || "").trim()
+        ? { state: "warning", text: t.sourceWarning }
+        : { state: "invalid", text: t.sourceErrors.required_payload };
+    }
+    if (key === "notification_level") {
+      return ["all", "braking_only", "off"].includes(value)
+        ? { state: "valid", text: t.sourceValid }
+        : { state: "invalid", text: t.sourceErrors.invalid_notification_setting };
+    }
+    if (key === "notification_cooldown_minutes") {
+      return ["0", "30", "60", "120"].includes(String(value))
+        ? { state: "valid", text: t.sourceValid }
+        : { state: "invalid", text: t.sourceErrors.invalid_notification_setting };
+    }
+    if (key === "show_panel") return { state: "valid", text: t.sourceValid };
+    if (!value) return { state: "neutral", text: t.sourceNoEntity };
+    return { state: "warning", text: t.sourceWarning };
   }
 
   _sourceStatus(key) {
-    const id = this._sourceDraft?.[key];
-    const t = this._t;
-    if (!id) return t.sourceNoChoice;
-    const state = this._hass?.states?.[id];
-    if (!state) return t.sourceNotFound;
-    if (["unknown", "unavailable"].includes(state.state)) return t.sourceUnavailable;
-    const unit = state.attributes?.unit_of_measurement || "";
-    const stateText = String(state.state);
-    return `${t.sourceCurrent}: ${esc(stateText.length > 35 ? stateText.slice(0, 35) + "…" : stateText)} ${esc(unit)}`;
+    const result = this._sourceHealth(key);
+    const prefix = { valid: "✓", warning: "⚠", invalid: "✕", neutral: "—" }[result.state];
+    return `<span class="source-status ${result.state}">${prefix} ${esc(result.text)}</span>`;
+  }
+
+  _configInput(key) {
+    const value = this._sourceDraft?.[key];
+    const disabled = this._sourceSaving ? "disabled" : "";
+    const kind = this._sourceKind(key);
+    const id = `ps-source-${key}`;
+    if (kind) {
+      const candidates = this._sourceCandidates(key);
+      const present = candidates.some((item) => item.entity_id === value);
+      const selectedMissing = value && !present ? `<option value="${esc(value)}" selected>${esc(value)} (⚠)</option>` : "";
+      const options = candidates.map((state) =>
+        `<option value="${esc(state.entity_id)}" ${state.entity_id === value ? "selected" : ""}>${esc(state.attributes?.friendly_name || state.entity_id)} · ${esc(state.entity_id)}</option>`
+      ).join("");
+      return `<select id="${id}" data-source="${key}" class="source-input" ${disabled}>
+        <option value="" ${!value ? "selected" : ""}>—</option>
+        ${selectedMissing}${options}
+      </select>`;
+    }
+    if (key === "show_panel") {
+      return `<input id="${id}" type="checkbox" data-source="${key}" ${value ? "checked" : ""} ${disabled}>`;
+    }
+    const choices = {
+      notification_level: [
+        ["all", "Alla / All"], ["braking_only", "Bara bromsning / Braking only"], ["off", "Av / Off"],
+      ],
+      notification_cooldown_minutes: [
+        ["0", "Ingen begränsning / No limit"], ["30", "30 min"], ["60", "60 min"], ["120", "120 min"],
+      ],
+    };
+    if (choices[key]) return `<select id="${id}" data-source="${key}" class="source-input" ${disabled}>
+      ${choices[key].map(([val, label]) => `<option value="${val}" ${String(value) === val ? "selected" : ""}>${esc(label)}</option>`).join("")}
+    </select>`;
+    if (key === "modbus_payload_template") {
+      return `<textarea id="${id}" class="source-input source-template" data-source="${key}" rows="5" spellcheck="false" ${disabled}>${esc(value ?? "")}</textarea>`;
+    }
+    const numberField = key.endsWith("interval_minutes") || key.startsWith("indoor_temp_weight") || key === "savings_kwh_per_c_hour";
+    const attributes = numberField
+      ? `type="number" step="${key.endsWith("interval_minutes") ? 1 : "any"}" min="${key === "savings_kwh_per_c_hour" ? 0 : key.startsWith("indoor_temp_weight") ? 0.1 : 1}" max="${key === "savings_kwh_per_c_hour" ? 1 : key.startsWith("indoor_temp_weight") ? 100 : 60}"`
+      : 'type="text"';
+    return `<input id="${id}" class="source-input" data-source="${key}" ${attributes} value="${esc(value ?? "")}" autocomplete="off" spellcheck="false" ${disabled}>`;
   }
 
   _sourceRows() {
     const t = this._t;
-    const keys = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity", "weather_entity"];
-    return keys.map((key) => {
-      const value = this._sourceDraft?.[key] || "";
-      const choices = this._sourceCandidates(key);
-      const error = this._sourceFieldErrors[key];
-      return `<div class="source-row">
-        <label for="ps-source-${key}"><strong>${esc(t.sourceLabels[key])}</strong></label>
-        <p class="small muted">${esc(t.sourceHelp[key])}</p>
-        <input id="ps-source-${key}" class="source-input" type="text" list="ps-list-${key}" data-source="${key}" value="${esc(value)}"
-          autocomplete="off" spellcheck="false" aria-invalid="${!!error}" ${this._sourceSaving ? "disabled" : ""}>
-        <datalist id="ps-list-${key}">${choices.map(({ state }) =>
-          `<option value="${esc(state.entity_id)}" label="${esc(state.attributes?.friendly_name || state.entity_id)}"></option>`
-        ).join("")}</datalist>
-        <div class="small muted">${this._sourceStatus(key)}</div>
-        ${error ? `<div class="small source-error" role="alert">${esc(t.sourceErrors[error] || error)}</div>` : ""}
+    return this._configGroups().map(({ id, fields }) => `<section class="config-group">
+      <h3>${esc(t.configSections[id])}</h3>
+      ${fields.map((key) => {
+        const label = t.sourceLabels[key] || t.sourceLabelsExtra[key] || key;
+        const help = t.sourceHelp[key] || t.sourceHelpExtra[key] || "";
+        const error = this._sourceFieldErrors[key];
+        return `<div class="source-row">
+          <label for="ps-source-${key}"><strong>${esc(label)}</strong></label>
+          <p class="small muted">${esc(help)}</p>
+          ${this._configInput(key)}
+          <div class="small">${this._sourceStatus(key)}</div>
+          ${error ? `<div class="small source-error" role="alert">${esc(t.sourceErrors[error] || error)}</div>` : ""}
+          ${key === "show_panel" && this._sourceDraft?.show_panel === false ? `<p class="small muted">${esc(t.sourceTurnOffWarning)}</p>` : ""}
+        </div>`;
+      }).join("")}
+    </section>`).join("");
+  }
+
+  _liveControls() {
+    const t = this._t;
+    const keys = ["notifications", "ohmigo_push", "relay_guard"];
+    const content = keys.map((key) => {
+      const id = this._ids[key];
+      const st = id && this._hass?.states?.[id];
+      if (!st) return "";
+      const on = st.state === "on";
+      const available = st.state === "on" || st.state === "off";
+      return `<div class="debug-row">
+        <span>${esc(t.sourceLiveLabels[key] || key)}</span>
+        <button class="btn" data-action="live-switch" data-key="${key}" ${available ? "" : "disabled"}>
+          ${on ? "✓ ON" : available ? "OFF" : "—"}
+        </button>
       </div>`;
     }).join("");
+    return content
+      ? `<section class="config-group"><h3>${esc(t.sourceControls)}</h3>
+          <p class="small muted">${esc(t.sourceControlsHelp)}</p>${content}</section>`
+      : "";
   }
 
   _renderSources() {
@@ -724,6 +892,7 @@ class PumpSteerPanel extends HTMLElement {
       : this._sourceDraft
         ? `${this._sourceRows()}
           <p class="small muted">${esc(t.sourceHint)}</p>
+          ${this._liveControls()}
           <div class="source-actions">
             <button class="btn" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceReset)}</button>
             <button class="btn primary" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceSave)}</button>
@@ -899,6 +1068,14 @@ class PumpSteerPanel extends HTMLElement {
         this._scheduleRender();
       } else if (a === "sources-reload") {
         await this._loadSourceConfig();
+      } else if (a === "live-switch") {
+        const key = el.dataset.key;
+        if (!this._hass?.user?.is_admin) return;
+        const id = this._ids[key];
+        const st = id && hass.states[id];
+        if (!["notifications", "ohmigo_push", "relay_guard"].includes(key) || !["on", "off"].includes(st?.state)) return;
+        if (key === "relay_guard" && st.state === "off" && !window.confirm(this._t.sourceGuardConfirm)) return;
+        await hass.callService("switch", st.state === "on" ? "turn_off" : "turn_on", { entity_id: id });
       } else if (a === "aggr") {
         await hass.callService("number", "set_value", { entity_id: this._ids.aggressiveness, value: Number(el.dataset.value) });
       } else if (a === "step") {
@@ -1822,6 +1999,14 @@ class PumpSteerPanel extends HTMLElement {
       .source-success { color: var(--success-color, #3ecf8e); }
       .source-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
       .source-actions button:disabled { opacity: .55; cursor: not-allowed; }
+      .config-group { margin: 20px 0 30px; border-top: 1px solid var(--divider-color); }
+      .config-group h3 { margin: 18px 0 8px; font-size: 15px; }
+      .source-status { display: inline-flex; gap: 6px; align-items: center; font-weight: 500; }
+      .source-status.valid { color: var(--success-color, #3ecf8e); }
+      .source-status.warning { color: var(--warning-color, #eab308); }
+      .source-status.invalid { color: var(--error-color, #e55); }
+      .source-status.neutral { color: var(--secondary-text-color); }
+      .source-template { width: 100%; font-family: monospace; resize: vertical; }
       .debug-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
       .debug-row strong { text-align: right; max-width: 100%; }
       .debug-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; font-size: 12px; line-height: 1.5; }
