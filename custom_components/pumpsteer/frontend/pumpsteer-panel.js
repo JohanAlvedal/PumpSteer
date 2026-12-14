@@ -47,6 +47,42 @@ const TEXT = {
     collecting: "Samlar data – staplarna fylls på dag för dag. Besparing uppstår bara när PumpSteer bromsar eller förvärmer.",
     estimateNote: "Uppskattning, inte mätning. Justera kWh per °C och timme under integrationens alternativ.",
     settings: "Inställningar",
+    sources: "Sensorer och anslutningar",
+    sourceIntro: "Välj vilka Home Assistant-entiteter PumpSteer ska använda. Sensorförslagen är vägledning, inte automatiska ändringar.",
+    sourceHint: "Ändringar sparas i PumpSteers befintliga integrationsalternativ. Under ett sensorbyte kan PumpSteer tillfälligt gå till säkert läge.",
+    sourceSave: "Spara sensorval",
+    sourceReset: "Ångra ändringar",
+    sourceSaved: "Sensorvalen har sparats.",
+    sourceLoading: "Hämtar sensorinställningar…",
+    sourceStale: "Inställningarna har ändrats från ett annat fönster. Ladda om sidan innan du sparar igen.",
+    sourceFailed: "Kunde inte spara sensorinställningarna.",
+    sourceNative: "Fler inställningar i Home Assistant",
+    sourceSuggested: "Förslag",
+    sourceCurrent: "Aktuellt värde",
+    sourceNotFound: "Entiteten finns inte",
+    sourceUnavailable: "Entiteten är inte tillgänglig",
+    sourceNoChoice: "Ingen sensor vald",
+    sourceLabels: {
+      indoor_temp_entity: "Inomhustemperatur",
+      real_outdoor_entity: "Utomhustemperatur",
+      electricity_price_entity: "Elpris idag",
+      price_tomorrow_entity: "Elpris imorgon",
+      weather_entity: "Väderprognos (valfri)",
+    },
+    sourceHelp: {
+      indoor_temp_entity: "Använd en representativ inomhusgivare i °C. Den avgör hur PI-regulatorn håller komforten och när prisbromsningen måste släppa.",
+      real_outdoor_entity: "Det verkliga utomhusvärdet är grunden för den virtuella temperaturen som skickas till värmepumpen. Välj en tillförlitlig temperaturgivare i °C.",
+      electricity_price_entity: "Välj en sensor som ger dagens prislista via today eller raw_today. PumpSteer kontrollerar tidsintervallen innan prisstyrning tillåts.",
+      price_tomorrow_entity: "Välj sensorn med morgondagens prislista (tomorrow eller raw_tomorrow). Det kan vara samma sensor som används för idag.",
+      weather_entity: "Väderintegrationen ger en prognos för kommande temperaturer och förvärmning. Den ersätter inte utomhusgivaren i denna version.",
+    },
+    sourceErrors: {
+      required: "Välj en sensor.",
+      invalid_domain: "Fel sorts entitet för detta fält.",
+      entity_not_found: "Entiteten finns inte i Home Assistant.",
+      entity_unavailable: "Entiteten är inte tillgänglig just nu.",
+      unsupported_unit: "Temperaturgivaren måste använda °C, inte °F eller K.",
+    },
     aggressiveness: "Aggressivitet",
     aggrNames: ["Av – bara komfort", "Mycket försiktig", "Försiktig", "Balanserad", "Sparsam", "Max besparing"],
     preheat: "Förvärmning vid billig el",
@@ -151,6 +187,42 @@ const TEXT = {
     collecting: "Collecting data – bars fill in day by day. Savings only accrue while PumpSteer brakes or preheats.",
     estimateNote: "An estimate, not a measurement. Tune kWh per °C and hour in the integration options.",
     settings: "Settings",
+    sources: "Sensors & connections",
+    sourceIntro: "Choose the Home Assistant entities PumpSteer should use. Suggestions are guidance, never automatic changes.",
+    sourceHint: "Changes are saved in the existing integration options. PumpSteer may temporarily enter safe mode when a sensor is changed.",
+    sourceSave: "Save sensors",
+    sourceReset: "Discard changes",
+    sourceSaved: "Sensor settings were saved.",
+    sourceLoading: "Loading sensor settings…",
+    sourceStale: "Settings were changed elsewhere. Reload the page before saving again.",
+    sourceFailed: "Could not save sensor settings.",
+    sourceNative: "More settings in Home Assistant",
+    sourceSuggested: "Suggested",
+    sourceCurrent: "Current value",
+    sourceNotFound: "Entity not found",
+    sourceUnavailable: "Entity unavailable",
+    sourceNoChoice: "No sensor selected",
+    sourceLabels: {
+      indoor_temp_entity: "Indoor temperature",
+      real_outdoor_entity: "Outdoor temperature",
+      electricity_price_entity: "Today's electricity price",
+      price_tomorrow_entity: "Tomorrow's electricity price",
+      weather_entity: "Weather forecast (optional)",
+    },
+    sourceHelp: {
+      indoor_temp_entity: "Use a representative indoor sensor reporting °C. It determines comfort control and when price braking must be released.",
+      real_outdoor_entity: "The real outdoor reading is the reference for the virtual temperature sent to the heat pump. Choose a reliable °C sensor.",
+      electricity_price_entity: "Choose a sensor providing today's price list through today or raw_today. PumpSteer validates price slots before optimizing.",
+      price_tomorrow_entity: "Choose a sensor with tomorrow or raw_tomorrow prices. It may be the same entity as today's price sensor.",
+      weather_entity: "Weather forecasts support preheating decisions. They do not replace the real outdoor sensor in this version.",
+    },
+    sourceErrors: {
+      required: "Select a sensor.",
+      invalid_domain: "Wrong entity domain for this field.",
+      entity_not_found: "Entity not found in Home Assistant.",
+      entity_unavailable: "Entity is currently unavailable.",
+      unsupported_unit: "Temperature sensors must report °C, not °F or K.",
+    },
     aggressiveness: "Aggressiveness",
     aggrNames: ["Off – comfort only", "Very gentle", "Gentle", "Balanced", "Saving", "Max saving"],
     preheat: "Preheat on cheap power",
@@ -254,6 +326,14 @@ class PumpSteerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._entries = null;
     this._entryIndex = 0;
+    this._view = "overview";
+    this._sourceSnapshot = null;
+    this._sourceDraft = null;
+    this._sourceLoading = false;
+    this._sourceSaving = false;
+    this._sourceError = "";
+    this._sourceFeedback = "";
+    this._sourceFieldErrors = {};
     this._range = 30;
     this._stats = null;
     this._statsKey = null;
@@ -338,6 +418,179 @@ class PumpSteerPanel extends HTMLElement {
     return this._entries?.[this._entryIndex]?.entities || {};
   }
 
+
+  _entryTabs() {
+    if ((this._entries || []).length < 2) return "";
+    return `<div class="segs">${this._entries.map((e, i) => `<button class="seg-btn ${i === this._entryIndex ? "on" : ""}" data-action="entry" data-value="${i}">${esc(e.title)}</button>`).join("")}</div>`;
+  }
+
+  _navigation() {
+    const t = this._t;
+    const tabs = [{ key: "overview", label: t.title }];
+    if (this._hass?.user?.is_admin) tabs.push({ key: "sources", label: t.sources });
+    return `<nav class="segs nav-tabs" aria-label="${esc(t.settings)}">${tabs.map((tab) =>
+      `<button class="seg-btn ${this._view === tab.key ? "on accent" : ""}" data-action="view" data-value="${tab.key}">${esc(tab.label)}</button>`
+    ).join("")}</nav>`;
+  }
+
+  async _loadSourceConfig() {
+    const entryId = this._entries?.[this._entryIndex]?.entry_id;
+    if (!entryId || !this._hass?.user?.is_admin) return;
+    this._sourceLoading = true;
+    this._sourceSnapshot = null;
+    this._sourceDraft = null;
+    this._sourceError = "";
+    this._sourceFeedback = "";
+    this._sourceFieldErrors = {};
+    this._lastSig = null;
+    this._scheduleRender();
+    try {
+      const result = await this._hass.callWS({ type: "pumpsteer/sensor_config/get", entry_id: entryId });
+      if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
+      this._sourceSnapshot = { ...result.values };
+      this._sourceDraft = { ...result.values };
+    } catch (err) {
+      console.error("PumpSteer: sensor configuration load failed", err);
+      this._sourceError = this._t.sourceFailed;
+    } finally {
+      if (this._entries?.[this._entryIndex]?.entry_id === entryId) {
+        this._sourceLoading = false;
+        this._lastSig = null;
+        this._scheduleRender();
+      }
+    }
+  }
+
+  async _saveSourceConfig() {
+    if (!this._sourceDraft || !this._sourceSnapshot || this._sourceSaving) return;
+    const entryId = this._entries?.[this._entryIndex]?.entry_id;
+    if (!entryId || !this._hass?.user?.is_admin) return;
+    this._sourceSaving = true;
+    this._sourceError = "";
+    this._sourceFeedback = "";
+    this._sourceFieldErrors = {};
+    this._lastSig = null;
+    this._scheduleRender();
+    try {
+      const result = await this._hass.callWS({
+        type: "pumpsteer/sensor_config/save",
+        entry_id: entryId,
+        expected: this._sourceSnapshot,
+        values: this._sourceDraft,
+      });
+      if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
+      if (result.conflict) {
+        this._sourceError = this._t.sourceStale;
+      } else if (result.errors) {
+        this._sourceFieldErrors = result.errors;
+        this._sourceError = this._t.sourceFailed;
+      } else if (result.success) {
+        this._sourceSnapshot = { ...result.values };
+        this._sourceDraft = { ...result.values };
+        this._sourceFeedback = this._t.sourceSaved;
+      }
+    } catch (err) {
+      console.error("PumpSteer: sensor configuration save failed", err);
+      this._sourceError = this._t.sourceFailed;
+    } finally {
+      if (this._entries?.[this._entryIndex]?.entry_id === entryId) {
+        this._sourceSaving = false;
+        this._lastSig = null;
+        this._scheduleRender();
+      }
+    }
+  }
+
+  _sourceCandidates(key) {
+    const isWeather = key === "weather_entity";
+    const isTemperature = key === "indoor_temp_entity" || key === "real_outdoor_entity";
+    const prefix = isWeather ? "weather." : "sensor.";
+    const states = Object.values(this._hass?.states || {}).filter((s) => s.entity_id?.startsWith(prefix));
+    const score = (state) => {
+      const a = state.attributes || {};
+      if (isWeather) return 10;
+      if (isTemperature) {
+        if (["°F", "F", "K", "°K"].includes(a.unit_of_measurement)) return -1;
+        return a.device_class === "temperature" ? 30 : a.unit_of_measurement === "°C" ? 20 : -1;
+      }
+      const hasSlots = ["today", "raw_today", "tomorrow", "raw_tomorrow"].some((name) => Array.isArray(a[name]) && a[name].length > 0);
+      if (hasSlots) return 30;
+      return /price|spot|elpris|nordpool|tibber/i.test(state.entity_id + " " + (a.friendly_name || "")) ? 10 : 0;
+    };
+    return states.map((state) => ({ state, score: score(state) }))
+      .filter((item) => item.score >= 0)
+      .sort((a, b) => b.score - a.score || a.state.entity_id.localeCompare(b.state.entity_id))
+      .slice(0, 100);
+  }
+
+  _sourceStatus(key) {
+    const id = this._sourceDraft?.[key];
+    const t = this._t;
+    if (!id) return t.sourceNoChoice;
+    const state = this._hass?.states?.[id];
+    if (!state) return t.sourceNotFound;
+    if (["unknown", "unavailable"].includes(state.state)) return t.sourceUnavailable;
+    const unit = state.attributes?.unit_of_measurement || "";
+    const stateText = String(state.state);
+    return `${t.sourceCurrent}: ${esc(stateText.length > 35 ? stateText.slice(0, 35) + "…" : stateText)} ${esc(unit)}`;
+  }
+
+  _sourceRows() {
+    const t = this._t;
+    const keys = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity", "weather_entity"];
+    return keys.map((key) => {
+      const value = this._sourceDraft?.[key] || "";
+      const choices = this._sourceCandidates(key);
+      const error = this._sourceFieldErrors[key];
+      return `<div class="source-row">
+        <label for="ps-source-${key}"><strong>${esc(t.sourceLabels[key])}</strong></label>
+        <p class="small muted">${esc(t.sourceHelp[key])}</p>
+        <input id="ps-source-${key}" class="source-input" type="text" list="ps-list-${key}" data-source="${key}" value="${esc(value)}"
+          autocomplete="off" spellcheck="false" aria-invalid="${!!error}" ${this._sourceSaving ? "disabled" : ""}>
+        <datalist id="ps-list-${key}">${choices.map(({ state }) =>
+          `<option value="${esc(state.entity_id)}" label="${esc(state.attributes?.friendly_name || state.entity_id)}"></option>`
+        ).join("")}</datalist>
+        <div class="small muted">${this._sourceStatus(key)}</div>
+        ${error ? `<div class="small source-error" role="alert">${esc(t.sourceErrors[error] || error)}</div>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  _renderSources() {
+    const t = this._t;
+    const dirty = this._sourceSnapshot && this._sourceDraft &&
+      Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
+    const content = this._sourceLoading
+      ? `<div class="muted">${t.sourceLoading}</div>`
+      : this._sourceDraft
+        ? `${this._sourceRows()}
+          <p class="small muted">${esc(t.sourceHint)}</p>
+          <div class="source-actions">
+            <button class="btn" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceReset)}</button>
+            <button class="btn primary" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceSave)}</button>
+          </div>`
+        : `<div class="muted">${esc(this._sourceError || t.sourceFailed)}</div>
+          <button class="btn" data-action="sources-reload">${esc(t.sourceLoading)}</button>`;
+    this.shadowRoot.innerHTML = `${this._style()}<div class="page">
+      ${this._header(null)}
+      ${this._navigation()}
+      ${this._entryTabs()}
+      <section class="card">
+        <h2>${esc(t.sources)}</h2>
+        <p class="muted">${esc(t.sourceIntro)}</p>
+        ${this._sourceError && this._sourceDraft ? `<p class="source-error" role="alert">${esc(this._sourceError)}</p>` : ""}
+        ${this._sourceFeedback ? `<p class="source-success" role="status">${esc(this._sourceFeedback)}</p>` : ""}
+        ${content}
+        <p class="small"><a href="/config/integrations">${esc(t.sourceNative)}</a></p>
+      </section>
+    </div>`;
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) {
+      menu.hass = this._hass;
+      menu.narrow = this._narrow;
+    }
+  }
+
   _state(key) {
     const id = this._ids[key];
     return id ? this._hass.states[id] : undefined;
@@ -354,7 +607,7 @@ class PumpSteerPanel extends HTMLElement {
   _signature() {
     // Re-render only when one of our entities changed (hass updates are frequent).
     const parts = Object.values(this._ids).map((id) => this._hass.states[id]?.last_updated || "");
-    return [parts.join("|"), this._range, this._entryIndex, this._statsKey, this._narrow, !!this._stats, this._histHours, this._histKey, [...this._helpOpen].join(","), this._confirm ? this._confirm.key : ""].join("#");
+    return [parts.join("|"), this._range, this._entryIndex, this._view, this._sourceLoading, this._sourceSaving, this._sourceError, this._sourceFeedback, this._statsKey, this._narrow, !!this._stats, this._histHours, this._histKey, [...this._helpOpen].join(","), this._confirm ? this._confirm.key : ""].join("#");
   }
 
   async _loadStats() {
@@ -427,7 +680,25 @@ class PumpSteerPanel extends HTMLElement {
     const a = el.dataset.action;
     const hass = this._hass;
     try {
-      if (a === "aggr") {
+      if (a === "view") {
+        const view = el.dataset.value;
+        if (view === "sources" && !hass?.user?.is_admin) return;
+        this._view = view === "sources" ? "sources" : "overview";
+        this._lastSig = null;
+        if (this._view === "sources" && !this._sourceDraft) this._loadSourceConfig();
+        this._scheduleRender();
+      } else if (a === "sources-save") {
+        await this._saveSourceConfig();
+      } else if (a === "sources-reset") {
+        if (this._sourceSnapshot) this._sourceDraft = { ...this._sourceSnapshot };
+        this._sourceFieldErrors = {};
+        this._sourceError = "";
+        this._sourceFeedback = "";
+        this._lastSig = null;
+        this._scheduleRender();
+      } else if (a === "sources-reload") {
+        await this._loadSourceConfig();
+      } else if (a === "aggr") {
         await hass.callService("number", "set_value", { entity_id: this._ids.aggressiveness, value: Number(el.dataset.value) });
       } else if (a === "step") {
         const key = el.dataset.key;
@@ -481,6 +752,9 @@ class PumpSteerPanel extends HTMLElement {
         this._scheduleRender();
       } else if (a === "entry") {
         this._entryIndex = Number(el.dataset.value);
+        this._sourceDraft = null;
+        this._sourceSnapshot = null;
+        if (this._view === "sources") this._loadSourceConfig();
         this._stats = null;
         this._statsKey = null;
         this._hist = null;
@@ -937,6 +1211,18 @@ class PumpSteerPanel extends HTMLElement {
 
   _onInput(ev) {
     const el = ev.composedPath()[0];
+    const source = el?.dataset?.source;
+    if (source && this._sourceDraft && Object.hasOwn(this._sourceDraft, source)) {
+      this._sourceDraft[source] = el.value;
+      delete this._sourceFieldErrors[source];
+      this._sourceError = "";
+      this._sourceFeedback = "";
+      if (ev.type === "change") {
+        this._lastSig = null;
+        this._scheduleRender();
+      }
+      return;
+    }
     const field = el?.dataset?.field;
     if (!field || !this._confirm) return;
     if (field === "mode") {
@@ -1136,6 +1422,10 @@ class PumpSteerPanel extends HTMLElement {
       this.shadowRoot.innerHTML = `${this._style()}<div class="page"><div class="muted">${t.loading}</div></div>`;
       return;
     }
+    if (this._view === "sources" && this._hass?.user?.is_admin) {
+      this._renderSources();
+      return;
+    }
     const ctrl = this._state("control");
     if (!ctrl) {
       this.shadowRoot.innerHTML = `${this._style()}<div class="page">${this._header(null)}<div class="card muted">${t.notFound}</div></div>`;
@@ -1171,6 +1461,7 @@ class PumpSteerPanel extends HTMLElement {
       ${this._style()}
       <div class="page">
         ${this._header({ mode, color })}
+        ${this._navigation()}
         ${entryTabs}
         <div class="tiles kpis">
           <div class="card tile">
@@ -1299,6 +1590,17 @@ class PumpSteerPanel extends HTMLElement {
       .row-head h2 { margin-bottom: 4px; }
       .segs { display: inline-flex; gap: 4px; background: var(--ps-track); padding: 4px; border-radius: 10px; flex-wrap: wrap; }
       .segs.full { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
+      .nav-tabs { align-self: flex-start; }
+      .source-row { padding: 18px 0; border-top: 1px solid var(--divider-color); }
+      .source-row label { display: block; margin-bottom: 4px; }
+      .source-row p { line-height: 1.55; margin: 4px 0 12px; }
+      .source-input { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--divider-color); color: var(--primary-text-color); background: var(--ps-track); font: inherit; margin-bottom: 7px; }
+      .source-input:focus { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+      .source-input[aria-invalid="true"] { border-color: var(--error-color, #e55); }
+      .source-error { color: var(--error-color, #e55); }
+      .source-success { color: var(--success-color, #3ecf8e); }
+      .source-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+      .source-actions button:disabled { opacity: .55; cursor: not-allowed; }
       .seg-btn { border: none; background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; font-weight: 600; min-width: 52px; height: 36px; border-radius: 7px; cursor: pointer; padding: 0 10px; }
       .seg-btn.on { background: var(--ps-card); }
       .seg-btn.on.accent { background: var(--primary-color); color: var(--text-primary-color, #fff); }
