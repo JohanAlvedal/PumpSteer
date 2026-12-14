@@ -49,9 +49,11 @@ def validate_sensor_fields(hass: Any, values: dict[str, Any]) -> dict[str, str]:
             errors[field] = "entity_not_found"
             continue
 
-        if (
-            field in REQUIRED_SENSOR_FIELDS
-            and state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, "", None)
+        if field in REQUIRED_SENSOR_FIELDS and state.state in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+            "",
+            None,
         ):
             errors[field] = "entity_unavailable"
             continue

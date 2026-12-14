@@ -81,4 +81,3 @@ def test_optional_weather_can_be_unset():
 def test_normalized_values_do_not_copy_unrelated_options():
     values = {**VALUES, "notify_service": "notify.home"}
     assert normalized_sensor_fields(values) == VALUES
-

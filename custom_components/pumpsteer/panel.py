@@ -69,7 +69,6 @@ def _ws_entities(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     connection.send_result(msg["id"], result)
 
 
-
 def _source_entry(hass: HomeAssistant, connection, msg: dict[str, Any]):
     """Resolve only a PumpSteer entry; fail closed for unknown entries."""
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
@@ -84,9 +83,7 @@ def _source_entry(hass: HomeAssistant, connection, msg: dict[str, Any]):
 )
 @websocket_api.require_admin
 @callback
-def _ws_sensor_config_get(
-    hass: HomeAssistant, connection, msg: dict[str, Any]
-) -> None:
+def _ws_sensor_config_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """Return the editable sensor selections for an administrator."""
     entry = _source_entry(hass, connection, msg)
     if entry is None:
@@ -146,6 +143,7 @@ def _ws_sensor_config_save(
             entry, options={**entry.options, **values}
         )
     connection.send_result(msg["id"], {"success": True, "values": values})
+
 
 def _file_mtime(path: Path) -> int:
     try:

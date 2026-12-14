@@ -100,22 +100,3 @@ def test_panel_javascript_syntax_and_sensor_workflow():
         capture_output=True,
         text=True,
     )
-
-def test_formatter_diagnostic():
-    """Temporary diagnostic: report exact Ruff formatting diff in CI."""
-    if shutil.which("ruff") is None:
-        pytest.skip("Ruff not available")
-    result = subprocess.run(
-        [
-            "ruff",
-            "format",
-            "--diff",
-            "custom_components/pumpsteer/panel.py",
-            "custom_components/pumpsteer/sensor_config.py",
-            "tests/test_panel_sensor_config.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
