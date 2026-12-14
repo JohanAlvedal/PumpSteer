@@ -37,10 +37,26 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   const panel = new (components.get("pumpsteer-panel"))();
   const values = {
     indoor_temp_entity: "sensor.indoor",
+    indoor_temp_entity_2: "",
+    indoor_temp_entity_3: "",
+    indoor_temp_weight_1: 1,
+    indoor_temp_weight_2: 1,
+    indoor_temp_weight_3: 1,
     real_outdoor_entity: "sensor.outdoor",
     electricity_price_entity: "sensor.price",
     price_tomorrow_entity: "sensor.price",
     weather_entity: "weather.home",
+    notify_service: "",
+    notification_level: "all",
+    notification_cooldown_minutes: "0",
+    ohmigo_entity: "",
+    ohmigo_relay_entity: "",
+    ohmigo_interval_minutes: 5,
+    modbus_service: "",
+    modbus_payload_template: "",
+    modbus_interval_minutes: 5,
+    savings_kwh_per_c_hour: 0.07,
+    show_panel: true,
   };
   const writes = [];
   panel._entries = [{ entry_id: "only-entry", title: "PumpSteer" }];
@@ -50,6 +66,14 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
       "sensor.indoor": {
         entity_id: "sensor.indoor", state: "21.0",
         attributes: { device_class: "temperature", unit_of_measurement: "°C" },
+      },
+      "sensor.outdoor": {
+        entity_id: "sensor.outdoor", state: "-2.0",
+        attributes: { device_class: "temperature", unit_of_measurement: "°C" },
+      },
+      "sensor.non_price": {
+        entity_id: "sensor.non_price", state: "3.2",
+        attributes: { unit_of_measurement: "W" },
       },
       "sensor.fahrenheit": {
         entity_id: "sensor.fahrenheit", state: "70",
@@ -65,15 +89,20 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
     },
     callWS: async (message) => {
       writes.push(message);
-      if (message.type === "pumpsteer/sensor_config/get") return { values };
+      if (message.type === "pumpsteer/config/get") return { values };
       return { success: true, values: message.values };
     },
   };
   await panel._loadSourceConfig();
   assert.equal(panel._sourceDraft.indoor_temp_entity, "sensor.indoor");
-  assert.equal(panel._sourceCandidates("indoor_temp_entity").length, 1);
-  assert.equal(panel._sourceCandidates("electricity_price_entity")[0].state.entity_id, "sensor.price");
-  assert.match(panel._sourceRows(), /Sensorer|Indoor temperature|Inomhustemperatur/);
+  assert.equal(panel._sourceCandidates("indoor_temp_entity").length, 2);
+  assert.equal(panel._sourceCandidates("indoor_temp_entity_2").length, 3);
+  assert(!panel._sourceCandidates("electricity_price_entity").some(x => x.entity_id === "sensor.non_price"));
+  assert.equal(panel._sourceCandidates("electricity_price_entity")[0].entity_id, "sensor.price");
+  assert.match(panel._sourceRows(), /Indoor temperature|Inomhustemperatur/);
+  assert.match(panel._sourceRows(), /Ohmigo/);
+  assert.match(panel._sourceRows(), /GOS/);
+  assert.match(panel._sourceStatus("indoor_temp_entity"), /valid|Giltig|Valid/);
 
   panel._onInput({
     type: "change",
@@ -81,12 +110,27 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   });
   assert.equal(panel._sourceDraft.weather_entity, "");
   await panel._saveSourceConfig();
-  assert.equal(writes.at(-1).type, "pumpsteer/sensor_config/save");
+  assert.equal(writes.at(-1).type, "pumpsteer/config/save");
+  assert.equal(Object.keys(writes.at(-1).values).length, 21);
+  assert.equal(writes.at(-1).values.show_panel, true);
   assert.equal(writes.at(-1).expected.weather_entity, "weather.home");
   assert.equal(writes.at(-1).values.weather_entity, "");
   assert.equal(panel._sourceSnapshot.weather_entity, "");
   assert.equal(panel._sourceDraft.weather_entity, "");
-  console.log("Frontend sensor config smoke test passed");
+  panel._entries[0].entities = { control: "sensor.pumpsteer" };
+  panel._hass.states["sensor.pumpsteer"] = {
+    entity_id: "sensor.pumpsteer",
+    state: "5",
+    last_updated: "2026-12-14T06:00:00Z",
+    attributes: { mode: "braking", status: "ok", indoor_temperature: 21, thermal_confidence: 0.7 },
+  };
+  panel._view = "debug";
+  panel._lastSig = null;
+  panel._renderDebug();
+  assert.match(panel.shadowRoot.innerHTML, /thermal_confidence/);
+  assert.match(panel.shadowRoot.innerHTML, /braking/);
+  assert.match(panel.shadowRoot.innerHTML, /Diagnostik|Diagnostics/);
+  console.log("Frontend full settings and debug smoke test passed");
 })().catch((err) => { console.error(err); process.exitCode = 1; });
 """
 

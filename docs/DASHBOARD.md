@@ -30,6 +30,44 @@ instead of `number.pumpsteer_brake_ramp_time`).
 
 ## Built-in sidebar panel
 
+### Guided settings and Diagnostics
+
+On the latest development branch, the built-in panel offers an admin-only
+**Sensors & connections** page for all 21 integration option fields:
+
+- Temperature and weighted indoor sources (up to three), outdoor temperature
+- Current/tomorrow electricity prices, weather forecast
+- Notification service, level and repeat cooldown
+- Ohmigo number output, optional physical relay and push interval
+- Generic Output System service, YAML/Jinja payload and send interval
+- Savings estimate coefficient and sidebar-panel visibility
+
+Sensor dropdowns only suggest entities whose domain and attributes match the
+requested use: real temperature sensors, recognized electricity price sources,
+weather entities, numbers or switches. Existing selections that are no longer
+compatible remain visible for correction. A green check reports an identified
+compatible source; yellow indicates unavailable/incomplete data or settings
+requiring manual review, while red indicates a configuration error. **A price
+sensor's green check does not guarantee its day-long slot/timestamp integrity**:
+the controller validates live price lists separately on every control cycle.
+
+Settings are saved through administrator-only WebSocket actions, reusing
+Home Assistant config-entry options. Writes use an explicit field allowlist and
+detect stale edits, and preserve unrelated options including future backup
+outdoor sensor settings. No changes are made to `settings.py` or to the
+controller. The existing native OptionsFlow remains available.
+
+The **Diagnostics / Debug** page is read-only. It displays the selected
+PumpSteer entity's state, operating mode, input temperatures, price/braking
+data, available Thermal Learning diagnostics and expandable raw attributes.
+It does not issue service calls or modify the controller. In the option
+page, Notifications, Ohmigo Push and Relay Guard switches use existing
+Home Assistant entities; arming Relay Guard requires explicit confirmation.
+
+For an installation with the panel disabled, enable the sidebar option in
+Home Assistant's native **Settings → Devices & services → PumpSteer →
+Configure** dialog.
+
 ### Sensor configuration in the sidebar panel (administrators)
 
 The built-in panel now has a **Sensors & connections** tab for Home Assistant
