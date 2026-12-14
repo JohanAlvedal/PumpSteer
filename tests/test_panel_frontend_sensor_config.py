@@ -120,6 +120,19 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(writes.at(-1).values.weather_entity, "");
   assert.equal(panel._sourceSnapshot.weather_entity, "");
   assert.equal(panel._sourceDraft.weather_entity, "");
+  panel._hass.states["sensor.outdoor"].state = "unavailable";
+  panel._hass.states["sensor.outdoor"].attributes = {};
+  panel._hass.states["sensor.backup"] = {
+    entity_id: "sensor.backup", state: "0", attributes: { unit_of_measurement: "°C" },
+  };
+  panel._onInput({
+    type: "change",
+    composedPath: () => [{ dataset: { source: "outdoor_temp_entity_2" }, value: "sensor.backup" }],
+  });
+  assert.match(panel._configInput("real_outdoor_entity"), /value="sensor.outdoor" selected/);
+  await panel._saveSourceConfig();
+  assert.equal(writes.at(-1).values.real_outdoor_entity, "sensor.outdoor");
+  assert.equal(writes.at(-1).values.outdoor_temp_entity_2, "sensor.backup");
   panel._entries[0].entities = { control: "sensor.pumpsteer" };
   panel._hass.states["sensor.pumpsteer"] = {
     entity_id: "sensor.pumpsteer",

@@ -10,6 +10,8 @@ from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
+from .outdoor_temperature import read_backup_temperature
+
 SENSOR_FIELDS: tuple[str, ...] = (
     "indoor_temp_entity",
     "real_outdoor_entity",
@@ -55,8 +57,16 @@ def validate_sensor_fields(hass: Any, values: dict[str, Any]) -> dict[str, str]:
             "",
             None,
         ):
-            errors[field] = "entity_unavailable"
-            continue
+            backup = values.get("outdoor_temp_entity_2")
+            if not (
+                field == "real_outdoor_entity"
+                and isinstance(backup, str)
+                and backup.startswith("sensor.")
+                and backup != entity_id
+                and read_backup_temperature(hass, backup, None) is not None
+            ):
+                errors[field] = "entity_unavailable"
+                continue
 
         if field in TEMPERATURE_SENSOR_FIELDS:
             unit = state.attributes.get("unit_of_measurement")

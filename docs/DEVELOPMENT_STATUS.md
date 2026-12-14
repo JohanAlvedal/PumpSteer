@@ -1,5 +1,9 @@
 # PumpSteer – arbetsstatus
 
+## PR #300 — outdoor availability during configuration
+
+Configure and full panel settings accept a live backup during a primary outage. Tests exercise both validators and the panel save payload. Single-source requirements and runtime guards remain unchanged.
+
 ## PR #300 — backup outdoor sensor
 
 Updated against ad34014 with weighted indoor inputs and panel settings. Local Python 3.13 passed 891 tests including failback, interrupted writes and shadow interruption. Ruff checks passed. Await PR CI and maintainer review.

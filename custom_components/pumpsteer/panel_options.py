@@ -183,6 +183,15 @@ def validate_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
         if key in errors:
             continue
         state = hass.states.get(normalized[key])
+        # A primary outage can leave no metadata to classify until it returns.
+        if (
+            key == "real_outdoor_entity"
+            and state is not None
+            and state.state in ("unknown", "unavailable", "", None)
+            and not state.attributes.get("unit_of_measurement")
+            and not state.attributes.get("device_class")
+        ):
+            continue
         if state is not None and not _is_temp_source(state, allow_other_units=False):
             errors[key] = "invalid_temperature_source"
 

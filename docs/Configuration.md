@@ -38,7 +38,7 @@ These are set when you first add the integration. You can change them later via
 
 ### Backup Outdoor Sensor (Optional)
 
-In **Configure** or the panel settings, you can optionally select a backup outdoor temperature sensor (`outdoor_temp_entity_2`).
+In **Configure** or the panel settings, you can optionally select a backup outdoor temperature sensor (`outdoor_temp_entity_2`). If the primary exists but is unavailable, a valid backup can satisfy the outdoor availability check when saving settings.
 
 - **Single-sensor compatibility:** When no backup outdoor sensor is configured, PumpSteer uses the primary outdoor sensor directly and `outdoor_temperature` exposes no extra attributes.
 - **Immediate failover and hysteresis failback:** If the primary outdoor sensor becomes unavailable, invalid, or rejected (e.g. `restored: true`), PumpSteer switches immediately to the backup sensor (when its unit is `°C` or unset). To prevent rapid flapping, PumpSteer requires two consecutive valid control cycles from the primary sensor before switching back.
