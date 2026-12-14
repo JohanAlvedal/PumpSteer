@@ -1,5 +1,9 @@
 # PumpSteer – arbetsstatus
 
+## PR #300 — Relay Guard source selection
+
+Guarded writes track the selected outdoor sensor and every configured indoor sensor. Standby reports cannot block relay recovery. Tests cover both outdoor roles during dispatch, reconnect and verification, including transient loss of the selected source. Unknown selections retain both outdoor listeners.
+
 ## PR #300 — outdoor availability during configuration
 
 Configure and full panel settings accept a live backup during a primary outage. Tests exercise both validators and the panel save payload. Single-source requirements and runtime guards remain unchanged.

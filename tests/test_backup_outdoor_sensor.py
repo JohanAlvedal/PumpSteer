@@ -309,7 +309,8 @@ def test_mid_write_backup_failover_blocks_relay_active_and_recovers(
         sensor.hass.services.async_call = dispatch
         await update(sensor, manager)
         assert subscribed
-        assert "sensor.outdoor_backup" in subscribed[0]
+        assert "sensor.outdoor" in subscribed[0]
+        assert "sensor.outdoor_backup" not in subscribed[0]
         assert not receiver.active
         assert all(call[0] == "number" for call in receiver.calls)
         assert sensor.state is None
@@ -324,6 +325,8 @@ def test_mid_write_backup_failover_blocks_relay_active_and_recovers(
         await update(sensor, manager)
         assert sensor.extra_state_attributes["mode"] == MODE_PI
         assert receiver.active
+        assert "sensor.outdoor_backup" in subscribed[-1]
+        assert "sensor.outdoor" not in subscribed[-1]
         assert outdoor_entity.native_value == -3.3
         assert outdoor_entity.extra_state_attributes["active_sensor"] == (
             "sensor.outdoor_backup"
@@ -602,3 +605,81 @@ def test_changing_primary_entity_resets_failback_recovery_hysteresis(temperature
     )
     assert outdoor_entity.extra_state_attributes["using_backup"] is False
     assert controller._outdoor_primary_recovery == 0
+
+
+@pytest.mark.parametrize("stage", ["number", "stabilize", "verify"])
+@pytest.mark.parametrize("on_backup", [False, True])
+@pytest.mark.parametrize("active_change", [False, True])
+def test_guard_tracks_only_selected_outdoor_source(
+    request, monkeypatch, stage, on_backup, active_change
+):
+    sensor, states, clock, manager, receiver = request.getfixturevalue("rig")
+    primary, backup = "sensor.outdoor", "sensor.backup"
+    active, standby = (backup, primary) if on_backup else (primary, backup)
+    _weighted(sensor, states, clock)
+    sensor._config_entry.options["outdoor_temp_entity_2"] = backup
+    states[backup] = SimpleNamespace(
+        state="-3.3", attributes={"unit_of_measurement": "°C"}, last_reported=clock[0]
+    )
+    _report(states, clock)
+    if on_backup:
+        states[primary].state = "unavailable"
+    watched = {}
+    seen = []
+
+    def subscribe(hass, entities, listener):
+        watched.update(dict.fromkeys(entities, listener))
+        return watched.clear
+
+    def report():
+        seen.append(set(watched))
+        source = active if active_change else standby
+        previous = states[source].state
+        states[source].state = "unavailable" if active_change else "-2.9"
+        if source in watched:
+            watched[source](SimpleNamespace(data={"entity_id": source}))
+        if active_change:
+            # Even a transient loss must revoke the grant.
+            states[source].state = previous
+
+    write = sensor.hass.services.async_call
+    sleep = relay_guard.asyncio.sleep
+
+    async def dispatch(domain, service, data, blocking=False):
+        await write(domain, service, data, blocking)
+        if domain == "number" and stage == "number":
+            report()
+
+    async def wait(seconds):
+        if (stage, seconds) in (("stabilize", 2), ("verify", 3)):
+            report()
+        await sleep(seconds)
+
+    monkeypatch.setattr(relay_guard, "async_track_state_change_event", subscribe)
+    monkeypatch.setattr(relay_guard.asyncio, "sleep", wait)
+    sensor.hass.services.async_call = dispatch
+    asyncio.run(update(sensor, manager))
+    assert receiver.active is (stage == "verify" or not active_change)
+    assert (manager.status == "healthy") is not active_change
+    assert seen == [{"sensor.indoor", "sensor.extra", active}]
+    assert not watched
+
+
+@pytest.mark.parametrize("selection", [None, "sensor.no_longer_configured"])
+def test_guard_keeps_both_outdoor_listeners_if_selection_unknown(
+    request, monkeypatch, selection
+):
+    sensor, _, _, manager, _ = request.getfixturevalue("rig")
+    sensor._config_entry.options["outdoor_temp_entity_2"] = "sensor.backup"
+    watched = {}
+
+    def subscribe(hass, entities, listener):
+        watched.update(dict.fromkeys(entities, listener))
+        return watched.clear
+
+    monkeypatch.setattr(relay_guard, "async_track_state_change_event", subscribe)
+    with manager.temperature_write(lambda: True, active_outdoor=selection) as valid:
+        assert set(watched) == {"sensor.indoor", "sensor.outdoor", "sensor.backup"}
+        watched["sensor.backup"](None)
+        assert not valid()
+    assert not watched

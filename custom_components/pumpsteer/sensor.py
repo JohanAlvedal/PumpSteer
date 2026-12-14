@@ -1135,6 +1135,7 @@ class PumpSteerSensor(RestoreEntity):
                 fake_temp,
                 self._ohmigo_last_push,
                 temperature_check=check,
+                active_outdoor=self._outdoor_active_entity,
             )
         if not check():
             await self._temperature_interrupted(cfg)
