@@ -30,6 +30,35 @@ instead of `number.pumpsteer_brake_ramp_time`).
 
 ## Built-in sidebar panel
 
+### Sensor configuration in the sidebar panel (administrators)
+
+The built-in panel now has a **Sensors & connections** tab for Home Assistant
+administrators. It provides explanatory text and suggestions from currently
+registered sensor and weather entities. A suggestion is never automatically
+selected, and sensor IDs can be entered manually.
+
+The five existing configuration fields are editable: indoor temperature,
+real outdoor temperature, today's price source, tomorrow's price source and
+the optional weather entity. The fields retain their existing purpose. In
+particular, the weather entity is a forecast source, **not** an automatic
+replacement for an outdoor temperature sensor.
+
+The save operation uses Home Assistant's existing config-entry options,
+preserves every unrelated setting and checks for concurrent edits. Required
+sensor entities must exist and be available. Temperature sensors reporting
+Fahrenheit or Kelvin are rejected for safety, because PumpSteer expects
+Celsius values. Changes may temporarily pause optimization while the new
+sensor reports are qualified. More advanced settings (Ohmigo, Relay Guard,
+generic output and notification options) remain available in the normal
+**Settings → Devices & services → PumpSteer → Configure** flow.
+
+The panel remains visible to non-administrators, but the configuration tab
+and its WebSocket read/write actions require administrator rights. No
+settings file is edited. This first iteration intentionally leaves future
+optional weighted indoor sensors and backup outdoor sensors to their
+separate PRs (#299 and #300).
+
+
 PumpSteer can add its own page to the Home Assistant sidebar. No custom cards
 or HACS frontend plugins are needed, and it works fully locally.
 

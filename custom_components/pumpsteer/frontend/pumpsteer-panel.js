@@ -558,6 +558,14 @@ class PumpSteerPanel extends HTMLElement {
 
   _renderSources() {
     const t = this._t;
+    // Keep an active text input intact when unrelated Home Assistant states refresh.
+    const signature = [
+      "sources", this._entryIndex, this._narrow, this._sourceLoading,
+      this._sourceSaving, JSON.stringify(this._sourceDraft),
+      JSON.stringify(this._sourceFieldErrors), this._sourceError, this._sourceFeedback,
+    ].join("#");
+    if (signature === this._lastSig) return;
+    this._lastSig = signature;
     const dirty = this._sourceSnapshot && this._sourceDraft &&
       Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
     const content = this._sourceLoading
