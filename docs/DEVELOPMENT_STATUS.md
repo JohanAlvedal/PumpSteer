@@ -12,6 +12,10 @@ Configure and full panel settings accept a live backup during a primary outage. 
 
 Updated against ad34014 with weighted indoor inputs and panel settings. Local Python 3.13 passed 891 tests including failback, interrupted writes and shadow interruption. Ruff checks passed. Await PR CI and maintainer review.
 
+## Thermal confidence — mixed validation history
+
+Measured drops now have a separate count across restarts. Earlier errors without drop data retain the sensor-resolution scale. Offline migration and refit regressions and the full suite passed on Python 3.12–3.14. Awaiting review before submission.
+
 ## Stage B — diagnostic shadow predictions
 
 2026-12-13 · `feature/thermal-shadow-predictions` · base `aa54c14` · local review pending
