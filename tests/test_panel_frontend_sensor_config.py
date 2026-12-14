@@ -204,9 +204,10 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 def test_panel_javascript_syntax_and_sensor_workflow():
     subprocess.run(["node", "--check", str(PANEL)], check=True)
-    subprocess.run(
+    result = subprocess.run(
         ["node", "-e", NODE_SMOKE, str(PANEL)],
-        check=True,
         capture_output=True,
         text=True,
+        check=False,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
