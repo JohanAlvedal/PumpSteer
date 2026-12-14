@@ -86,6 +86,14 @@ const TEXT = {
     sourceTurnOffWarning: "Om du stänger av panelen försvinner PumpSteer från sidomenyn. Du kan aktivera den igen i integrationens inställningar.",
     sourceSavedHint: "Inställningar sparas för den valda PumpSteer-instansen. Övriga inställningar bevaras.",
     sourceControls: "Direktreglage",
+    liveOn: "På",
+    liveOff: "Av",
+    liveUnavailable: "Ej tillgänglig",
+    liveSending: "Ändrar…",
+    liveWaiting: "Väntar på bekräftelse från Home Assistant…",
+    liveConfirmed: "Ändringen är bekräftad",
+    liveFailed: "Kunde inte ändra läget. Kontrollera Home Assistants loggar.",
+    liveTimedOut: "Ändringen har inte bekräftats. Kontrollera brytarens verkliga status.",
     sourceLiveLabels: { notifications: "Prisnotiser aktiverade", ohmigo_push: "Ohmigo-utskick", relay_guard: "Ohmigo Relay Guard" },
     sourceGuardConfirm: "Är du säker på att Ohmigos relä, signalväg och watchdog är kontrollerade? Relay Guard får inte aktiveras med fel inkoppling.",
     sourcePriceNote: "Källans typ har verifierats. Full prislista och tidsintervall kontrolleras av PumpSteer vid drift.",
@@ -304,6 +312,14 @@ const TEXT = {
     sourceTurnOffWarning: "Disabling the panel removes PumpSteer from the sidebar. You can enable it again from the integration options.",
     sourceSavedHint: "Settings are saved for this PumpSteer instance. Unrelated settings are preserved.",
     sourceControls: "Live controls",
+    liveOn: "On",
+    liveOff: "Off",
+    liveUnavailable: "Unavailable",
+    liveSending: "Changing…",
+    liveWaiting: "Waiting for Home Assistant confirmation…",
+    liveConfirmed: "Change confirmed",
+    liveFailed: "Could not change the switch. Check the Home Assistant logs.",
+    liveTimedOut: "Change was not confirmed. Check the actual switch state.",
     sourceLiveLabels: { notifications: "Price notifications enabled", ohmigo_push: "Ohmigo output", relay_guard: "Ohmigo Relay Guard" },
     sourceGuardConfirm: "Have you verified the physical Ohmigo relay, signal path and watchdog? Relay Guard must not be armed with incorrect wiring.",
     sourcePriceNote: "Source type verified. PumpSteer validates actual price slots and timestamps during control.",
@@ -490,6 +506,9 @@ class PumpSteerPanel extends HTMLElement {
     this._sourceError = "";
     this._sourceFeedback = "";
     this._sourceFieldErrors = {};
+    this._liveControlPending = {};
+    this._liveControlErrors = {};
+    this._liveControlConfirmed = {};
     this._range = 30;
     this._stats = null;
     this._statsKey = null;
@@ -518,6 +537,7 @@ class PumpSteerPanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    this._reconcileLiveControls();
     if (first) this._loadEntities();
     this._scheduleRender();
   }
@@ -548,6 +568,7 @@ class PumpSteerPanel extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("keydown", this._onKey);
     clearInterval(this._statsTimer);
+    this._resetLiveControls();
   }
 
   get _t() {
@@ -853,20 +874,129 @@ class PumpSteerPanel extends HTMLElement {
     </section>`).join("");
   }
 
+
+  _liveControlSignature() {
+    return ["notifications", "ohmigo_push", "relay_guard"].map((key) => {
+      const entityId = this._ids[key];
+      return [
+        entityId || "", this._hass?.states?.[entityId]?.state || "",
+        this._liveControlPending[key]?.phase || "",
+        this._liveControlErrors[key] || "",
+        this._liveControlConfirmed[key]?.state || "",
+      ].join(":");
+    }).join("|");
+  }
+
+  _resetLiveControls() {
+    // Cancel UI-only timeouts; never send extra commands to physical outputs.
+    for (const pending of Object.values(this._liveControlPending)) {
+      if (pending.timer !== null) clearTimeout(pending.timer);
+    }
+    this._liveControlPending = {};
+    this._liveControlErrors = {};
+    this._liveControlConfirmed = {};
+  }
+
+  _completeLiveControl(key, pending, error = null) {
+    if (this._liveControlPending[key] !== pending) return;
+    if (pending.timer !== null) clearTimeout(pending.timer);
+    delete this._liveControlPending[key];
+    if (error) {
+      this._liveControlErrors[key] = error;
+      delete this._liveControlConfirmed[key];
+    } else {
+      delete this._liveControlErrors[key];
+      this._liveControlConfirmed[key] = { entityId: pending.entityId, state: pending.target };
+    }
+    this._lastSig = null;
+    this._scheduleRender();
+  }
+
+  _reconcileLiveControls() {
+    // Show success only after Home Assistant reports the requested state.
+    for (const key of ["notifications", "ohmigo_push", "relay_guard"]) {
+      const pending = this._liveControlPending[key];
+      if (pending && this._hass?.states?.[pending.entityId]?.state === pending.target) {
+        this._completeLiveControl(key, pending);
+      }
+      const confirmed = this._liveControlConfirmed[key];
+      if (confirmed && this._hass?.states?.[confirmed.entityId]?.state !== confirmed.state) {
+        delete this._liveControlConfirmed[key];
+        this._lastSig = null;
+      }
+    }
+  }
+
+  async _toggleLiveControl(key) {
+    if (!this._hass?.user?.is_admin) return;
+    if (!["notifications", "ohmigo_push", "relay_guard"].includes(key)) return;
+    if (this._liveControlPending[key]) return;
+    const entityId = this._ids[key];
+    const current = entityId && this._hass?.states?.[entityId]?.state;
+    if (current !== "on" && current !== "off") return;
+    if (key === "relay_guard" && current === "off" &&
+      !window.confirm(this._t.sourceGuardConfirm)) return;
+    const target = current === "on" ? "off" : "on";
+    const pending = { entityId, target, phase: "sending", timer: null };
+    this._liveControlPending[key] = pending;
+    delete this._liveControlErrors[key];
+    delete this._liveControlConfirmed[key];
+    this._lastSig = null;
+    this._scheduleRender();
+    pending.timer = setTimeout(() => {
+      this._reconcileLiveControls();
+      if (this._liveControlPending[key] === pending) {
+        this._completeLiveControl(key, pending, "timeout");
+      }
+    }, 12000);
+    try {
+      await this._hass.callService(
+        "switch", target === "on" ? "turn_on" : "turn_off", { entity_id: entityId }
+      );
+      if (this._liveControlPending[key] !== pending) return;
+      this._reconcileLiveControls();
+      if (this._liveControlPending[key] !== pending) return;
+      pending.phase = "waiting";
+      this._lastSig = null;
+      this._scheduleRender();
+    } catch (err) {
+      console.error("PumpSteer: live switch command failed", key, err);
+      this._completeLiveControl(key, pending, "failed");
+    }
+  }
+
   _liveControls() {
     const t = this._t;
     const keys = ["notifications", "ohmigo_push", "relay_guard"];
     const content = keys.map((key) => {
-      const id = this._ids[key];
-      const st = id && this._hass?.states?.[id];
+      const entityId = this._ids[key];
+      const st = entityId && this._hass?.states?.[entityId];
       if (!st) return "";
       const on = st.state === "on";
       const available = st.state === "on" || st.state === "off";
-      return `<div class="debug-row">
-        <span>${esc(t.sourceLiveLabels[key] || key)}</span>
-        <button class="btn" data-action="live-switch" data-key="${key}" ${available ? "" : "disabled"}>
-          ${on ? "✓ ON" : available ? "OFF" : "—"}
-        </button>
+      const pending = this._liveControlPending[key];
+      const error = this._liveControlErrors[key];
+      const confirmed = this._liveControlConfirmed[key];
+      const message = error === "failed" ? t.liveFailed
+        : error === "timeout" ? t.liveTimedOut
+        : pending?.phase === "sending" ? t.liveSending
+        : pending?.phase === "waiting" ? t.liveWaiting
+        : confirmed ? t.liveConfirmed
+        : !available ? t.liveUnavailable : "";
+      const status = pending ? "pending" : error ? "error" : confirmed ? "success" : "";
+      const label = t.sourceLiveLabels[key] || key;
+      return `<div class="live-control-row">
+        <span class="live-control-name">${esc(label)}</span>
+        <div class="live-control-side">
+          <button type="button" class="live-toggle ${on ? "on" : "off"} ${pending ? "pending" : ""}"
+                  role="switch" aria-label="${esc(label)}" aria-checked="${on}"
+                  aria-busy="${!!pending}" data-action="live-switch" data-key="${key}"
+                  ${available && !pending ? "" : "disabled"}>
+            <span class="live-toggle-track" aria-hidden="true"><span class="live-toggle-thumb"></span></span>
+            <strong>${esc(available ? on ? t.liveOn : t.liveOff : t.liveUnavailable)}</strong>
+          </button>
+          ${message ? `<span class="live-message ${status}" role="${error ? "alert" : "status"}">${pending ? '<span class="live-spinner" aria-hidden="true"></span>' : ""}${esc(message)}</span>` : ""}
+        </div>
       </div>`;
     }).join("");
     return content
@@ -894,6 +1024,7 @@ class PumpSteerPanel extends HTMLElement {
       "sources", this._entryIndex, this._narrow, this._sourceLoading,
       this._sourceSaving, JSON.stringify(this._sourceDraft),
       JSON.stringify(this._sourceFieldErrors), this._sourceError, this._sourceFeedback,
+      this._liveControlSignature(),
     ].join("#");
     if (signature === this._lastSig) {
       this._updateSourceHealth();
@@ -1084,13 +1215,7 @@ class PumpSteerPanel extends HTMLElement {
       } else if (a === "sources-reload") {
         await this._loadSourceConfig();
       } else if (a === "live-switch") {
-        const key = el.dataset.key;
-        if (!this._hass?.user?.is_admin) return;
-        const id = this._ids[key];
-        const st = id && hass.states[id];
-        if (!["notifications", "ohmigo_push", "relay_guard"].includes(key) || !["on", "off"].includes(st?.state)) return;
-        if (key === "relay_guard" && st.state === "off" && !window.confirm(this._t.sourceGuardConfirm)) return;
-        await hass.callService("switch", st.state === "on" ? "turn_off" : "turn_on", { entity_id: id });
+        await this._toggleLiveControl(el.dataset.key);
       } else if (a === "aggr") {
         await hass.callService("number", "set_value", { entity_id: this._ids.aggressiveness, value: Number(el.dataset.value) });
       } else if (a === "step") {
@@ -1144,6 +1269,7 @@ class PumpSteerPanel extends HTMLElement {
         this._histKey = null;
         this._scheduleRender();
       } else if (a === "entry") {
+        this._resetLiveControls();
         this._entryIndex = Number(el.dataset.value);
         this._sourceDraft = null;
         this._sourceSnapshot = null;
@@ -2022,6 +2148,24 @@ class PumpSteerPanel extends HTMLElement {
       .source-status.invalid { color: var(--error-color, #e55); }
       .source-status.neutral { color: var(--secondary-text-color); }
       .source-template { width: 100%; font-family: monospace; resize: vertical; }
+
+      .live-control-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--divider-color); }
+      .live-control-name { font-weight: 500; }
+      .live-control-side { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; }
+      .live-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 100px; min-height: 42px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; cursor: pointer; }
+      .live-toggle.on { border-color: var(--success-color, #2e9b67); }
+      .live-toggle:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
+      .live-toggle:disabled { opacity: .8; cursor: not-allowed; }
+      .live-toggle-track { display: block; width: 40px; height: 22px; background: var(--disabled-color, #7d858d); border-radius: 999px; padding: 3px; transition: background .15s ease; flex: none; }
+      .live-toggle-thumb { display: block; width: 16px; height: 16px; background: white; border-radius: 50%; transition: transform .15s ease; }
+      .live-toggle.on .live-toggle-track { background: var(--success-color, #2e9b67); }
+      .live-toggle.on .live-toggle-thumb { transform: translateX(18px); }
+      .live-message { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; max-width: 330px; }
+      .live-message.pending { color: var(--warning-color, #c99b25); }
+      .live-message.error { color: var(--error-color, #d64b4b); }
+      .live-message.success { color: var(--success-color, #2e9b67); }
+      .live-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ps-live-spin .8s linear infinite; }
+      @keyframes ps-live-spin { to { transform: rotate(360deg); } }
       .debug-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
       .debug-row strong { text-align: right; max-width: 100%; }
       .debug-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; font-size: 12px; line-height: 1.5; }
