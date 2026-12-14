@@ -14,7 +14,9 @@ from .const import (
     SAVINGS_KWH_OPTION,
     SHOW_PANEL_OPTION,
 )
+from .indoor_temperature import INDOOR_KEYS, INDOOR_WEIGHT_KEYS
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
+from .utils import safe_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,6 +59,61 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                         default=current_data.get("indoor_temp_entity"),
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        "indoor_temp_weight_1",
+                        default=current_data.get("indoor_temp_weight_1", 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        "indoor_temp_entity_2",
+                        description={
+                            "suggested_value": current_data.get("indoor_temp_entity_2")
+                        },
+                    ): selector(
+                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        "indoor_temp_weight_2",
+                        default=current_data.get("indoor_temp_weight_2", 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        "indoor_temp_entity_3",
+                        description={
+                            "suggested_value": current_data.get("indoor_temp_entity_3")
+                        },
+                    ): selector(
+                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        "indoor_temp_weight_3",
+                        default=current_data.get("indoor_temp_weight_3", 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
                     ),
                     vol.Required(
                         "real_outdoor_entity",
@@ -237,6 +294,29 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
         cooldown = user_input.get(NOTIFICATION_COOLDOWN_OPTION, "0")
         if str(cooldown) not in {str(value) for value in NOTIFICATION_COOLDOWN_CHOICES}:
             errors[NOTIFICATION_COOLDOWN_OPTION] = "invalid_notification_setting"
+
+        # Optional additional indoor sensors and weights.
+        seen_indoor = (
+            {user_input["indoor_temp_entity"]}
+            if user_input.get("indoor_temp_entity")
+            else set()
+        )
+        for key in INDOOR_KEYS[1:]:
+            extra_indoor = user_input.get(key)
+            if not extra_indoor:
+                continue
+            if not self._entity_exists(extra_indoor):
+                errors[key] = "entity_not_found"
+            elif extra_indoor in seen_indoor:
+                errors[key] = "duplicate_indoor_sensor"
+            else:
+                seen_indoor.add(extra_indoor)
+
+        for weight_key in INDOOR_WEIGHT_KEYS:
+            if weight_key in user_input and user_input[weight_key] is not None:
+                weight = safe_float(user_input[weight_key])
+                if weight is None or weight <= 0:
+                    errors[weight_key] = "invalid_weight"
 
         # weather_entity is optional — validate only if set
         weather = user_input.get("weather_entity")

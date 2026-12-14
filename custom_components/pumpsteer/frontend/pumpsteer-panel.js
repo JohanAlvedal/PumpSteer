@@ -19,6 +19,8 @@ const TEXT = {
     toPump: "Till värmepumpen",
     realOut: "Verklig ute",
     indoor: "Inomhus",
+    weightedIndoor: "Viktad inomhus",
+    inactiveSensor: "bortfallen",
     target: "Mål",
     priceNow: "Elpris nu",
     outlook: "Väderutsikt",
@@ -123,6 +125,8 @@ const TEXT = {
     toPump: "Sent to heat pump",
     realOut: "Real outdoor",
     indoor: "Indoor",
+    weightedIndoor: "Weighted indoor",
+    inactiveSensor: "unavailable",
     target: "Target",
     priceNow: "Price now",
     outlook: "Weather outlook",
@@ -354,7 +358,8 @@ class PumpSteerPanel extends HTMLElement {
   _signature() {
     // Re-render only when one of our entities changed (hass updates are frequent).
     const parts = Object.values(this._ids).map((id) => this._hass.states[id]?.last_updated || "");
-    return [parts.join("|"), this._range, this._entryIndex, this._statsKey, this._narrow, !!this._stats, this._histHours, this._histKey, [...this._helpOpen].join(","), this._confirm ? this._confirm.key : ""].join("#");
+    const indoorMix = JSON.stringify(this._state("indoor")?.attributes?.sensors || []);
+    return [parts.join("|"), indoorMix, this._range, this._entryIndex, this._statsKey, this._narrow, !!this._stats, this._histHours, this._histKey, [...this._helpOpen].join(","), this._confirm ? this._confirm.key : ""].join("#");
   }
 
   async _loadStats() {
@@ -1162,6 +1167,15 @@ class PumpSteerPanel extends HTMLElement {
     const diff = (x, y) => (x !== null && y !== null ? `${x - y >= 0 ? "+" : "−"}${this._fmt(Math.abs(x - y))}°` : "");
     const updated = a.last_updated ? this._time(a.last_updated) : "–";
 
+    const indoorSensors = this._state("indoor")?.attributes?.sensors || [];
+    const indoorMixHtml = indoorSensors.length > 1
+      ? `<div class="indoor-mix">${indoorSensors.map((s) => {
+          const label = this._hass.states[s.entity_id]?.attributes?.friendly_name || s.entity_id;
+          const pct = Math.round((num(s.effective_weight) ?? 0) * 100);
+          return `<div class="mix-row${s.active ? "" : " off"}"><div class="mix-head"><span>${esc(label)}</span><span>${s.active ? `${pct}%` : t.inactiveSensor}</span></div><div class="mix-track"><div class="mix-fill" style="width:${pct}%"></div></div></div>`;
+        }).join("")}</div>`
+      : "";
+
     const entryTabs =
       (this._entries || []).length > 1
         ? `<div class="segs">${this._entries.map((e, i) => `<button class="seg-btn ${i === this._entryIndex ? "on" : ""}" data-action="entry" data-value="${i}">${esc(e.title)}</button>`).join("")}</div>`
@@ -1179,9 +1193,10 @@ class PumpSteerPanel extends HTMLElement {
             <div class="small muted">${t.realOut} ${this._fmt(out)}° · ${diff(fake, out)}</div>
           </div>
           <div class="card tile">
-            <div class="cap">${t.indoor}</div>
+            <div class="cap">${indoorSensors.length > 1 ? t.weightedIndoor : t.indoor}</div>
             <div class="huge">${this._fmt(indoor)}°</div>
             <div class="small muted">${t.target} ${this._fmt(target)}° · ${diff(indoor, target)}</div>
+            ${indoorMixHtml}
           </div>
           <div class="card tile">
             <div class="cap">${t.priceNow}</div>
@@ -1277,6 +1292,12 @@ class PumpSteerPanel extends HTMLElement {
       .unit { font-size: 15px; font-weight: 500; color: var(--secondary-text-color); }
       .small { font-size: 13px; }
       .muted { color: var(--secondary-text-color); }
+      .indoor-mix { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+      .mix-row.off { opacity: 0.55; }
+      .mix-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--secondary-text-color); }
+      .mix-head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mix-track { height: 4px; border-radius: 999px; background: var(--ps-track); overflow: hidden; margin-top: 2px; }
+      .mix-fill { height: 100%; border-radius: 999px; background: var(--primary-color, #4dabf7); }
       .layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
       main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
       aside { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
