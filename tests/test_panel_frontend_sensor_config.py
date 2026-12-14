@@ -98,7 +98,7 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(panel._sourceCandidates("indoor_temp_entity").length, 2);
   assert.equal(panel._sourceCandidates("indoor_temp_entity_2").length, 3);
   assert(!panel._sourceCandidates("electricity_price_entity").some(x => x.entity_id === "sensor.non_price"));
-  assert.equal(panel._sourceCandidates("electricity_price_entity")[0].state.entity_id, "sensor.price");
+  assert.equal(panel._sourceCandidates("electricity_price_entity")[0].entity_id, "sensor.price");
   assert.match(panel._sourceRows(), /Indoor temperature|Inomhustemperatur/);
   assert.match(panel._sourceRows(), /Ohmigo/);
   assert.match(panel._sourceRows(), /GOS/);

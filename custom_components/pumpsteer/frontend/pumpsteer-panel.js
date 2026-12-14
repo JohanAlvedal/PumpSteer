@@ -845,7 +845,7 @@ class PumpSteerPanel extends HTMLElement {
           <label for="ps-source-${key}"><strong>${esc(label)}</strong></label>
           <p class="small muted">${esc(help)}</p>
           ${this._configInput(key)}
-          <div class="small">${this._sourceStatus(key)}</div>
+          <div class="small" data-status-field="${key}">${this._sourceStatus(key)}</div>
           ${error ? `<div class="small source-error" role="alert">${esc(t.sourceErrors[error] || error)}</div>` : ""}
           ${key === "show_panel" && this._sourceDraft?.show_panel === false ? `<p class="small muted">${esc(t.sourceTurnOffWarning)}</p>` : ""}
         </div>`;
@@ -875,6 +875,18 @@ class PumpSteerPanel extends HTMLElement {
       : "";
   }
 
+  _updateSourceHealth() {
+    // Update only badges when Home Assistant reports new sensor states.
+    // Avoid re-rendering an active form while its fields are being edited.
+    if (!this._sourceDraft) return;
+    for (const key of Object.keys(this._sourceDraft)) {
+      const field = this.shadowRoot.querySelector(`[data-status-field="${key}"]`);
+      if (!field) continue;
+      const html = this._sourceStatus(key);
+      if (field.innerHTML !== html) field.innerHTML = html;
+    }
+  }
+
   _renderSources() {
     const t = this._t;
     // Keep an active text input intact when unrelated Home Assistant states refresh.
@@ -883,7 +895,10 @@ class PumpSteerPanel extends HTMLElement {
       this._sourceSaving, JSON.stringify(this._sourceDraft),
       JSON.stringify(this._sourceFieldErrors), this._sourceError, this._sourceFeedback,
     ].join("#");
-    if (signature === this._lastSig) return;
+    if (signature === this._lastSig) {
+      this._updateSourceHealth();
+      return;
+    }
     this._lastSig = signature;
     const dirty = this._sourceSnapshot && this._sourceDraft &&
       Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
