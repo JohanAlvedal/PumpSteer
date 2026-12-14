@@ -172,7 +172,7 @@ async def async_push_ohmigo(
         if elapsed < interval_minutes:
             return last_push_time
 
-    new_val = round(fake_temp * 2) / 2
+    new_val = round(fake_temp, 1)
 
     cur_state = hass.states.get(ohmigo_entity)
     within_hysteresis = False

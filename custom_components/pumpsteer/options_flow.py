@@ -15,7 +15,10 @@ from .const import (
     SHOW_PANEL_OPTION,
 )
 from .outdoor_temperature import OUTDOOR_BACKUP_KEY
+from .indoor_temperature import INDOOR_KEYS, INDOOR_WEIGHT_KEYS
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
+from .sensor_config import validate_sensor_fields
+from .utils import safe_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +61,61 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                         default=current_data.get("indoor_temp_entity"),
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        "indoor_temp_weight_1",
+                        default=current_data.get("indoor_temp_weight_1", 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        "indoor_temp_entity_2",
+                        description={
+                            "suggested_value": current_data.get("indoor_temp_entity_2")
+                        },
+                    ): selector(
+                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        "indoor_temp_weight_2",
+                        default=current_data.get("indoor_temp_weight_2", 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        "indoor_temp_entity_3",
+                        description={
+                            "suggested_value": current_data.get("indoor_temp_entity_3")
+                        },
+                    ): selector(
+                        {"entity": {"domain": "sensor", "device_class": "temperature"}}
+                    ),
+                    vol.Optional(
+                        "indoor_temp_weight_3",
+                        default=current_data.get("indoor_temp_weight_3", 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
                     ),
                     vol.Required(
                         "real_outdoor_entity",
@@ -216,27 +274,7 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
 
     def _validate_entities(self, user_input):
         """Validate that entities exist and are available."""
-        errors = {}
-
-        required_entities = {
-            "indoor_temp_entity": "Indoor temperature sensor",
-            "real_outdoor_entity": "Outdoor temperature sensor",
-            "electricity_price_entity": "Electricity price sensor",
-            "price_tomorrow_entity": "Tomorrow electricity price sensor",
-        }
-
-        for field, description in required_entities.items():
-            entity_id = user_input.get(field)
-            if not entity_id:
-                errors[field] = "required"
-                continue
-            if not self._entity_exists(entity_id):
-                _LOGGER.warning("%s not found: %s", description, entity_id)
-                errors[field] = "entity_not_found"
-                continue
-            if not self._entity_available(entity_id):
-                _LOGGER.warning("%s unavailable: %s", description, entity_id)
-                errors[field] = "entity_unavailable"
+        errors = validate_sensor_fields(self.hass, user_input)
 
         # Restrict notification preferences to recognized selection values.
         level = user_input.get(NOTIFICATION_LEVEL_OPTION, "all")
@@ -247,18 +285,28 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
         if str(cooldown) not in {str(value) for value in NOTIFICATION_COOLDOWN_CHOICES}:
             errors[NOTIFICATION_COOLDOWN_OPTION] = "invalid_notification_setting"
 
-        # Optional backup outdoor sensor.
-        backup_outdoor = user_input.get(OUTDOOR_BACKUP_KEY)
-        if backup_outdoor:
-            if not self._entity_exists(backup_outdoor):
-                errors[OUTDOOR_BACKUP_KEY] = "entity_not_found"
-            elif backup_outdoor == user_input.get("real_outdoor_entity"):
-                errors[OUTDOOR_BACKUP_KEY] = "duplicate_outdoor_sensor"
+        # Optional additional indoor sensors and weights.
+        seen_indoor = (
+            {user_input["indoor_temp_entity"]}
+            if user_input.get("indoor_temp_entity")
+            else set()
+        )
+        for key in INDOOR_KEYS[1:]:
+            extra_indoor = user_input.get(key)
+            if not extra_indoor:
+                continue
+            if not self._entity_exists(extra_indoor):
+                errors[key] = "entity_not_found"
+            elif extra_indoor in seen_indoor:
+                errors[key] = "duplicate_indoor_sensor"
+            else:
+                seen_indoor.add(extra_indoor)
 
-        # weather_entity is optional — validate only if set
-        weather = user_input.get("weather_entity")
-        if weather and not self._entity_exists(weather):
-            errors["weather_entity"] = "entity_not_found"
+        for weight_key in INDOOR_WEIGHT_KEYS:
+            if weight_key in user_input and user_input[weight_key] is not None:
+                weight = safe_float(user_input[weight_key])
+                if weight is None or weight <= 0:
+                    errors[weight_key] = "invalid_weight"
 
         # ohmigo_entity is optional — validate only if set
         ohmigo = user_input.get("ohmigo_entity", "")

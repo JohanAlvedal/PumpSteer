@@ -30,6 +30,73 @@ instead of `number.pumpsteer_brake_ramp_time`).
 
 ## Built-in sidebar panel
 
+### Guided settings and Diagnostics
+
+On the latest development branch, the built-in panel offers an admin-only
+**Sensors & connections** page for all 21 integration option fields:
+
+- Temperature and weighted indoor sources (up to three), outdoor temperature
+- Current/tomorrow electricity prices, weather forecast
+- Notification service, level and repeat cooldown
+- Ohmigo number output, optional physical relay and push interval
+- Generic Output System service, YAML/Jinja payload and send interval
+- Savings estimate coefficient and sidebar-panel visibility
+
+Sensor dropdowns only suggest entities whose domain and attributes match the
+requested use: real temperature sensors, recognized electricity price sources,
+weather entities, numbers or switches. Existing selections that are no longer
+compatible remain visible for correction. A green check reports an identified
+compatible source; yellow indicates unavailable/incomplete data or settings
+requiring manual review, while red indicates a configuration error. **A price
+sensor's green check does not guarantee its day-long slot/timestamp integrity**:
+the controller validates live price lists separately on every control cycle.
+
+Settings are saved through administrator-only WebSocket actions, reusing
+Home Assistant config-entry options. Writes use an explicit field allowlist and
+detect stale edits, and preserve unrelated options including future backup
+outdoor sensor settings. No changes are made to `settings.py` or to the
+controller. The existing native OptionsFlow remains available.
+
+The **Diagnostics / Debug** page is read-only. It displays the selected
+PumpSteer entity's state, operating mode, input temperatures, price/braking
+data, available Thermal Learning diagnostics and expandable raw attributes.
+It does not issue service calls or modify the controller. In the option
+page, Notifications, Ohmigo Push and Relay Guard switches use existing
+Home Assistant entities; arming Relay Guard requires explicit confirmation.
+
+For an installation with the panel disabled, enable the sidebar option in
+Home Assistant's native **Settings → Devices & services → PumpSteer →
+Configure** dialog.
+
+### Sensor configuration in the sidebar panel (administrators)
+
+The built-in panel now has a **Sensors & connections** tab for Home Assistant
+administrators. It provides explanatory text and suggestions from currently
+registered sensor and weather entities. A suggestion is never automatically
+selected, and sensor IDs can be entered manually.
+
+The five existing configuration fields are editable: indoor temperature,
+real outdoor temperature, today's price source, tomorrow's price source and
+the optional weather entity. The fields retain their existing purpose. In
+particular, the weather entity is a forecast source, **not** an automatic
+replacement for an outdoor temperature sensor.
+
+The save operation uses Home Assistant's existing config-entry options,
+preserves every unrelated setting and checks for concurrent edits. Required
+sensor entities must exist and be available. Temperature sensors reporting
+Fahrenheit or Kelvin are rejected for safety, because PumpSteer expects
+Celsius values. Changes may temporarily pause optimization while the new
+sensor reports are qualified. More advanced settings (Ohmigo, Relay Guard,
+generic output and notification options) remain available in the normal
+**Settings → Devices & services → PumpSteer → Configure** flow.
+
+The panel remains visible to non-administrators, but the configuration tab
+and its WebSocket read/write actions require administrator rights. No
+settings file is edited. This first iteration intentionally leaves future
+optional weighted indoor sensors and backup outdoor sensors to their
+separate PRs (#299 and #300).
+
+
 PumpSteer can add its own page to the Home Assistant sidebar. No custom cards
 or HACS frontend plugins are needed, and it works fully locally.
 

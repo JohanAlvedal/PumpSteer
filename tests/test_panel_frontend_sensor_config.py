@@ -1,0 +1,149 @@
+"""Check that the sensor frontend renders safely without external UI dependencies."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+PANEL = (
+    Path(__file__).resolve().parents[1]
+    / "custom_components"
+    / "pumpsteer"
+    / "frontend"
+    / "pumpsteer-panel.js"
+)
+
+NODE_SMOKE = r"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+global.HTMLElement = class {
+  attachShadow() {
+    this.shadowRoot = { addEventListener() {}, querySelector() { return null; } };
+    return this.shadowRoot;
+  }
+  addEventListener() {}
+};
+const components = new Map();
+global.customElements = {
+  get: (name) => components.get(name),
+  define: (name, klass) => components.set(name, klass),
+};
+global.requestAnimationFrame = () => 1;
+vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
+
+(async () => {
+  const panel = new (components.get("pumpsteer-panel"))();
+  const values = {
+    indoor_temp_entity: "sensor.indoor",
+    indoor_temp_entity_2: "",
+    indoor_temp_entity_3: "",
+    indoor_temp_weight_1: 1,
+    indoor_temp_weight_2: 1,
+    indoor_temp_weight_3: 1,
+    outdoor_temp_entity_2: "",
+    real_outdoor_entity: "sensor.outdoor",
+    electricity_price_entity: "sensor.price",
+    price_tomorrow_entity: "sensor.price",
+    weather_entity: "weather.home",
+    notify_service: "",
+    notification_level: "all",
+    notification_cooldown_minutes: "0",
+    ohmigo_entity: "",
+    ohmigo_relay_entity: "",
+    ohmigo_interval_minutes: 5,
+    modbus_service: "",
+    modbus_payload_template: "",
+    modbus_interval_minutes: 5,
+    savings_kwh_per_c_hour: 0.07,
+    show_panel: true,
+  };
+  const writes = [];
+  panel._entries = [{ entry_id: "only-entry", title: "PumpSteer" }];
+  panel._hass = {
+    user: { is_admin: true },
+    states: {
+      "sensor.indoor": {
+        entity_id: "sensor.indoor", state: "21.0",
+        attributes: { device_class: "temperature", unit_of_measurement: "°C" },
+      },
+      "sensor.outdoor": {
+        entity_id: "sensor.outdoor", state: "-2.0",
+        attributes: { device_class: "temperature", unit_of_measurement: "°C" },
+      },
+      "sensor.non_price": {
+        entity_id: "sensor.non_price", state: "3.2",
+        attributes: { unit_of_measurement: "W" },
+      },
+      "sensor.fahrenheit": {
+        entity_id: "sensor.fahrenheit", state: "70",
+        attributes: { device_class: "temperature", unit_of_measurement: "°F" },
+      },
+      "sensor.price": {
+        entity_id: "sensor.price", state: "1",
+        attributes: { today: [1, 2, 3] },
+      },
+      "weather.home": {
+        entity_id: "weather.home", state: "sunny", attributes: {},
+      },
+    },
+    callWS: async (message) => {
+      writes.push(message);
+      if (message.type === "pumpsteer/config/get") return { values };
+      return { success: true, values: message.values };
+    },
+  };
+  await panel._loadSourceConfig();
+  assert.equal(panel._sourceDraft.indoor_temp_entity, "sensor.indoor");
+  assert.equal(panel._sourceCandidates("indoor_temp_entity").length, 2);
+  assert.equal(panel._sourceCandidates("indoor_temp_entity_2").length, 3);
+  assert.equal(panel._sourceCandidates("outdoor_temp_entity_2").length, 2);
+  assert.match(panel._sourceRows(), /outdoor_temp_entity_2/);
+  assert(!panel._sourceCandidates("electricity_price_entity").some(x => x.entity_id === "sensor.non_price"));
+  assert.equal(panel._sourceCandidates("electricity_price_entity")[0].entity_id, "sensor.price");
+  assert.match(panel._sourceRows(), /Indoor temperature|Inomhustemperatur/);
+  assert.match(panel._sourceRows(), /Ohmigo/);
+  assert.match(panel._sourceRows(), /GOS/);
+  assert.match(panel._sourceStatus("indoor_temp_entity"), /valid|Giltig|Valid/);
+
+  panel._onInput({
+    type: "change",
+    composedPath: () => [{ dataset: { source: "weather_entity" }, value: "" }],
+  });
+  assert.equal(panel._sourceDraft.weather_entity, "");
+  await panel._saveSourceConfig();
+  assert.equal(writes.at(-1).type, "pumpsteer/config/save");
+  assert.equal(Object.keys(writes.at(-1).values).length, 22);
+  assert.equal(writes.at(-1).values.show_panel, true);
+  assert.equal(writes.at(-1).expected.weather_entity, "weather.home");
+  assert.equal(writes.at(-1).values.weather_entity, "");
+  assert.equal(panel._sourceSnapshot.weather_entity, "");
+  assert.equal(panel._sourceDraft.weather_entity, "");
+  panel._entries[0].entities = { control: "sensor.pumpsteer" };
+  panel._hass.states["sensor.pumpsteer"] = {
+    entity_id: "sensor.pumpsteer",
+    state: "5",
+    last_updated: "2026-12-14T06:00:00Z",
+    attributes: { mode: "braking", status: "ok", indoor_temperature: 21, thermal_confidence: 0.7 },
+  };
+  panel._view = "debug";
+  panel._lastSig = null;
+  panel._renderDebug();
+  assert.match(panel.shadowRoot.innerHTML, /thermal_confidence/);
+  assert.match(panel.shadowRoot.innerHTML, /braking/);
+  assert.match(panel.shadowRoot.innerHTML, /Diagnostik|Diagnostics/);
+  console.log("Frontend full settings and debug smoke test passed");
+})().catch((err) => { console.error(err); process.exitCode = 1; });
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_panel_javascript_syntax_and_sensor_workflow():
+    subprocess.run(["node", "--check", str(PANEL)], check=True)
+    subprocess.run(
+        ["node", "-e", NODE_SMOKE, str(PANEL)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )

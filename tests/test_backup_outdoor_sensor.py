@@ -38,7 +38,9 @@ def test_single_outdoor_sensor_preserves_behavior(temperatures):
     asyncio.run(controller.async_update())
     assert outdoor_entity.native_value == -3.3
     assert outdoor_entity.extra_state_attributes is None
-    assert indoor_entity.extra_state_attributes is None
+    assert indoor_entity.extra_state_attributes["effective_weights"] == {
+        "sensor.indoor": 1.0
+    }
     assert writes[1] == [-3.3]
 
     clock[0] += timedelta(minutes=1)
@@ -177,7 +179,7 @@ def test_identical_outdoor_readings_publish_switch_without_churn(temperatures):
     assert len(writes[1]) == 2
 
 
-def test_outdoor_source_switch_cancels_thermal_validation(temperatures):
+def test_outdoor_source_switch_cancels_thermal_validation(temperatures, monkeypatch):
     controller, states, clock, _, _ = temperatures
     controller._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
     states["sensor.outdoor_backup"] = SimpleNamespace(
@@ -188,6 +190,10 @@ def test_outdoor_source_switch_cancels_thermal_validation(temperatures):
     states["sensor.outdoor_backup"].last_reported = clock[0]
     asyncio.run(controller.async_update())
 
+    interruptions = []
+    monkeypatch.setattr(
+        controller._thermal_model, "interrupt_shadow", interruptions.append
+    )
     controller._thermal_model.start_validation_session(clock[0], 21.0, -3.3)
     assert controller._thermal_model.validation_session_active is True
 
@@ -195,6 +201,7 @@ def test_outdoor_source_switch_cancels_thermal_validation(temperatures):
     states["sensor.outdoor"].state = "unavailable"
     asyncio.run(controller.async_update())
     assert controller._thermal_model.validation_session_active is False
+    assert "outdoor_source_changed" in interruptions
 
 
 def test_options_flow_validates_backup_outdoor_sensor(request):
@@ -326,9 +333,13 @@ def test_mid_write_backup_failover_blocks_relay_active_and_recovers(
     asyncio.run(scenario())
 
 
-def test_backup_flap_during_number_await_blocks_relay_active(request, monkeypatch):
+@pytest.mark.parametrize("source", ["sensor.outdoor_backup", "sensor.extra"])
+def test_backup_flap_during_number_await_blocks_relay_active(
+    request, monkeypatch, source
+):
     sensor, states, clock, manager, receiver = request.getfixturevalue("rig")
-    sensor._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    _weighted(sensor, states, clock)
+    states["sensor.outdoor"].state = "unavailable"
     states["sensor.outdoor_backup"] = SimpleNamespace(
         state="-3.3",
         attributes={"unit_of_measurement": "°C"},
@@ -340,6 +351,7 @@ def test_backup_flap_during_number_await_blocks_relay_active(request, monkeypatc
     original = sensor.hass.services.async_call
 
     def subscribe(hass, entities, listener):
+        assert {"sensor.extra", "sensor.outdoor_backup"}.issubset(entities)
         listeners.append(listener)
         return lambda: listeners.remove(listener)
 
@@ -348,16 +360,18 @@ def test_backup_flap_during_number_await_blocks_relay_active(request, monkeypatc
     async def dispatch(domain, service, data, blocking=False):
         await original(domain, service, data, blocking)
         if domain == "number":
-            states["sensor.outdoor_backup"].state = "unavailable"
+            previous = states[source].state
+            states[source].state = "unavailable"
             for callback in list(listeners):
-                callback(SimpleNamespace(data={"entity_id": "sensor.outdoor_backup"}))
-            states["sensor.outdoor_backup"].state = "-3.3"
+                callback(SimpleNamespace(data={"entity_id": source}))
+            states[source].state = previous
             states["sensor.outdoor_backup"].last_reported = clock[0]
             await asyncio.sleep(0)
 
     sensor.hass.services.async_call = dispatch
     asyncio.run(update(sensor, manager))
     assert not receiver.active
+    assert receiver.calls
     assert all(call[0] == "number" for call in receiver.calls)
     assert listeners == []
 
@@ -500,10 +514,42 @@ def test_mid_write_backup_loss_while_on_backup_blocks_relay_active(
     assert listeners == []
 
 
+def _weighted(controller, states, clock):
+    controller._config_entry.options.update(
+        indoor_temp_entity_2="sensor.extra",
+        indoor_temp_weight_1=3,
+        outdoor_temp_entity_2="sensor.outdoor_backup",
+    )
+    states["sensor.extra"] = SimpleNamespace(
+        state="17", attributes={"unit_of_measurement": "°C"}, last_reported=clock[0]
+    )
+
+
+def test_weighted_dropout_and_recovery_with_backup(temperatures):
+    controller, states, clock, (indoor, outdoor), _ = temperatures
+    _weighted(controller, states, clock)
+    states["sensor.outdoor_backup"] = SimpleNamespace(
+        state="-5", attributes={}, last_reported=clock[0]
+    )
+    states["sensor.outdoor"].state = "unavailable"
+    for extra, primary, inside, outside in [
+        ("17", "unavailable", 20, -5),
+        ("unavailable", "-3", 21, -5),
+        ("17", "-3", 20, -3),
+    ]:
+        states["sensor.extra"].state = extra
+        states["sensor.outdoor"].state = primary
+        _report(states, clock)
+        asyncio.run(controller.async_update())
+        assert (indoor.native_value, outdoor.native_value) == (inside, outside)
+        assert controller.extra_state_attributes["mode"] != MODE_SAFE
+        clock[0] += timedelta(minutes=1)
+
+
 def test_changing_primary_entity_resets_failback_recovery_hysteresis(temperatures):
     controller, states, clock, entities, _ = temperatures
     _, outdoor_entity = entities
-    controller._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    _weighted(controller, states, clock)
     states["sensor.outdoor"].state = "unavailable"
     states["sensor.outdoor_backup"] = SimpleNamespace(
         state="-5.5",
@@ -549,6 +595,7 @@ def test_changing_primary_entity_resets_failback_recovery_hysteresis(temperature
     # 2nd consecutive cycle on new primary -> now fails back to sensor.outdoor_new.
     clock[0] += timedelta(minutes=1)
     asyncio.run(controller.async_update())
+    assert entities[0].native_value == 20
     assert outdoor_entity.native_value == -2.0
     assert outdoor_entity.extra_state_attributes["active_sensor"] == (
         "sensor.outdoor_new"

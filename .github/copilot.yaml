@@ -11,7 +11,8 @@ project_description: |
 # Language and Communication
 language: English
 response_requirements: |
-  - All responses, code comments, and documentation must be in English
+  - Use English for all code, documentation, commit messages, and GitHub communication.
+  - Use Swedish for all direct communication with the project owner.
   - PR descriptions must clearly describe changes and their purpose
   - Explain technical decisions and reasoning
 
