@@ -50,6 +50,13 @@ const TEXT = {
     estimateNote: "Uppskattning, inte mätning. Justera kWh per °C och timme under integrationens alternativ.",
     settings: "Inställningar",
     sources: "Sensorer och anslutningar",
+    debugTab: "Diagnostik / Debug",
+    debugIntro: "Aktuella värden och beslutsunderlag direkt från PumpSteer. Informationen är skrivskyddad och påverkar inte värmepumpen.",
+    debugLive: "Driftstatus",
+    debugInputs: "Mätvärden och optimering",
+    debugThermal: "Termisk modell",
+    debugAll: "Alla sensorattribut (felsökning)",
+    debugNoData: "Inga aktuella diagnostikvärden finns. Kontrollera integrationens status och Home Assistants loggar.",
     sourceIntro: "Välj vilka Home Assistant-entiteter PumpSteer ska använda. Sensorförslagen är vägledning, inte automatiska ändringar.",
     sourceHint: "Ändringar sparas i PumpSteers befintliga integrationsalternativ. Under ett sensorbyte kan PumpSteer tillfälligt gå till säkert läge.",
     sourceSave: "Spara sensorval",
@@ -192,6 +199,13 @@ const TEXT = {
     estimateNote: "An estimate, not a measurement. Tune kWh per °C and hour in the integration options.",
     settings: "Settings",
     sources: "Sensors & connections",
+    debugTab: "Diagnostics / Debug",
+    debugIntro: "Live status and decision inputs from PumpSteer. Read-only information that does not affect the heat pump.",
+    debugLive: "Operating status",
+    debugInputs: "Measurements and optimisation",
+    debugThermal: "Thermal model",
+    debugAll: "All sensor attributes (troubleshooting)",
+    debugNoData: "No diagnostic data available. Check integration status and the Home Assistant logs.",
     sourceIntro: "Choose the Home Assistant entities PumpSteer should use. Suggestions are guidance, never automatic changes.",
     sourceHint: "Changes are saved in the existing integration options. PumpSteer may temporarily enter safe mode when a sensor is changed.",
     sourceSave: "Save sensors",
@@ -432,6 +446,7 @@ class PumpSteerPanel extends HTMLElement {
     const t = this._t;
     const tabs = [{ key: "overview", label: t.title }];
     if (this._hass?.user?.is_admin) tabs.push({ key: "sources", label: t.sources });
+    tabs.push({ key: "debug", label: t.debugTab });
     return `<nav class="segs nav-tabs" aria-label="${esc(t.settings)}">${tabs.map((tab) =>
       `<button class="seg-btn ${this._view === tab.key ? "on accent" : ""}" data-action="view" data-value="${tab.key}">${esc(tab.label)}</button>`
     ).join("")}</nav>`;
@@ -603,6 +618,47 @@ class PumpSteerPanel extends HTMLElement {
     }
   }
 
+
+  _renderDebug() {
+    const t = this._t;
+    const ctrl = this._state("control");
+    const attrs = ctrl?.attributes || {};
+    const signature = ["debug", this._entryIndex, this._narrow, ctrl?.last_updated || "", JSON.stringify(attrs)].join("#");
+    if (signature === this._lastSig) return;
+    this._lastSig = signature;
+    const entries = [
+      { title: t.debugLive, keys: ["mode", "status", "last_updated", "last_error", "fallback_active", "physical_output_active", "reason_codes", "input_reasons", "constraints"] },
+      { title: t.debugInputs, keys: ["indoor_temperature", "outdoor_temperature", "target_temperature", "fake_outdoor_temperature", "current_price", "current_price_unit", "price_category", "price_offset_c", "p30", "p80", "brake_factor", "preheat_boost_c", "comfort_floor_c"] },
+      { title: t.debugThermal, keys: ["thermal_k", "thermal_model_valid", "thermal_confidence", "thermal_confidence_percent", "thermal_fit_rmse_c_per_hour", "thermal_prediction_mae_c", "thermal_learning_sessions", "thermal_validated_sessions", "thermal_learning_reason", "thermal_shadow_predictions"] },
+    ];
+    const format = (value) => {
+      if (value === undefined || value === null || value === "") return "—";
+      return typeof value === "object" ? JSON.stringify(value) : String(value);
+    };
+    const cards = entries.map(({ title, keys }) => {
+      const rows = keys.filter((key) => Object.hasOwn(attrs, key)).map((key) =>
+        `<div class="debug-row"><span class="muted">${esc(key)}</span><strong>${esc(format(attrs[key]))}</strong></div>`
+      ).join("");
+      return `<section class="card"><h2>${esc(title)}</h2>${rows || `<p class="muted">${esc(t.debugNoData)}</p>`}</section>`;
+    }).join("");
+    const raw = JSON.stringify(attrs, null, 2) || "{}";
+    this.shadowRoot.innerHTML = `${this._style()}<div class="page">
+      ${this._header(null)}
+      ${this._navigation()}
+      ${this._entryTabs()}
+      <section class="card">
+        <h2>${esc(t.debugTab)}</h2>
+        <p class="muted">${esc(t.debugIntro)}</p>
+        <div class="debug-row"><span class="muted">Entity</span><strong>${esc(this._ids.control || "—")}</strong></div>
+        <div class="debug-row"><span class="muted">State</span><strong>${esc(ctrl?.state || "—")}</strong></div>
+      </section>
+      ${cards}
+      <section class="card"><details><summary>${esc(t.debugAll)}</summary><pre class="debug-raw">${esc(raw)}</pre></details></section>
+    </div>`;
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
+  }
+
   _state(key) {
     const id = this._ids[key];
     return id ? this._hass.states[id] : undefined;
@@ -696,7 +752,7 @@ class PumpSteerPanel extends HTMLElement {
       if (a === "view") {
         const view = el.dataset.value;
         if (view === "sources" && !hass?.user?.is_admin) return;
-        this._view = view === "sources" ? "sources" : "overview";
+        this._view = view === "sources" || view === "debug" ? view : "overview";
         this._lastSig = null;
         if (this._view === "sources" && !this._sourceDraft) this._loadSourceConfig();
         this._scheduleRender();
@@ -1439,6 +1495,10 @@ class PumpSteerPanel extends HTMLElement {
       this._renderSources();
       return;
     }
+    if (this._view === "debug") {
+      this._renderDebug();
+      return;
+    }
     const ctrl = this._state("control");
     if (!ctrl) {
       this.shadowRoot.innerHTML = `${this._style()}<div class="page">${this._header(null)}<div class="card muted">${t.notFound}</div></div>`;
@@ -1630,6 +1690,10 @@ class PumpSteerPanel extends HTMLElement {
       .source-success { color: var(--success-color, #3ecf8e); }
       .source-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
       .source-actions button:disabled { opacity: .55; cursor: not-allowed; }
+      .debug-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
+      .debug-row strong { text-align: right; max-width: 100%; }
+      .debug-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; font-size: 12px; line-height: 1.5; }
+      details summary { cursor: pointer; }
       .seg-btn { border: none; background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; font-weight: 600; min-width: 52px; height: 36px; border-radius: 7px; cursor: pointer; padding: 0 10px; }
       .seg-btn.on { background: var(--ps-card); }
       .seg-btn.on.accent { background: var(--primary-color); color: var(--text-primary-color, #fff); }
