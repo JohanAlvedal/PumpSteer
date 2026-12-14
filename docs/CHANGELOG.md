@@ -13,6 +13,21 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.1-beta.1] — Guided settings, weighted sensors and thermal diagnostics (Pre-release)
+
+### Added
+- **Guided settings in the built-in PumpSteer panel** ([#304](https://github.com/JohanAlvedal/PumpSteer/pull/304), [#305](https://github.com/JohanAlvedal/PumpSteer/pull/305)): administrators can edit all 21 existing integration option fields from grouped, explained sections. The traditional Home Assistant Configure dialog remains available.
+- Sensor selection lists suggest matching Home Assistant entity types only: indoor/outdoor temperature sensors, electricity price sources, weather entities and Ohmigo number/switch entities. Selection badges show compatible, incomplete/unavailable or invalid sources. **A valid price source badge does not prove that the entire price-day slot list is correct**; the runtime price-slot validator still makes that decision.
+- Admin-only saving uses typed validation, field allowlisting and concurrent-edit checks; unrelated and future config-entry options are preserved. Sensitive physical-output settings remain subject to the existing control and hardware safety checks.
+- Up to **three weighted indoor temperature sensors** ([#299](https://github.com/JohanAlvedal/PumpSteer/pull/299)), with automatic proportional reweighting when optional sensors become unavailable, mixed-unit conversion to Celsius and safe handling of sensor mix changes during updates.
+- Separate read-only **Diagnostics / Debug** page in the built-in panel with mode, live state, input/price/thermal data and expandable sensor attributes. This is separate from any custom Lovelace debug card.
+- Diagnostic-only thermal shadow predictions at 60, 120 and 180 minutes ([#303](https://github.com/JohanAlvedal/PumpSteer/pull/303)); no changes to heat-pump control from these predictions.
+
+### Fixed and improved
+- Improved restoration and validity handling for learned thermal-model data and alignment of Ohmigo regression checks ([#301](https://github.com/JohanAlvedal/PumpSteer/pull/301)).
+- Refined thermal confidence and validation requirements to avoid misleadingly high confidence on tiny temperature drops ([#298](https://github.com/JohanAlvedal/PumpSteer/pull/298)).
+- Panel configuration regression tests, input-domain checks and compatibility with integer notification cooldown values stored by older installations.
+
 ### Fixed
 - Thermal confidence is now judged against the size of the drops being predicted, not a fixed 1 °C. A house that barely cools during braking could previously show over 90 % confidence while the prediction error was twice the actual drop. The validation score is now `1 − MAE / mean actual drop` (scale never below the 0.1 °C sensor resolution), and confidence is capped between 50 % and 100 % by that score.
 - Predictions are only validated against sessions of at least 60 minutes with an actual drop of at least 0.1 °C (or a predicted drop of at least 0.3 °C). Shorter sessions still count as learning sessions but mostly measure sensor quantization.
@@ -24,6 +39,13 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - Thermal Learning remains diagnostic only; PI, pricing and relay decisions are unchanged.
 - Stored prediction MAE from before this update has no recorded mean drop and is judged on the 0.1 °C sensor scale until new long sessions are validated, so confidence may drop after upgrading.
 - Thermal model constants changed: a full Home Assistant restart is required, not just a reload.
+
+### Pre-release / compatibility notes
+- **Test release** for Home Assistant installations; verify sensor selections, configuration persistence, saved settings and Ohmigo/Relay Guard behavior before use in normal operation.
+- Settings are stored in Home Assistant's existing config-entry options; `settings.py` remains a static source configuration file.
+- The optional backup outdoor temperature sensor from [#300](https://github.com/JohanAlvedal/PumpSteer/pull/300) is **not** included.
+- The modeled thermal diagnostics remain observational; PI control, price decision logic and physical output safety semantics are not intentionally changed by the new panel.
+- Restart Home Assistant after upgrading. The release tag must match the integration version exactly: `v2.3.1-beta.1`.
 
 ---
 
