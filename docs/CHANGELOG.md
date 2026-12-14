@@ -13,6 +13,26 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.1-beta.2] — Backup outdoor sensor, debug export and live control feedback (Pre-release)
+
+### Added
+- **Optional backup outdoor temperature sensor** ([#300](https://github.com/JohanAlvedal/PumpSteer/pull/300)): configure a secondary outdoor sensor in Home Assistant or the built-in panel. The controller switches immediately to a valid backup when the primary is unavailable, rejects restored/invalid input and returns to a recovered primary after two consecutive valid control cycles. Both sources unavailable still trigger Safe Mode. Existing single-sensor installations retain their previous behavior.
+- The active outdoor source is shown in read-only outdoor temperature attributes when a backup is configured. A sensor-source change invalidates thermal validation as appropriate.
+- **Download debug data** on the Diagnostics / Debug page ([#308](https://github.com/JohanAlvedal/PumpSteer/pull/308)): save a timestamped JSON snapshot locally for GitHub issues or AI-assisted troubleshooting. Selected control, temperature, price, thermal and output diagnostics are included; config secrets, entity IDs and arbitrary Home Assistant attributes are omitted. Review exported files before sharing them publicly. This is a snapshot, not historical logs.
+
+### Improved
+- **Live controls** ([#309](https://github.com/JohanAlvedal/PumpSteer/pull/309)): clearer On/Off switches for price notifications, Ohmigo output and Relay Guard, with immediate pending indicators, no duplicate clicks, explicit failures/timeouts and confirmed states only after Home Assistant reports the change. Relay Guard's activation confirmation remains in place.
+- **CI reliability** ([#310](https://github.com/JohanAlvedal/PumpSteer/pull/310)): run the Python 3.12–3.14 matrix on main, verify the existing frontend smoke tests actually execute and keep Node.js available in CI.
+
+### Safety and compatibility
+- Ohmigo Relay Guard now watches the **selected active outdoor source** through an in-flight temperature write and the configured indoor sensor mix. Unrelated standby outdoor updates do not block Relay Guard ACTIVE; changes or loss of the selected source still invalidate the write. This change is covered by targeted regression tests.
+- Primary/backup configuration validation permits a healthy backup during a temporary primary outage but rejects invalid, missing, duplicate or unsupported backup sensor configurations.
+- No intentional changes to the PI calculation, electricity price optimization or thermal prediction control decisions. Thermal shadow predictions remain diagnostic-only.
+- This is a beta release. Test carefully, particularly on installations with physical Ohmigo/Relay Guard outputs; automated checks do not replace hardware validation. Restart Home Assistant after upgrading.
+- Release tag must match the source version exactly: `v2.3.1-beta.2`.
+
+---
+
 ## [2.3.1-beta.1] — Guided settings, weighted sensors and thermal diagnostics (Pre-release)
 
 ### Added

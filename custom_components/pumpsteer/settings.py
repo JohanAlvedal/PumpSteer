@@ -3,7 +3,7 @@ from typing import Final, List
 
 _LOGGER = logging.getLogger(__name__)
 
-PUMPSTEER_VERSION: Final[str] = "2.3.1-beta.1"
+PUMPSTEER_VERSION: Final[str] = "2.3.1-beta.2"
 
 # Diagnostic only. Sample once at or after each target, never before it.
 THERMAL_SHADOW_HORIZONS: Final = (60, 120, 180)
