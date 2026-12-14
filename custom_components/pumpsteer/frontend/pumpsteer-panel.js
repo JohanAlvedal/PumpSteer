@@ -57,6 +57,9 @@ const TEXT = {
     debugThermal: "Termisk modell",
     debugAll: "Alla sensorattribut (felsökning)",
     debugNoData: "Inga aktuella diagnostikvärden finns. Kontrollera integrationens status och Home Assistants loggar.",
+    debugDownload: "Download debug data",
+    debugDownloadHelp: "Laddar ner en JSON-fil för felsökning eller GitHub-issues. Filen innehåller endast utvald diagnostik; sensornamn, tjänstemallar och hemligheter utelämnas. Granska filen innan du delar den.",
+    debugDownloadError: "Kunde inte skapa felsökningsfilen.",
     sourceIntro: "Här finns samtliga inställningar från PumpSteers integrationsdialog, samlade i tydliga grupper. Sensorlistorna visar bara kompatibla källor. Ändringar sker först när du sparar.",
     sourceHint: "Alla inställningar sparas i PumpSteers befintliga integrationsalternativ. Byte av sensorer kan tillfälligt aktivera säkert läge. GOS och Ohmigo påverkar fysiska utgångar; kontrollera dem noggrant.",
     sourceSave: "Spara inställningar",
@@ -275,6 +278,9 @@ const TEXT = {
     debugThermal: "Thermal model",
     debugAll: "All sensor attributes (troubleshooting)",
     debugNoData: "No diagnostic data available. Check integration status and the Home Assistant logs.",
+    debugDownload: "Download debug data",
+    debugDownloadHelp: "Download a JSON file for troubleshooting or GitHub issues. Only selected diagnostics are included; entity names, service templates and secrets are excluded. Review the file before sharing.",
+    debugDownloadError: "Could not create the debug file.",
     sourceIntro: "All settings from PumpSteers integration options are grouped here. Sensor lists only show compatible sources. Changes take effect only after saving.",
     sourceHint: "Settings use the existing integration options. Changing sensors may temporarily enter safe mode. GOS and Ohmigo can affect physical outputs; verify them carefully.",
     sourceSave: "Save settings",
@@ -935,6 +941,252 @@ class PumpSteerPanel extends HTMLElement {
   }
 
 
+
+  _buildDebugSnapshot(config = null) {
+    // Public issue export: use allowlists instead of dumping Home Assistant state.
+    // Avoid entity IDs, device identifiers, names, secrets and service templates.
+    const all = this._hass?.states || {};
+    const entry = this._entries?.[this._entryIndex];
+    const safeText = (value) => {
+      if (typeof value !== "string") return null;
+      return value.slice(0, 256)
+        .replace(/https?:\/\/[^\s"'<]+/gi, "[url]")
+        .replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "[email]")
+        .replace(/\b[a-z_]+\.[a-z0-9_]+\b/gi, "[entity]");
+    };
+    const safeScalar = (value) => {
+      if (value === null || typeof value === "boolean") return value;
+      if (typeof value === "number") return Number.isFinite(value) ? value : null;
+      return safeText(value);
+    };
+    const select = (attrs, keys) => {
+      const result = {};
+      for (const key of keys) {
+        const value = attrs?.[key];
+        if (value === undefined || (value !== null && typeof value === "object")) continue;
+        result[key] = safeScalar(value);
+      }
+      return result;
+    };
+    const snapshotEntity = (key, keys = []) => {
+      const entity = entry?.entities?.[key] && all[entry.entities[key]];
+      if (!entity) return { available: false };
+      return {
+        available: entity.state !== "unavailable" && entity.state !== "unknown",
+        state: safeScalar(entity.state),
+        unit: safeScalar(entity.attributes?.unit_of_measurement),
+        last_updated: safeScalar(entity.last_updated),
+        attributes: select(entity.attributes, keys),
+      };
+    };
+    const controllerKeys = [
+      "mode", "status", "last_updated", "controller_state", "receiver_state",
+      "temperature_input_status", "indoor_temperature", "target_temperature",
+      "outdoor_temperature", "fake_outdoor_temperature", "heating_demand_c",
+      "price_category", "current_price", "current_price_unit", "price_offset_c",
+      "price_reference", "aggressiveness", "p30", "p80",
+      "brake_factor", "ramp_in_minutes", "ramp_out_minutes",
+      "minutes_until_expensive", "upcoming_expensive", "comfort_floor_c",
+      "comfort_floor_reached", "bridge_limit_minutes",
+      "preheat_headroom_c", "preheat_ceiling_c", "preheat_headroom_factor",
+      "preheat_boost_c", "pi_error_c", "pi_p_term", "pi_i_term",
+      "thermal_k", "thermal_k_valid", "thermal_k_samples",
+      "thermal_pending_samples", "thermal_confidence",
+      "thermal_confidence_percent", "thermal_fit_rmse_c_per_hour",
+      "thermal_learning_active", "thermal_learning_reason",
+      "thermal_learning_sessions", "thermal_validated_sessions",
+      "thermal_prediction_mae_c", "thermal_validation_mean_drop_c",
+      "thermal_relative_prediction_error", "thermal_expected_drop_c_per_hour",
+      "thermal_last_prediction_error_c",
+      "thermal_last_session_duration_minutes", "thermal_last_session_actual_drop_c",
+      "thermal_last_session_predicted_drop_c",
+    ];
+    const outlookKeys = [
+      "night_min_temp", "day_max_temp", "hours_below_threshold",
+      "effective_temp_now", "warming_trend", "cooling_trend", "precool_risk",
+      "preheat_worthwhile", "preheat_strength", "expected_drop_c",
+    ];
+    const relayKeys = [
+      "status", "relay_state", "ohmigo_push_state", "recovery_attempts",
+      "last_recovery", "last_failure",
+    ];
+    const ctrl = snapshotEntity("control", controllerKeys);
+    const ctrlAttributes = this._state("control")?.attributes || {};
+    const indoor = snapshotEntity("indoor");
+    const indoorMix = this._state("indoor")?.attributes?.sensors;
+    if (Array.isArray(indoorMix)) {
+      indoor.weighted_sensors = indoorMix.slice(0, 3).map((sensor, index) => ({
+        index: index + 1,
+        active: sensor?.active === true,
+        configured_weight: safeScalar(sensor?.configured_weight),
+        effective_weight: safeScalar(sensor?.effective_weight),
+      }));
+    }
+    const plan = Array.isArray(ctrlAttributes.price_plan) ? ctrlAttributes.price_plan : [];
+    const pricePlan = plan.slice(0, 104).map((slot) => ({
+      start: safeScalar(slot?.start),
+      price: safeScalar(slot?.price),
+      category: safeScalar(slot?.category),
+    }));
+    const shadow = ctrlAttributes.thermal_shadow;
+    const shadowFields = [
+      "status", "source", "reason", "last_interruption",
+      "completed", "interrupted", "unavailable", "predicted_c", "actual_c",
+      "elapsed_min", "error_c", "reference_error_c", "mae_c", "bias_c",
+      "reference_mae_c", "skill",
+    ];
+    const shadowSummary = {};
+    if (shadow && typeof shadow === "object" && !Array.isArray(shadow)) {
+      for (const horizon of ["60", "120", "180"]) {
+        if (shadow[horizon] && typeof shadow[horizon] === "object") {
+          shadowSummary[horizon] = select(shadow[horizon], shadowFields);
+        }
+      }
+      if (shadow.generation !== undefined) {
+        shadowSummary.generation = safeScalar(shadow.generation);
+      }
+    }
+    const result = {
+      format: "pumpsteer-debug",
+      schema_version: 1,
+      generated_at_utc: new Date().toISOString(),
+      note: "Read-only selected diagnostics. Names, entity IDs, URLs, tokens and templates are omitted. Review before sharing.",
+      home_assistant_version: safeScalar(this._hass?.config?.version),
+      controller: ctrl,
+      price_plan: { total_slots: plan.length, included_slots: pricePlan },
+      thermal_shadow: shadowSummary,
+      entities: {
+        indoor,
+        outdoor: snapshotEntity("outdoor"),
+        outlook: snapshotEntity("outlook", outlookKeys),
+        savings: snapshotEntity("savings"),
+        target_temperature: snapshotEntity("target_temperature"),
+        aggressiveness: snapshotEntity("aggressiveness"),
+        house_inertia: snapshotEntity("house_inertia"),
+        summer_threshold: snapshotEntity("summer_threshold"),
+        preheat: snapshotEntity("preheat"),
+        notifications: snapshotEntity("notifications"),
+        ohmigo_push: snapshotEntity("ohmigo_push"),
+        relay_guard: snapshotEntity("relay_guard", relayKeys),
+        holiday: snapshotEntity("holiday"),
+      },
+    };
+    if (config && typeof config === "object") {
+      const roles = [
+        "indoor_temp_entity", "indoor_temp_entity_2", "indoor_temp_entity_3",
+        "real_outdoor_entity", "electricity_price_entity",
+        "price_tomorrow_entity", "weather_entity", "ohmigo_entity",
+        "ohmigo_relay_entity",
+      ];
+      const sources = {};
+      for (const role of roles) {
+        const id = config[role];
+        if (typeof id !== "string" || !id) {
+          sources[role] = { configured: false };
+          continue;
+        }
+        const entity = all[id];
+        const attrs = entity?.attributes || {};
+        const data = {
+          configured: true,
+          domain: id.split(".")[0],
+          available: !!entity && !["unknown", "unavailable"].includes(entity.state),
+          state: safeScalar(entity?.state ?? null),
+          device_class: safeScalar(attrs.device_class),
+          unit: safeScalar(attrs.unit_of_measurement),
+          last_updated: safeScalar(entity?.last_updated),
+        };
+        if (role === "electricity_price_entity" || role === "price_tomorrow_entity") {
+          const lists = {};
+          for (const listKey of ["today", "raw_today", "tomorrow", "raw_tomorrow"]) {
+            const slots = attrs[listKey];
+            if (!Array.isArray(slots)) continue;
+            const extractPrice = (item) => {
+              if (item && typeof item === "object") {
+                return item.value !== undefined ? item.value : item.price;
+              }
+              return item;
+            };
+            const priceSlots = slots.slice(0, 105).map((slot) => {
+              const priceValue = extractPrice(slot);
+              const n = typeof priceValue === "boolean" || priceValue === null ||
+                priceValue === "" ? NaN : Number(priceValue);
+              const simple = { price: Number.isFinite(n) ? n : null };
+              if (slot && typeof slot === "object") {
+                if (typeof slot.start === "string" && /^\d{4}-\d\d-\d\dT/.test(slot.start)) {
+                  simple.start = safeScalar(slot.start);
+                }
+                if (typeof slot.end === "string" && /^\d{4}-\d\d-\d\dT/.test(slot.end)) {
+                  simple.end = safeScalar(slot.end);
+                }
+              }
+              return simple;
+            });
+            lists[listKey] = {
+              total_slots: slots.length,
+              sampled_slots: priceSlots,
+              truncated: priceSlots.length !== slots.length,
+            };
+          }
+          data.price_lists = lists;
+        }
+        sources[role] = data;
+      }
+      result.sources = sources;
+      const numberKeys = [
+        "indoor_temp_weight_1", "indoor_temp_weight_2", "indoor_temp_weight_3",
+        "ohmigo_interval_minutes", "modbus_interval_minutes",
+      ];
+      const numericOptions = {};
+      for (const key of numberKeys) {
+        const n = Number(config[key]);
+        if (config[key] !== undefined && config[key] !== null && Number.isFinite(n)) {
+          numericOptions[key] = n;
+        }
+      }
+      result.options = {
+        values: numericOptions,
+        generic_output_enabled: !!config.modbus_service,
+        ohmigo_output_enabled: !!config.ohmigo_entity,
+        relay_configured: !!config.ohmigo_relay_entity,
+      };
+    }
+    return result;
+  }
+
+  async _downloadDebugData() {
+    // An optional admin-only read adds sensor health without exporting secrets.
+    let config = null;
+    const entryId = this._entries?.[this._entryIndex]?.entry_id;
+    if (entryId && this._hass?.user?.is_admin) {
+      try {
+        const response = await this._hass.callWS({
+          type: "pumpsteer/config/get", entry_id: entryId,
+        });
+        config = response?.values || null;
+      } catch (_err) {
+        // The basic read-only snapshot still works if config access is denied.
+      }
+    }
+    const snapshot = this._buildDebugSnapshot(config);
+    const blob = new Blob([JSON.stringify(snapshot, null, 2) + "\n"], {
+      type: "application/json;charset=utf-8",
+    });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const stamp = snapshot.generated_at_utc.replace(/[:.]/g, "-");
+    link.download = "pumpsteer-debug-" + stamp + ".json";
+    link.href = objectUrl;
+    try {
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      // Leave enough time for the browser to start the download.
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 2000);
+    }
+  }
+
   _renderDebug() {
     const t = this._t;
     const ctrl = this._state("control");
@@ -965,6 +1217,8 @@ class PumpSteerPanel extends HTMLElement {
       <section class="card">
         <h2>${esc(t.debugTab)}</h2>
         <p class="muted">${esc(t.debugIntro)}</p>
+        <button class="btn" type="button" data-action="download-debug">${esc(t.debugDownload)}</button>
+        <p class="small muted">${esc(t.debugDownloadHelp)}</p>
         <div class="debug-row"><span class="muted">Entity</span><strong>${esc(this._ids.control || "—")}</strong></div>
         <div class="debug-row"><span class="muted">State</span><strong>${esc(ctrl?.state || "—")}</strong></div>
       </section>
@@ -1072,6 +1326,8 @@ class PumpSteerPanel extends HTMLElement {
         this._lastSig = null;
         if (this._view === "sources" && !this._sourceDraft) this._loadSourceConfig();
         this._scheduleRender();
+      } else if (a === "download-debug") {
+        await this._downloadDebugData();
       } else if (a === "sources-save") {
         await this._saveSourceConfig();
       } else if (a === "sources-reset") {
