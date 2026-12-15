@@ -51,6 +51,8 @@ panel._entries = [{
 panel._hass = { language: "sv", user: { is_admin: true }, states: {
   "sensor.tank": { entity_id: "sensor.tank", state: "52", attributes: { unit_of_measurement: "°C" } },
   "binary_sensor.hygiene": { entity_id: "binary_sensor.hygiene", state: "off", attributes: {} },
+  "sensor.bad_production": { entity_id: "sensor.bad_production", state: "50", attributes: { unit_of_measurement: "°F" } },
+  "sensor.good_production": { entity_id: "sensor.good_production", state: "100", attributes: { unit_of_measurement: "W" } },
 }};
 panel._sourceDraft = { hot_water_enabled: false, hot_water_temperature_entity: "", hot_water_production_entity: "", hot_water_hygiene_entity: "" };
 panel._sourceSnapshot = { ...panel._sourceDraft };
@@ -60,6 +62,7 @@ assert.match(panel.shadowRoot.innerHTML, /Aktivera varmvattenoptimering/);
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
 assert.equal(panel._sourceCandidates("hot_water_temperature_entity")[0].entity_id, "sensor.tank");
 assert.equal(panel._sourceCandidates("hot_water_hygiene_entity")[0].entity_id, "binary_sensor.hygiene");
+assert.deepEqual(panel._sourceCandidates("hot_water_production_entity").map((state) => state.entity_id), ["binary_sensor.hygiene", "sensor.good_production"]);
 assert.equal(panel._sourceDraft.hot_water_temperature_entity, "");
 assert.equal(panel._sourceDraft.hot_water_hygiene_entity, "");
 

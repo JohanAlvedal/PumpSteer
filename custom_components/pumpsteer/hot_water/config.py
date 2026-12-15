@@ -32,8 +32,16 @@ def validate_hot_water_options(hass: Any, values: dict[str, Any]) -> dict[str, s
             "input_boolean",
         }:
             errors[PRODUCTION_ENTITY] = "invalid_domain"
-        elif hass.states.get(production_id) is None:
+        elif (state := hass.states.get(production_id)) is None:
             errors[PRODUCTION_ENTITY] = "entity_not_found"
+        elif production_id.startswith("sensor.") and str(
+            state.attributes.get("unit_of_measurement", "")
+        ).strip().lower() not in {"w", "kw"}:
+            errors[PRODUCTION_ENTITY] = "unsupported_unit"
+        elif not production_id.startswith("sensor.") and state.attributes.get(
+            "unit_of_measurement"
+        ):
+            errors[PRODUCTION_ENTITY] = "unsupported_unit"
     hygiene_id = values.get(HYGIENE_ENTITY)
     if hygiene_id:
         if not isinstance(hygiene_id, str) or hygiene_id.split(".", 1)[0] not in {

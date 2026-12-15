@@ -114,20 +114,33 @@ def _temperature(state: Any, now: datetime) -> float | None:
     return value
 
 
-def _production(state: Any) -> bool | None:
-    if state is None:
+def _production(state: Any, now: datetime | None = None) -> bool | None:
+    """Use only fresh binary states or measured power in W or kW."""
+    if state is None or state.attributes.get("restored"):
         return None
+    now = now or dt_util.utcnow()
+    reported = getattr(state, "last_reported", None)
+    if not isinstance(reported, datetime) or reported.utcoffset() is None:
+        return None
+    age = now.timestamp() - reported.timestamp()
+    if age < 0 or age > 2 * 3600:
+        return None
+    entity_id = getattr(state, "entity_id", "")
+    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
     if state.state == "on":
-        return True
+        return True if not unit and not entity_id.startswith("sensor.") else None
     if state.state == "off":
-        return False
+        return False if not unit and not entity_id.startswith("sensor.") else None
+    if entity_id and not entity_id.startswith("sensor."):
+        return None
+    if unit not in {"w", "kw"}:
+        return None
     try:
         value = float(state.state)
     except (TypeError, ValueError):
         return None
     if not isfinite(value):
         return None
-    unit = str(state.attributes.get("unit_of_measurement", "")).lower()
     return value * (1000 if unit == "kw" else 1) > 50
 
 
@@ -423,7 +436,8 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         temperature = _temperature(temperature_state, now)
         production_entity = config.get(PRODUCTION_ENTITY)
         producing = _production(
-            self.hass.states.get(production_entity) if production_entity else None
+            self.hass.states.get(production_entity) if production_entity else None,
+            now,
         )
         hygiene_entity = config.get(HYGIENE_ENTITY)
         hygiene_status = _hygiene_status(
@@ -437,15 +451,18 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         thermal_added = False
         usage_added = False
         if temperature is not None:
+            report_time = temperature_state.last_reported
+            sample_timestamp = report_time.timestamp()
+            sample_local = dt_util.as_local(report_time)
             thermal_added = self.thermal_model.add_observation(
-                now.timestamp(), temperature, producing
+                sample_timestamp, temperature, producing
             )
         thermal = self.thermal_model.estimate(temperature, thresholds.comfort_minimum)
         if temperature is not None:
             usage_added = self.usage_model.add_observation(
-                timestamp=now.timestamp(),
+                timestamp=sample_timestamp,
                 temperature=temperature,
-                local_datetime=now_local,
+                local_datetime=sample_local,
                 heating_active=producing,
                 standby_loss_c_per_hour=thermal.standby_loss_c_per_hour,
             )
@@ -547,6 +564,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         elif thermal.loss_confidence < _MIN_CONFIDENCE:
             horizon = replace(
                 horizon, intent="normal", reason="insufficient_confidence"
+            )
+        elif production_entity and producing is None:
+            horizon = replace(
+                horizon, intent="normal", reason="production_signal_unavailable"
             )
         elif producing is True and horizon.intent == "hold":
             horizon = replace(horizon, intent="normal", reason="production_active")

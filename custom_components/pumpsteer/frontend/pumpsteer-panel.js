@@ -786,7 +786,8 @@ class PumpSteerPanel extends HTMLElement {
     const entityDomain = state.entity_id.split(".")[0];
     const attrs = state.attributes || {};
     const unit = String(attrs.unit_of_measurement || "").toLowerCase();
-    if (kind === "production") return ["binary_sensor", "switch", "sensor", "input_boolean"].includes(entityDomain);
+    if (kind === "production") return ["binary_sensor", "switch", "input_boolean"].includes(entityDomain) ||
+      (entityDomain === "sensor" && ["w", "kw"].includes(unit));
     if (kind === "hygiene") return ["binary_sensor", "switch", "input_boolean"].includes(entityDomain);
     if (kind === "weather" || kind === "number" || kind === "switch") return entityDomain === kind;
     if (entityDomain !== "sensor") return false;

@@ -191,7 +191,6 @@ def test_numeric_price_days_use_actual_dst_length(day, count, minute_interval):
     assert all(slot.price == -0.5 for slot in slots)
 
 
-@pytest.mark.xfail(strict=True, reason="Coordinator samples a retained state again")
 def test_unchanged_source_report_is_not_added_as_new_thermal_evidence(monkeypatch):
     now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
     states = {
@@ -218,6 +217,28 @@ def test_unchanged_source_report_is_not_added_as_new_thermal_evidence(monkeypatc
     assert coordinator.thermal_model.observation_count == 1
 
 
+def test_new_equal_temperature_report_is_distinct_evidence(monkeypatch):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    tank = _state("52", {"unit_of_measurement": "°C"}, now)
+    hass, entry = _runtime(
+        {"sensor.tank": tank}, {"hot_water_temperature_entity": "sensor.tank"}
+    )
+    coordinator = HotWaterCoordinator(hass, entry)
+    clock = [now]
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: clock[0])
+    asyncio.run(coordinator._async_update_data())
+    clock[0] += timedelta(minutes=5)
+    tank.last_reported = clock[0]
+    asyncio.run(coordinator._async_update_data())
+    asyncio.run(coordinator._async_update_data())
+
+    assert coordinator.thermal_model.observation_count == 2
+    assert len(coordinator.usage_model.as_dict()["samples"]) == 2
+    restored = DhwThermalModel()
+    restored.restore(coordinator.thermal_model.as_dict())
+    assert restored.add_observation(clock[0].timestamp(), 52.0) is False
+
+
 def test_tank_reading_without_recent_liveness_proof_cannot_authorize_blocking():
     now = datetime.now(timezone.utc)
     state = _state(
@@ -236,18 +257,20 @@ def test_unchanged_reports_do_not_extend_temperature_trust():
     assert _temperature(state, now) is None
 
 
-@pytest.mark.xfail(strict=True, reason="Production signal has no freshness guard")
 def test_old_production_state_is_not_treated_as_current():
     old = datetime.now(timezone.utc) - timedelta(days=2)
     assert _production(_state("on", reported=old)) is None
 
 
-@pytest.mark.xfail(strict=True, reason="Unknown power units are interpreted as watts")
 def test_non_power_sensor_is_not_accepted_as_production_signal():
-    assert _production(_state("100", {"unit_of_measurement": "°C"})) is None
+    assert (
+        _production(
+            _state("100", {"unit_of_measurement": "°C"}, datetime.now(timezone.utc))
+        )
+        is None
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="Options validation accepts non-power sensors")
 def test_production_source_selector_rejects_non_power_units():
     hass, _ = _runtime({"sensor.wrong": _state("100", {"unit_of_measurement": "°C"})})
     errors = validate_hot_water_options(
@@ -255,6 +278,54 @@ def test_production_source_selector_rejects_non_power_units():
         {"hot_water_enabled": True, "hot_water_production_entity": "sensor.wrong"},
     )
     assert errors == {"hot_water_production_entity": "unsupported_unit"}
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "expected"),
+    [("100", "W", True), ("0.1", "kW", True), ("20", "W", False)],
+)
+def test_power_production_signal_uses_validated_units(value, unit, expected):
+    now = datetime.now(timezone.utc)
+    state = _state(value, {"unit_of_measurement": unit}, now)
+    state.entity_id = "sensor.dhw_power"
+    assert _production(state, now) is expected
+
+
+def test_configured_unavailable_production_vetoes_blocking(monkeypatch):
+    now = datetime.now(timezone.utc)
+    states = {
+        "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, now),
+        "sensor.price": _state("1", {"today": [1.0] * 24}),
+        "binary_sensor.producing": _state("unavailable", reported=now),
+    }
+    hass, entry = _runtime(
+        states,
+        {
+            "hot_water_temperature_entity": "sensor.tank",
+            "hot_water_production_entity": "binary_sensor.producing",
+            "electricity_price_entity": "sensor.price",
+        },
+    )
+    coordinator = HotWaterCoordinator(hass, entry)
+    coordinator._startup_block_until = now.timestamp() - 1
+    monkeypatch.setattr(
+        coordinator.thermal_model,
+        "estimate",
+        lambda *_: ThermalEstimate(0.3, 5.0, None, None, 80, 80, 100, 100.0, 10, 10),
+    )
+    monkeypatch.setattr(
+        coordinator_module,
+        "optimize_horizon",
+        lambda **kwargs: HorizonDecision(
+            "hold", "safe_to_hold_for_price_plan", 80, 0, 0, None, False
+        ),
+    )
+    monkeypatch.setattr(coordinator, "_shadow", lambda *args: None)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+
+    data = asyncio.run(coordinator._async_update_data())
+    assert data["block"] is False
+    assert data["reason"] == "production_signal_unavailable"
 
 
 def test_shutdown_clears_a_previous_block_request():

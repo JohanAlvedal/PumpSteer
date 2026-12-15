@@ -1,5 +1,13 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 stabilization — Step D source evidence
+
+2026-12-15 · `feat/optional-hot-water-optimization` · local verification
+
+- DHW thermal and usage models now sample the source report timestamp. Reusing the same report cannot create a second observation; a new equal-value report can. Restored model history rejects the same report timestamp. Confidence is no longer inflated by coordinator polling alone.
+- Configured production signals require a recent report. Binary entities use `on`/`off`; numeric sensors require W or kW. Unsupported units, restored/unknown/stale states, and a configured unreliable signal cannot support a price hold. No production signal remains a valid configuration. The panel suggests only binary entities and power sensors for this field.
+- The four original learning/production reproductions now pass without expected-failure markers. The next step is conservative restored-state validation and a proposed installation profile for temperature limits. Physical DHW service calls remain absent.
+
 ## PR #314 stabilization — Step C independent DHW lifecycle
 
 2026-12-15 · `feat/optional-hot-water-optimization` · local verification
