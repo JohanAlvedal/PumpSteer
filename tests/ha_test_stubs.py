@@ -94,6 +94,10 @@ class Entity:
         for callback in getattr(self, "_remove_callbacks", []):
             callback()
 
+    async def async_remove(self):
+        self.removed = True
+        await self.async_will_remove_from_hass()
+
 
 entity_mod.Entity = Entity
 sys.modules["homeassistant.helpers.entity"] = entity_mod

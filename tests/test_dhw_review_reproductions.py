@@ -427,7 +427,6 @@ def test_wall_clock_jump_cannot_renew_block_request(monkeypatch):
     assert result["block"] is False
 
 
-@pytest.mark.xfail(strict=True, reason="DHW source changes reload the house entry")
 def test_dhw_source_change_does_not_reload_house_controller(monkeypatch):
     reloaded = []
 
@@ -449,7 +448,8 @@ def test_dhw_source_change_does_not_reload_house_controller(monkeypatch):
             "pumpsteer": {
                 "review": {
                     "relay_entity": "",
-                    "hot_water_options": (True, "sensor.old", ""),
+                    "hot_water_options": (False, "sensor.old", "", ""),
+                    "hot_water_transition_lock": asyncio.Lock(),
                 }
             }
         },

@@ -469,7 +469,8 @@ def test_disabled_module_creates_no_models_or_background_runtime(monkeypatch):
 
     entry.options["hot_water_enabled"] = True
     asyncio.run(pumpsteer._async_options_updated(hass, entry))
-    assert reloaded == ["one"]
+    assert reloaded == []
+    assert "hot_water" in hass.data["pumpsteer"]["one"]
     assert asyncio.run(pumpsteer.async_unload_entry(hass, entry)) is True
 
 
@@ -509,6 +510,130 @@ def test_enabled_module_has_separate_lifecycle_and_fails_open(monkeypatch):
     assert coordinator.data["block"] is False
     assert asyncio.run(pumpsteer.async_unload_entry(hass, entry)) is True
     assert hass.data["pumpsteer"] == {}
+
+
+def test_dhw_option_changes_preserve_live_house_and_entity_registry_ids(monkeypatch):
+    additions = {"sensor": [], "binary_sensor": []}
+    reloads = []
+    house = []
+
+    class Guard:
+        starts = 0
+        stops = 0
+
+        def async_start(self):
+            self.starts += 1
+
+        async def async_stop(self):
+            self.stops += 1
+
+    guard = Guard()
+
+    async def forward(entry, platforms):
+        house.append(PumpSteerSensor(hass, entry))
+        house[0]._pi._integral = 3.25
+        house[0]._brake_ramp = 0.4
+        house[0]._preheat_ramp = 0.2
+        house[0]._input_temperatures["sensor.room"] = 21.0
+        for platform in additions:
+            pumpsteer._register_hot_water_platform(
+                hass,
+                entry,
+                platform,
+                lambda entities, key=platform: additions[key].append(entities),
+            )
+
+    async def unload(entry, platforms):
+        return True
+
+    async def reload(entry_id):
+        reloads.append(entry_id)
+
+    async def sync_panel(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(pumpsteer, "_async_sync_panel", sync_panel)
+    monkeypatch.setattr(
+        pumpsteer, "async_setup_notifications", lambda *args: lambda: None
+    )
+    monkeypatch.setattr(pumpsteer, "create_relay_guard", lambda *args: guard)
+    monkeypatch.setattr(pumpsteer, "configured_relay_entity", lambda *args: "")
+    hass = SimpleNamespace(
+        data={},
+        states=SimpleNamespace(get=lambda entity: None),
+        storage={},
+        config_entries=SimpleNamespace(
+            async_forward_entry_setups=forward,
+            async_unload_platforms=unload,
+            async_reload=reload,
+        ),
+    )
+    entry = SimpleNamespace(
+        entry_id="one",
+        data={},
+        options={},
+        add_update_listener=lambda callback: lambda: None,
+    )
+    asyncio.run(pumpsteer.async_setup_entry(hass, entry))
+    original_house = house[0]
+    original_pi = house[0]._pi
+    original_thermal = house[0]._thermal_model
+    original_inputs = house[0]._input_temperatures
+    assert guard.starts == 1
+
+    for key, value in (
+        ("hot_water_enabled", True),
+        ("hot_water_temperature_entity", "sensor.tank"),
+        ("hot_water_production_entity", "binary_sensor.production"),
+        ("hot_water_hygiene_entity", "binary_sensor.hygiene"),
+    ):
+        previous = (
+            [entity for group in additions.values() for entity in group[-1]]
+            if all(additions.values())
+            else []
+        )
+        entry.options[key] = value
+        asyncio.run(pumpsteer._async_options_updated(hass, entry))
+        assert house == [original_house]
+        assert house[0]._pi is original_pi
+        assert house[0]._thermal_model is original_thermal
+        assert house[0]._input_temperatures is original_inputs
+        assert house[0]._pi._integral == 3.25
+        assert house[0]._brake_ramp == 0.4
+        assert house[0]._preheat_ramp == 0.2
+        assert house[0]._input_temperatures["sensor.room"] == 21.0
+        assert guard.starts == 1
+        assert guard.stops == 0
+        assert reloads == []
+        assert all(entity.removed for entity in previous)
+        assert len(additions["sensor"][-1]) == 4
+        assert len(additions["binary_sensor"][-1]) == 3
+        assert [entity._attr_unique_id for entity in additions["sensor"][-1]] == [
+            entity._attr_unique_id for entity in additions["sensor"][0]
+        ]
+
+    previous = [entity for group in additions.values() for entity in group[-1]]
+    entry.options["hot_water_enabled"] = False
+    asyncio.run(pumpsteer._async_options_updated(hass, entry))
+    assert all(entity.removed for entity in previous)
+    assert "hot_water" not in hass.data["pumpsteer"]["one"]
+    assert house == [original_house]
+    assert original_pi._integral == 3.25
+    assert reloads == []
+
+    async def failed_start(*args):
+        raise RuntimeError("DHW startup failed")
+
+    monkeypatch.setattr(pumpsteer, "_async_start_hot_water", failed_start)
+    entry.options["hot_water_enabled"] = True
+    asyncio.run(pumpsteer._async_options_updated(hass, entry))
+    assert "hot_water" not in hass.data["pumpsteer"]["one"]
+    assert house == [original_house]
+    assert original_pi._integral == 3.25
+    assert guard.starts == 1
+    assert reloads == []
+    asyncio.run(pumpsteer.async_unload_entry(hass, entry))
+    assert guard.stops == 1
 
 
 def test_entities_publish_only_advisory_requests():

@@ -1,5 +1,13 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 stabilization — Step C independent DHW lifecycle
+
+2026-12-15 · `feat/optional-hot-water-optimization` · local verification
+
+- DHW-only option changes now stop and restart only the DHW coordinator and its seven entities. The sensor and binary-sensor platforms retain their add callbacks for later activation. Advisory requests are revoked before entity removal; the old coordinator stops its listeners and polling. Stable unique IDs are reused on reactivation.
+- A live-lifecycle regression keeps one house sensor, PI object and integral, house thermal model, input observation map, braking/preheat ramps, and Relay Guard instance across activation, source and hygiene changes, and deactivation. No entry reload or second house platform setup occurs. Targeted Step C verification: 87 passed, 5 expected failures.
+- Relay-entity changes still use the existing full-entry reload. DHW option changes do not trigger it. The next step is learning and production-source validation.
+
 ## PR #314 stabilization — Step B UTC price planning
 
 2026-12-15 · `feat/optional-hot-water-optimization` · local verification
