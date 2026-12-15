@@ -12,6 +12,7 @@ const COMFORT_DROP = [0, 0.5, 1.0, 1.5, 2.0, 3.0];
 const PREHEAT_HEADROOM = [0, 0.3, 0.5, 0.7, 1.0, 1.5];
 const RAMP = { scale: 6, min: 15, max: 60, outFactor: 0.5 };
 const HOLIDAY_TEMP = 17;
+const HW_HISTORY_REFRESH_MS = 5 * 60 * 1000;
 
 const TEXT = {
   sv: {
@@ -667,6 +668,9 @@ class PumpSteerPanel extends HTMLElement {
     this._hwHist = null;
     this._hwHistKey = null;
     this._hwHistLoading = false;
+    this._hwHistPendingKey = null;
+    this._hwHistRequest = 0;
+    this._hwHistFetchedAt = 0;
     this._hwHistSeq = 0;
     this._hwHistHours = 24;
     this._hwLive = {};
@@ -706,7 +710,6 @@ class PumpSteerPanel extends HTMLElement {
     this._statsTimer = setInterval(() => {
       this._statsKey = null;
       this._histKey = null;
-      this._hwHistKey = null;
       this._scheduleRender();
     }, 5 * 60 * 1000);
   }
@@ -1464,16 +1467,22 @@ class PumpSteerPanel extends HTMLElement {
 
   async _loadHotWaterHistory() {
     const entryId = this._entries?.[this._entryIndex]?.entry_id;
-    if (!entryId || !this._hwPlan?.sources || this._hwHistLoading) return;
+    if (!entryId || !this._hwPlan?.sources) return;
     if (typeof this._hass?.callWS !== "function") return;
     const ids = this._hwHistoryEntities();
     const list = [...new Set(Object.values(ids).filter(Boolean))];
     if (!list.length) return;
     const hours = this._hwHistHours;
     const key = `${entryId}|${list.join(",")}|${hours}`;
-    if (this._hwHistKey === key) return;
-    this._hwHistLoading = true;
     const t1 = Date.now();
+    // Bounded refresh: reuse cached history for five minutes, never start the
+    // same request twice, and let a new key (sources, range, entry) supersede
+    // a running request whose late answer is then discarded.
+    if (this._hwHistKey === key && t1 - this._hwHistFetchedAt < HW_HISTORY_REFRESH_MS) return;
+    if (this._hwHistLoading && this._hwHistPendingKey === key) return;
+    const request = ++this._hwHistRequest;
+    this._hwHistLoading = true;
+    this._hwHistPendingKey = key;
     const t0 = t1 - hours * 3600000;
     let rows = {};
     let error = false;
@@ -1503,10 +1512,13 @@ class PumpSteerPanel extends HTMLElement {
       rows = {};
       error = true;
     }
+    if (request !== this._hwHistRequest) return;
     this._hwHistLoading = false;
+    this._hwHistPendingKey = null;
     if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
     this._hwHist = { t0, t1, ids, rows, error };
     this._hwHistKey = key;
+    this._hwHistFetchedAt = t1;
     this._hwHistSeq += 1;
     this._scheduleRender();
   }
@@ -2567,6 +2579,9 @@ class PumpSteerPanel extends HTMLElement {
         this._hwPlanEntry = null;
         this._hwHist = null;
         this._hwHistKey = null;
+        this._hwHistRequest += 1; // Discard any in-flight answer for the old entry.
+        this._hwHistLoading = false;
+        this._hwHistPendingKey = null;
         this._hwLive = {};
         this._entryIndex = Number(el.dataset.value);
         this._sourceDraft = null;

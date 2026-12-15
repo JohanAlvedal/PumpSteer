@@ -21,6 +21,9 @@ SCENARIOS = [
     "history_missing_and_source_change",
     "production_kw_threshold",
     "plan_fallback",
+    "history_auto_refresh",
+    "history_no_overlap_and_late_response",
+    "history_entry_change",
 ]
 
 

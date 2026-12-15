@@ -471,6 +471,91 @@ scenarios.plan_fallback = async () => {
   assert.doesNotMatch(html, /data-series="forecast"|hw-window|hw-hold/);
 };
 
+scenarios.history_auto_refresh = async () => {
+  // The tab must refresh history on its own, without the panel-wide timer.
+  const start = NOW;
+  let version = 0;
+  const calls = [];
+  const panel = makePanel({ ws: {
+    "pumpsteer/hot_water/plan": () => planPayload(),
+    "history/history_during_period": (msg) => {
+      calls.push(msg);
+      version += 1;
+      return { "sensor.tank": [{ s: String(40 + version), lu: (NOW - HOUR) / 1000 }] };
+    },
+  } });
+  try {
+    await panel._loadSourceConfig();
+    for (let i = 0; i < 3; i += 1) { panel._render(); await settle(); }
+    const root = panel.shadowRoot;
+    assert.equal(calls.length, 1);
+    assert.match(liveHtml(panel, "history"), /41,0|41°|data-series="tank"/);
+    const select = root.querySelector("#ps-source-hot_water_temperature_entity");
+    select.focus();
+    const writes = root.fullWrites;
+    NOW = start + 4 * 60000;
+    for (let tick = 1; tick <= 5; tick += 1) { update(panel, tick); await settle(); }
+    assert.equal(calls.length, 1, "no Recorder request before the refresh interval");
+    NOW = start + 5 * 60000 + 1000;
+    update(panel, 6);
+    await settle();
+    update(panel, 7);
+    await settle();
+    assert.equal(calls.length, 2, "history refreshes after five minutes");
+    assert.equal(panel._hwHist.t1, start + 5 * 60000 + 1000, "the chart window moves forward");
+    assert.equal(panel._hwHist.rows["sensor.tank"][0].s, "42");
+    assert.equal(root.fullWrites, writes, "refresh never rebuilds the form");
+    assert.equal(root.activeElement, select, "focus survives a history refresh");
+    // Plan chart and live status keep updating independently.
+    update(panel, 8, { tank: 44.4, status: "holding" });
+    assert.match(root.querySelector('[data-hw-live="status"]').innerHTML, /44,4 °C/);
+  } finally {
+    NOW = start;
+  }
+};
+
+scenarios.history_no_overlap_and_late_response = async () => {
+  const pending = [];
+  const panel = makePanel({ ws: {
+    "pumpsteer/hot_water/plan": () => planPayload(),
+    "history/history_during_period": (msg) => new Promise((resolve) => pending.push({ msg, resolve })),
+  } });
+  for (let i = 0; i < 3; i += 1) { panel._render(); await settle(); }
+  assert.equal(pending.length, 1);
+  for (let tick = 1; tick <= 5; tick += 1) { update(panel, tick); await settle(); }
+  assert.equal(pending.length, 1, "same request is never started twice");
+  // The user switches to 12 h while the 24 h request is still running.
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "hw-hist-range", value: "12" } }] });
+  panel._render();
+  await settle();
+  assert.equal(pending.length, 2, "a range change supersedes the running request");
+  const span = (p) => Date.parse(p.msg.end_time) - Date.parse(p.msg.start_time);
+  assert.equal(span(pending[1]), 12 * HOUR);
+  pending[1].resolve({ "sensor.tank": [{ s: "50", lu: (NOW - HOUR) / 1000 }] });
+  await settle();
+  pending[0].resolve({ "sensor.tank": [{ s: "30", lu: (NOW - HOUR) / 1000 }] });
+  await settle();
+  panel._render();
+  assert.equal(panel._hwHist.t1 - panel._hwHist.t0, 12 * HOUR, "late 24 h response is discarded");
+  assert.equal(panel._hwHist.rows["sensor.tank"][0].s, "50");
+  for (let tick = 6; tick <= 8; tick += 1) { update(panel, tick); await settle(); }
+  assert.equal(pending.length, 2);
+};
+
+scenarios.history_entry_change = async () => {
+  const calls = [];
+  const panel = makePanel({ ws: {
+    "pumpsteer/hot_water/plan": (msg) => ({ ...planPayload(), entry_id: msg.entry_id }),
+    "history/history_during_period": (msg) => { calls.push(msg); return {}; },
+  } });
+  panel._entries.push({ ...panel._entries[0], entry_id: "two", title: "Second" });
+  for (let i = 0; i < 3; i += 1) { panel._render(); await settle(); }
+  assert.equal(calls.length, 1);
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "entry", value: "1" } }] });
+  for (let i = 0; i < 3; i += 1) { panel._render(); await settle(); }
+  assert.equal(calls.length, 2, "entry change invalidates the history cache");
+};
+
 const name = process.argv[2];
 const selected = name ? [name] : Object.keys(scenarios);
 for (const key of selected) {

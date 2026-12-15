@@ -8,6 +8,7 @@
 - Added the "Hot Water Plan" chart (6/12/24 h) and the "Hot Water History" chart (12/24/48 h). The plan uses a new read-only `pumpsteer/hot_water/plan` WebSocket command that returns a snapshot of the coordinator's latest calculation. The shadow simulation can optionally record its existing 15-minute steps; the result is unchanged. The history uses Home Assistant's `history/history_during_period` without attributes.
 - During learning, the plan shows prices, limits and the measured temperature only. No forecast, window or hold is shown until confidence reaches the planner's own minimum. A failed chart snapshot cannot change a decision (tested).
 - Local verification: full suite, Ruff 0.15.8 lint and format, Node syntax and the new frontend scenarios passed. Rendering was checked in headless Chromium with mocked data, not in a real Home Assistant installation.
+- Review fix: the history chart cache had no age limit of its own and relied on the panel-wide timer. It now refreshes after five minutes while the tab renders, never runs the same request twice, and discards late answers superseded by a range, source or entry change. Two new regression tests failed before the fix.
 - Next decision: owner review in a real installation before merging the branch into PR #314.
 
 ## PR #314 final advisory field-test review
