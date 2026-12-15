@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components import pumpsteer
+from custom_components.pumpsteer.hot_water import coordinator as coordinator_module
 from custom_components.pumpsteer.hot_water.config import validate_hot_water_options
 from custom_components.pumpsteer.hot_water.coordinator import (
     HotWaterCoordinator,
@@ -18,12 +19,17 @@ from custom_components.pumpsteer.hot_water.coordinator import (
     _temperature,
 )
 from custom_components.pumpsteer.hot_water.entities import binary_entities
+from custom_components.pumpsteer.hot_water.horizon_optimizer import HorizonDecision
 from custom_components.pumpsteer.hot_water.price_planner import (
     PriceSlot,
     _cheapest_contiguous_window,
 )
 from custom_components.pumpsteer.hot_water.price_source import read_validated_prices
-from custom_components.pumpsteer.hot_water.thermal_model import DhwThermalModel
+from custom_components.pumpsteer.hot_water.safety import DhwSafetySupervisor
+from custom_components.pumpsteer.hot_water.thermal_model import (
+    DhwThermalModel,
+    ThermalEstimate,
+)
 from custom_components.pumpsteer.sensor import PumpSteerSensor
 
 
@@ -32,6 +38,8 @@ def _state(value, attributes=None, reported=None):
         state=value,
         attributes=attributes or {},
         last_reported=reported,
+        last_updated=reported,
+        last_changed=reported,
     )
 
 
@@ -126,7 +134,6 @@ def test_unchanged_source_report_is_not_added_as_new_thermal_evidence(monkeypatc
     assert coordinator.thermal_model.observation_count == 1
 
 
-@pytest.mark.xfail(strict=True, reason="A nearly day-old tank reading remains eligible")
 def test_tank_reading_without_recent_liveness_proof_cannot_authorize_blocking():
     now = datetime.now(timezone.utc)
     state = _state(
@@ -134,6 +141,14 @@ def test_tank_reading_without_recent_liveness_proof_cannot_authorize_blocking():
         {"unit_of_measurement": "°C"},
         now - timedelta(hours=23),
     )
+    assert _temperature(state, now) is None
+
+
+def test_unchanged_reports_do_not_extend_temperature_trust():
+    now = datetime.now(timezone.utc)
+    state = _state("52", {"unit_of_measurement": "°C"}, now)
+    state.last_updated = now - timedelta(hours=4)
+    state.last_changed = now - timedelta(hours=4)
     assert _temperature(state, now) is None
 
 
@@ -158,7 +173,6 @@ def test_production_source_selector_rejects_non_power_units():
     assert errors == {"hot_water_production_entity": "unsupported_unit"}
 
 
-@pytest.mark.xfail(strict=True, reason="Coordinator shutdown retains the last request")
 def test_shutdown_clears_a_previous_block_request():
     hass, entry = _runtime({})
     coordinator = HotWaterCoordinator(hass, entry)
@@ -168,6 +182,165 @@ def test_shutdown_clears_a_previous_block_request():
 
     asyncio.run(coordinator.async_shutdown())
     assert block.is_on is False
+
+
+def test_block_request_expires_and_notifies_without_another_refresh(monkeypatch):
+    hass, entry = _runtime({})
+    coordinator = HotWaterCoordinator(hass, entry)
+    monkeypatch.setattr(
+        coordinator_module, "REQUEST_VALIDITY_SECONDS", 0.05, raising=False
+    )
+
+    async def calculated():
+        return {"block": True, "extra_hot_water": False, "reason": "review"}
+
+    async def scenario():
+        monkeypatch.setattr(coordinator, "_calculate", calculated)
+        notified = []
+        coordinator.async_add_listener(lambda: notified.append(coordinator.data))
+        await coordinator.async_refresh()
+        block = binary_entities(coordinator, entry)[0]
+        assert block.is_on is True
+        await asyncio.sleep(0.1)
+        assert block.is_on is False
+        assert len(notified) >= 2
+        await coordinator.async_shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_cancelled_calculation_revokes_prior_block_request(monkeypatch):
+    hass, entry = _runtime({})
+    coordinator = HotWaterCoordinator(hass, entry)
+    coordinator.data = {"block": True}
+
+    async def scenario():
+        started = asyncio.Event()
+
+        async def interrupted():
+            started.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(coordinator, "_calculate", interrupted)
+        task = asyncio.create_task(coordinator._async_update_data())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert coordinator.data["block"] is False
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("signal", ["on", "unavailable"])
+def test_hygiene_signal_prevents_block_request(monkeypatch, signal):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    states = {
+        "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, now),
+        "sensor.price": _state("1", {"today": [1.0] * 24}),
+        "binary_sensor.hygiene": _state(signal, reported=now),
+    }
+    hass, entry = _runtime(
+        states,
+        {
+            "hot_water_temperature_entity": "sensor.tank",
+            "hot_water_hygiene_entity": "binary_sensor.hygiene",
+            "electricity_price_entity": "sensor.price",
+        },
+    )
+    coordinator = HotWaterCoordinator(hass, entry)
+    coordinator._startup_block_until = now.timestamp() - 1
+    monkeypatch.setattr(
+        coordinator.thermal_model,
+        "estimate",
+        lambda *_: ThermalEstimate(0.3, 5.0, None, None, 80, 80, 100, 100.0, 10, 10),
+    )
+    monkeypatch.setattr(
+        coordinator_module,
+        "optimize_horizon",
+        lambda **kwargs: HorizonDecision(
+            "hold", "safe_to_hold_for_price_plan", 80, 0, 0, None, False
+        ),
+    )
+    monkeypatch.setattr(coordinator, "_shadow", lambda *args: None)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+
+    data = asyncio.run(coordinator._async_update_data())
+    assert data["block"] is False
+
+
+def test_hygiene_change_immediately_revokes_and_unsubscribes(monkeypatch):
+    now = datetime.now(timezone.utc)
+    hass, entry = _runtime({}, {"hot_water_hygiene_entity": "binary_sensor.hygiene"})
+    coordinator = HotWaterCoordinator(hass, entry)
+    coordinator.data = {"block": True}
+    captured = {}
+
+    def track(hass, entity_ids, callback):
+        captured["entities"] = entity_ids
+        captured["callback"] = callback
+
+        def unsubscribe():
+            captured["unsubscribed"] = True
+
+        return unsubscribe
+
+    monkeypatch.setattr(coordinator_module, "async_track_state_change_event", track)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+    coordinator.start_hygiene_listener()
+    assert captured["entities"] == ["binary_sensor.hygiene"]
+    captured["callback"](
+        SimpleNamespace(data={"new_state": _state("on", reported=now)})
+    )
+    assert coordinator.data["block"] is False
+    assert coordinator.data["reason"] == "hygiene_program_active"
+
+    asyncio.run(coordinator.async_shutdown())
+    assert captured["unsubscribed"] is True
+
+
+def test_short_sensor_gap_cannot_restart_absolute_hold_limit():
+    supervisor = DhwSafetySupervisor()
+
+    def evaluate(now, temperature):
+        return supervisor.evaluate(
+            now=now,
+            temperature=temperature,
+            absolute_minimum=40,
+            comfort_minimum=45,
+            normal_target=50,
+            proposed_intent="hold",
+            proposed_reason="price_hold",
+        )
+
+    assert evaluate(0, 52).intent == "hold"
+    assert evaluate(11 * 3600, None).intent == "normal"
+    assert evaluate(11 * 3600 + 60, 52).intent == "hold"
+    expired = evaluate(12 * 3600 + 60, 52)
+    assert expired.intent == "normal"
+    assert expired.reason == "absolute_hold_duration_reached"
+
+
+def test_wall_clock_jump_cannot_renew_block_request(monkeypatch):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    clock = [now]
+    monotonic = [1000.0]
+    hass, entry = _runtime({})
+    coordinator = HotWaterCoordinator(hass, entry)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: clock[0])
+    monkeypatch.setattr(
+        coordinator_module, "monotonic", lambda: monotonic[0], raising=False
+    )
+
+    async def calculated():
+        return {"block": True, "extra_hot_water": False, "reason": "price_hold"}
+
+    monkeypatch.setattr(coordinator, "_calculate", calculated)
+    assert asyncio.run(coordinator._async_update_data())["block"] is True
+    clock[0] += timedelta(days=1)
+    monotonic[0] += 30
+    result = asyncio.run(coordinator._async_update_data())
+    assert result["block"] is False
 
 
 @pytest.mark.xfail(strict=True, reason="DHW source changes reload the house entry")

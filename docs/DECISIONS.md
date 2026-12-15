@@ -412,6 +412,21 @@ control state. The 12-hour absolute block-request limit complements WaterSteer's
 existing below-target limit, and persisted hold/lockout timing is treated
 conservatively after malformed storage or a sensor change.
 
+### Why advisory requests have an explicit validity lease
+
+**Decision:** A block or extra-hot-water request expires after 90 seconds,
+three normal update intervals. Expiry publishes an off state even if the next
+calculation never runs. Unload and reload revoke before removing entities.
+The timer is local to Home Assistant and is not a physical crash watchdog.
+
+**Decision:** A tank report and actual value change must both be within two
+hours for blocking. Home Assistant's repeated reports of the same state do
+not independently prove a fresh temperature measurement. Change-only sensors
+are accepted after a change, then fail open when the value ages out. A
+configured hygiene-program signal vetoes blocking when active or unreliable;
+without a signal, hygiene status is unverified and physical actuation needs a
+separate verified override.
+
 ---
 
 ### Why options are read via `cfg.get()` on every cycle

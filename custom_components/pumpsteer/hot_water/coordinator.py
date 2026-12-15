@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from time import monotonic
 from dataclasses import replace
 from datetime import datetime, timedelta
 from math import isfinite
 from typing import Any
 
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -17,6 +20,7 @@ from .capability_model import estimate_safe_margin
 from .const import (
     MAX_TEMPERATURE_C,
     MIN_TEMPERATURE_C,
+    HYGIENE_ENTITY,
     PRODUCTION_ENTITY,
     STORAGE_SAVE_INTERVAL,
     STORAGE_VERSION,
@@ -41,8 +45,11 @@ from .usage_model import DhwUsageModel
 _LOGGER = logging.getLogger(__name__)
 _THRESHOLDS = DhwThresholds(40.0, 45.0, 50.0, 55.0)
 _MIN_CONFIDENCE = 50
-_MAX_REPORT_AGE_SECONDS = 24 * 3600
+_MAX_TEMPERATURE_CHANGE_AGE_SECONDS = 2 * 3600
 _SHADOW_VETO_RELEASE_C = 1.0
+REQUEST_VALIDITY_SECONDS = 90
+_MAX_HYGIENE_REPORT_AGE_SECONDS = 2 * 3600
+_MAX_CLOCK_DRIFT_SECONDS = 10 * 60
 
 
 def _valid_safety_state(value: Any) -> bool:
@@ -58,6 +65,13 @@ def _valid_safety_state(value: Any) -> bool:
             or not isfinite(item)
         ):
             return False
+    released = value.get("hold_released_since")
+    if released is not None and (
+        isinstance(released, bool)
+        or not isinstance(released, (int, float))
+        or not isfinite(released)
+    ):
+        return False
     return True
 
 
@@ -73,14 +87,29 @@ def _temperature(state: Any, now: datetime) -> float | None:
         return None
     if not isfinite(value) or not MIN_TEMPERATURE_C <= value <= MAX_TEMPERATURE_C:
         return None
-    reported = getattr(state, "last_reported", None)
-    if not isinstance(reported, datetime):
+    timestamps = (
+        getattr(state, "last_changed", None),
+        getattr(state, "last_updated", None),
+        getattr(state, "last_reported", None),
+    )
+    if any(
+        not isinstance(item, datetime) or item.utcoffset() is None
+        for item in timestamps
+    ):
         return None
     try:
-        age = now.timestamp() - reported.timestamp()
+        changed, updated, reported = (item.timestamp() for item in timestamps)
+        age = now.timestamp() - changed
+        report_age = now.timestamp() - reported
     except (TypeError, ValueError):
         return None
-    if age < 0 or age > _MAX_REPORT_AGE_SECONDS:
+    if (
+        not changed <= updated <= reported
+        or age < 0
+        or age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS
+        or report_age < 0
+        or report_age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS
+    ):
         return None
     return value
 
@@ -100,6 +129,23 @@ def _production(state: Any) -> bool | None:
         return None
     unit = str(state.attributes.get("unit_of_measurement", "")).lower()
     return value * (1000 if unit == "kw" else 1) > 50
+
+
+def _hygiene_status(state: Any, now: datetime, configured: bool) -> str:
+    """Treat an uncertain configured protection signal as a block veto."""
+    if not configured:
+        return "unverified"
+    if state is None or state.attributes.get("restored"):
+        return "unknown"
+    if state.state not in ("on", "off"):
+        return "unknown"
+    reported = getattr(state, "last_reported", None)
+    if not isinstance(reported, datetime) or reported.utcoffset() is None:
+        return "unknown"
+    age = now.timestamp() - reported.timestamp()
+    if age < 0 or age > _MAX_HYGIENE_REPORT_AGE_SECONDS:
+        return "unknown"
+    return "active" if state.state == "on" else "inactive"
 
 
 def _fallback(reason: str) -> dict[str, Any]:
@@ -154,6 +200,12 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_intent: str | None = None
         self._shadow_veto = False
         self._startup_block_until = dt_util.utcnow().timestamp() + 10 * 60
+        self._active = True
+        self._expiry_handle: asyncio.TimerHandle | None = None
+        self._expiry_generation = 0
+        self._hygiene_unsub: Any = None
+        self._last_wall_time: float | None = None
+        self._last_monotonic_time: float | None = None
 
     def _config(self) -> dict[str, Any]:
         return {**self.entry.data, **self.entry.options}
@@ -193,6 +245,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_shutdown(self) -> None:
         """Stop polling and persist the module's own model state."""
+        self.revoke("module_unloading", stop=True)
+        if self._hygiene_unsub is not None:
+            self._hygiene_unsub()
+            self._hygiene_unsub = None
         await super().async_shutdown()
         try:
             await self._thermal_store.async_save(self.thermal_model.as_dict())
@@ -208,6 +264,72 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "supervisor": self.safety.as_dict(),
                 "charge": self.charge.as_dict(),
             }
+        )
+
+    def _cancel_expiry(self) -> None:
+        self._expiry_generation += 1
+        if self._expiry_handle is not None:
+            self._expiry_handle.cancel()
+            self._expiry_handle = None
+
+    def _finalize(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Give advisory requests a bounded lifetime and arm their release."""
+        self._cancel_expiry()
+        now = dt_util.utcnow()
+        if not self._active:
+            data = _fallback("module_stopped")
+        requested = bool(data.get("block") or data.get("extra_hot_water"))
+        result = {
+            **data,
+            "decision_timestamp": now.isoformat(),
+            "valid_until": (
+                (now + timedelta(seconds=REQUEST_VALIDITY_SECONDS)).isoformat()
+                if requested
+                else None
+            ),
+        }
+        if requested:
+            generation = self._expiry_generation
+            self._expiry_handle = asyncio.get_running_loop().call_later(
+                REQUEST_VALIDITY_SECONDS,
+                self._expire_request,
+                generation,
+            )
+        return result
+
+    def _expire_request(self, generation: int) -> None:
+        """Publish an off transition even when no new calculation arrives."""
+        if generation != self._expiry_generation or not self._active:
+            return
+        self._last_intent = None
+        self.async_set_updated_data(self._finalize(_fallback("decision_expired")))
+
+    def revoke(self, reason: str, *, stop: bool = False) -> None:
+        """Withdraw requests before a module shutdown or entry reload."""
+        if stop:
+            self._active = False
+        self._last_intent = None
+        self.async_set_updated_data(self._finalize(_fallback(reason)))
+
+    def start_hygiene_listener(self) -> None:
+        """Withdraw an active request as soon as the protection signal changes."""
+        source = self._config().get(HYGIENE_ENTITY)
+        if not source or self._hygiene_unsub is not None:
+            return
+
+        def changed(event: Any) -> None:
+            status = _hygiene_status(
+                event.data.get("new_state"), dt_util.utcnow(), True
+            )
+            if status != "inactive":
+                self.revoke(
+                    "hygiene_program_active"
+                    if status == "active"
+                    else "hygiene_signal_unavailable"
+                )
+
+        self._hygiene_unsub = async_track_state_change_event(
+            self.hass, [source], changed
         )
 
     def _shadow(
@@ -261,12 +383,34 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     async def _async_update_data(self) -> dict[str, Any]:
+        if not self._active:
+            return self._finalize(_fallback("module_stopped"))
+        wall_time = dt_util.utcnow().timestamp()
+        monotonic_time = monotonic()
+        if self._last_wall_time is not None and self._last_monotonic_time is not None:
+            wall_elapsed = wall_time - self._last_wall_time
+            monotonic_elapsed = monotonic_time - self._last_monotonic_time
+            if abs(wall_elapsed - monotonic_elapsed) > _MAX_CLOCK_DRIFT_SECONDS:
+                self.safety.hold_lockout_until = wall_time + 12 * 3600
+                self._last_wall_time = wall_time
+                self._last_monotonic_time = monotonic_time
+                self.revoke("system_clock_changed")
+                try:
+                    await self._save_safety()
+                except Exception:
+                    _LOGGER.exception("Hot water clock lockout could not be saved")
+                return self._finalize(_fallback("system_clock_changed"))
+        self._last_wall_time = wall_time
+        self._last_monotonic_time = monotonic_time
         try:
-            return await self._calculate()
+            return self._finalize(await self._calculate())
+        except asyncio.CancelledError:
+            self.revoke("calculation_cancelled")
+            raise
         except Exception:
             self._last_intent = None
             _LOGGER.exception("Hot water update failed open")
-            return _fallback("coordinator_error")
+            return self._finalize(_fallback("coordinator_error"))
 
     async def _calculate(self) -> dict[str, Any]:
         config = self._config()
@@ -280,6 +424,12 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         production_entity = config.get(PRODUCTION_ENTITY)
         producing = _production(
             self.hass.states.get(production_entity) if production_entity else None
+        )
+        hygiene_entity = config.get(HYGIENE_ENTITY)
+        hygiene_status = _hygiene_status(
+            self.hass.states.get(hygiene_entity) if hygiene_entity else None,
+            now,
+            bool(hygiene_entity),
         )
         thresholds = _THRESHOLDS
         if not thresholds.valid:
@@ -386,6 +536,12 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         if temperature is None:
             horizon = replace(horizon, intent="normal", reason="invalid_temperature")
+        elif hygiene_status == "active":
+            horizon = replace(horizon, intent="normal", reason="hygiene_program_active")
+        elif hygiene_status == "unknown":
+            horizon = replace(
+                horizon, intent="normal", reason="hygiene_signal_unavailable"
+            )
         elif prices.current_price is None or not prices.slots:
             horizon = replace(horizon, intent="normal", reason="invalid_price_data")
         elif thermal.loss_confidence < _MIN_CONFIDENCE:
@@ -484,5 +640,6 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "estimated_saving_percent": shadow.saving_percent if shadow else None,
             "control_intent": output.intent,
             "production_active": producing,
+            "hygiene_status": hygiene_status,
             "heat_pump_starts_on_its_own": self.charge.pump_starts_on_its_own,
         }

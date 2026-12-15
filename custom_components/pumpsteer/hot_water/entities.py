@@ -54,6 +54,8 @@ class HotWaterBinarySensor(_HotWaterEntity, BinarySensorEntity):
         return {
             "reason": data.get("reason"),
             "control_intent": data.get("control_intent"),
+            "decision_timestamp": data.get("decision_timestamp"),
+            "valid_until": data.get("valid_until"),
             "advisory_only": True,
             "physical_state_confirmed": False,
         }
@@ -95,6 +97,7 @@ class HotWaterSensor(_HotWaterEntity, SensorEntity):
                 "price_plan_status": data.get("price_plan_status"),
                 "price_reason": data.get("price_reason"),
                 "learning_status": data.get("learning_status"),
+                "hygiene_status": data.get("hygiene_status"),
                 "advisory_only": True,
             }
         if self._key == "remaining":

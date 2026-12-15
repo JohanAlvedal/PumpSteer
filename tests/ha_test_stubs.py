@@ -273,16 +273,29 @@ class DataUpdateCoordinator:
         self.hass = hass
         self.data = None
         self.last_update_success = False
+        self._listeners = []
 
     async def async_refresh(self):
         self.data = await self._async_update_data()
         self.last_update_success = True
+        for listener in tuple(self._listeners):
+            listener()
 
     async def async_config_entry_first_refresh(self):
         await self.async_refresh()
 
     async def async_shutdown(self):
         pass
+
+    def async_add_listener(self, listener):
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener)
+
+    def async_set_updated_data(self, data):
+        self.data = data
+        self.last_update_success = True
+        for listener in tuple(self._listeners):
+            listener()
 
 
 class CoordinatorEntity(Entity):

@@ -31,6 +31,8 @@ def _state(value, attributes=None, reported=None):
         state=value,
         attributes=attributes or {},
         last_reported=reported,
+        last_updated=reported,
+        last_changed=reported,
     )
 
 

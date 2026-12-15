@@ -1,6 +1,15 @@
 # PumpSteer – arbetsstatus
 
-## PR #314 independent review — stabilization decision pending
+## PR #314 stabilization — Step A safety chain
+
+2026-12-15 · `feat/optional-hot-water-optimization` · local verification
+
+- Advisory requests now have a 90-second lease with a timer that publishes off without a new calculation. Cancellation, unload and reload revoke requests. Decision and validity timestamps are exposed on request entities.
+- Blocking requires a tank value change and source report within two hours. Repeated equal reports cannot extend this trust. An optional hygiene-program signal vetoes blocking when active or unreliable and triggers immediate withdrawal on a state change. Missing protection remains explicitly unverified.
+- Short fail-open interruptions retain the original absolute hold start; a longer recovery period permits a new session. Large wall-clock jumps relative to monotonic time cause a 12-hour lockout. These software controls do not replace an independent physical watchdog.
+- Step A verification: 99 passed and 9 expected failures in targeted tests; full local suite 1,053 passed and 9 expected failures. Ruff lint/format and JavaScript syntax passed. The next step is UTC price planning. No house control algorithm or physical DHW output was changed.
+
+## PR #314 independent review — findings before stabilization
 
 2026-12-15 · `feat/optional-hot-water-optimization` · no production code changes
 
@@ -8,7 +17,7 @@
 - Local review verification: 1,043 passed and 11 expected failures on Python 3.14.7; Ruff lint and format passed. The new passing test confirms that a replacement house sensor instance starts with an empty PI integral, so a whole-entry reload can reset controller memory.
 - The existing safety tests still cover the 12-hour hold limit, restart lockout, corrupt non-finite safety state, coordinator errors, and fail-open missing inputs. Physical crash recovery and the heat pump's hygiene cycle are not guaranteed by the advisory integration.
 - The future four-step onboarding decision is recorded in the existing architecture and roadmap. It is not implemented in PR #314.
-- Next decision: owner review of the findings and approval of a bounded stabilization scope before changing production behavior. Do not merge or deploy PR #314 on the basis of the earlier green CI alone.
+- The owner approved a bounded stabilization scope for Steps A–F on 2026-12-15. Do not merge or deploy PR #314 on the basis of the earlier green CI alone.
 
 ## Optional domestic hot water integration — PR #314
 

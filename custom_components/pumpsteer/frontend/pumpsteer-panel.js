@@ -53,9 +53,11 @@ const TEXT = {
     hotWater: {
       title: "Varmvatten", enabled: "Aktivera varmvattenoptimering",
       intro: "Separat optimering av varmvatten. Styrsignalerna är rådgivande och utför inga fysiska åtgärder.",
-      temperature: "Varmvattentemperatur", production: "Varmvattenproduktion (valfri)",
+      temperature: "Varmvattentemperatur", production: "Varmvattenproduktion (valfri)", hygiene: "Hygienprogram (valfri skyddssignal)",
       temperatureHelp: "Välj en givare i °C. Utan giltig givare begär PumpSteer aldrig blockering.",
       productionHelp: "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
+      hygieneHelp: "Välj en signal som är på när värmepumpens hygienprogram körs. Okänd signal stoppar blockeringsbegäran.",
+      hygieneStates: { active: "Aktivt – blockering stoppad", inactive: "Inaktivt", unknown: "Okänt – blockering stoppad", unverified: "Ingen signal vald – hygienstatus kan inte verifieras" },
       allowed: "Normal produktion tillåts", blocked: "Blockering begärs", extra: "Extra varmvatten föreslås",
       noExtra: "Ingen extra begäran", next: "Nästa planerade uppvärmning",
       remaining: "Beräknad återstående tid", confidence: "Modellens konfidens",
@@ -79,6 +81,8 @@ const TEXT = {
         comfort_recovery_requires_heat: "Temperaturen är under komfortgränsen.",
         normal_target_satisfied: "Varmvattnet ligger vid normal måltemperatur.",
         coordinator_error: "Modulen fick ett fel och tillåter normal produktion.",
+        hygiene_program_active: "Värmepumpens hygienprogram har företräde. Ingen blockering begärs.",
+        hygiene_signal_unavailable: "Hygienprogrammets skyddssignal är osäker. Ingen blockering begärs.",
       },
     },
     debugTab: "Diagnostik / Debug",
@@ -315,9 +319,11 @@ const TEXT = {
     hotWater: {
       title: "Hot water", enabled: "Enable hot water optimization",
       intro: "Independent hot water optimization. Requests are advisory and never operate physical outputs.",
-      temperature: "Hot water temperature", production: "Hot water production (optional)",
+      temperature: "Hot water temperature", production: "Hot water production (optional)", hygiene: "Hygiene program (optional protection signal)",
       temperatureHelp: "Select a sensor in °C. Without a valid sensor PumpSteer never requests blocking.",
       productionHelp: "Optional signal showing whether the heat pump is already producing hot water.",
+      hygieneHelp: "Select a signal that is on while the heat pump's hygiene program runs. An unknown signal prevents a block request.",
+      hygieneStates: { active: "Active – blocking stopped", inactive: "Inactive", unknown: "Unknown – blocking stopped", unverified: "No signal selected – hygiene status cannot be verified" },
       allowed: "Normal production allowed", blocked: "Blocking requested", extra: "Extra hot water suggested",
       noExtra: "No extra request", next: "Next planned heating",
       remaining: "Estimated time remaining", confidence: "Model confidence",
@@ -765,6 +771,7 @@ class PumpSteerPanel extends HTMLElement {
   _sourceKind(key) {
     if (key === "hot_water_temperature_entity") return "temperature";
     if (key === "hot_water_production_entity") return "production";
+    if (key === "hot_water_hygiene_entity") return "hygiene";
     if (key === "weather_entity") return "weather";
     if (key === "ohmigo_entity") return "number";
     if (key === "ohmigo_relay_entity") return "switch";
@@ -780,6 +787,7 @@ class PumpSteerPanel extends HTMLElement {
     const attrs = state.attributes || {};
     const unit = String(attrs.unit_of_measurement || "").toLowerCase();
     if (kind === "production") return ["binary_sensor", "switch", "sensor", "input_boolean"].includes(entityDomain);
+    if (kind === "hygiene") return ["binary_sensor", "switch", "input_boolean"].includes(entityDomain);
     if (kind === "weather" || kind === "number" || kind === "switch") return entityDomain === kind;
     if (entityDomain !== "sensor") return false;
     if (kind === "temperature") {
@@ -1172,6 +1180,7 @@ class PumpSteerPanel extends HTMLElement {
           <div>${esc(t.confidence)}: <strong>${confidence === null ? esc(t.unknown) : `${this._fmt(confidence, 0)} %`}</strong></div>
           <div>${esc(t.learning)}: <strong>${esc(attrs.learning_status || t.unknown)}</strong></div>
           <div>${esc(t.price)}: <strong>${esc(attrs.price_plan_status || t.unknown)}</strong></div>
+          <div>${esc(t.hygiene)}: <strong>${esc(t.hygieneStates[attrs.hygiene_status] || t.unknown)}</strong></div>
           ${safety?.state === "on" ? `<div role="alert">${esc(t.safety)}: ${esc(warnings.join(", ") || reason)}</div>` : ""}
         </div>
         <p class="small muted">${esc(t.simulation)}</p>
@@ -1179,6 +1188,7 @@ class PumpSteerPanel extends HTMLElement {
     const fields = enabled ? [
       ["hot_water_temperature_entity", t.temperature, t.temperatureHelp],
       ["hot_water_production_entity", t.production, t.productionHelp],
+      ["hot_water_hygiene_entity", t.hygiene, t.hygieneHelp],
     ] : [];
     const config = admin ? `<section class="card">
       <h2>${esc(t.title)}</h2>

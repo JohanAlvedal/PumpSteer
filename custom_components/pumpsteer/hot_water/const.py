@@ -5,6 +5,7 @@ from datetime import timedelta
 ENABLED = "hot_water_enabled"
 TEMPERATURE_ENTITY = "hot_water_temperature_entity"
 PRODUCTION_ENTITY = "hot_water_production_entity"
+HYGIENE_ENTITY = "hot_water_hygiene_entity"
 
 UPDATE_INTERVAL = timedelta(seconds=30)
 STORAGE_VERSION = 1

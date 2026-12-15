@@ -57,6 +57,7 @@ class DhwSafetySupervisor:
         self.below_comfort_min_temperature: float | None = None
         self.hold_since: float | None = None
         self.hold_counted_since: float | None = None
+        self.hold_released_since: float | None = None
         self.hold_lockout_until: float | None = None
 
     def evaluate(
@@ -80,7 +81,7 @@ class DhwSafetySupervisor:
             # open-ended force without temperature feedback is not wanted
             # either. The latch and comfort timers are kept, not reset, so a
             # short sensor dropout cannot hide a real deficit.
-            self._clear_hold()
+            self._pause_hold(now)
             active_warnings.append("dhw_temperature_unavailable")
             return SafetyResult(
                 intent=INTENT_NORMAL,
@@ -110,7 +111,7 @@ class DhwSafetySupervisor:
             escalated = True
 
         if self.force_latched:
-            self._clear_hold()
+            self._pause_hold(now)
             if escalated:
                 reason = "comfort_recovery_not_progressing"
                 active_warnings.append("comfort_recovery_escalated")
@@ -130,7 +131,7 @@ class DhwSafetySupervisor:
         if proposed_intent == INTENT_FORCE_HEAT:
             # The optimizer can only propose force_heat from a safety decision;
             # keep it without latching if the supervisor did not see a cause.
-            self._clear_hold()
+            self._pause_hold(now)
             return SafetyResult(
                 intent=proposed_intent,
                 reason=proposed_reason,
@@ -141,7 +142,7 @@ class DhwSafetySupervisor:
             )
 
         if proposed_intent != INTENT_HOLD:
-            self._clear_hold()
+            self._pause_hold(now)
             return SafetyResult(
                 intent=proposed_intent,
                 reason=proposed_reason,
@@ -152,7 +153,7 @@ class DhwSafetySupervisor:
             )
 
         if temperature < comfort_minimum:
-            self._clear_hold()
+            self._pause_hold(now)
             return SafetyResult(
                 intent=INTENT_NORMAL,
                 reason="hold_rejected_below_comfort_minimum",
@@ -172,6 +173,24 @@ class DhwSafetySupervisor:
                 warnings=tuple(active_warnings),
             )
         self.hold_lockout_until = None
+
+        if self.hold_released_since is not None:
+            gap = now - self.hold_released_since
+            if gap < 0:
+                self._clear_hold()
+                self.hold_lockout_until = now + HOLD_LOCKOUT_MINUTES * 60
+                return SafetyResult(
+                    intent=INTENT_NORMAL,
+                    reason="clock_changed_during_hold_recovery",
+                    overridden=True,
+                    force_latched=False,
+                    hold_minutes=None,
+                    warnings=tuple((*active_warnings, "clock_changed")),
+                )
+            if gap >= HOLD_LOCKOUT_MINUTES * 60:
+                self._clear_hold()
+            else:
+                self.hold_released_since = None
 
         if self.hold_since is None:
             self.hold_since = now
@@ -197,8 +216,7 @@ class DhwSafetySupervisor:
         counted_minutes = (now - self.hold_counted_since) / 60
 
         if counted_minutes >= self.max_hold_hours * 60:
-            self.hold_since = None
-            self.hold_counted_since = None
+            self._clear_hold()
             self.hold_lockout_until = now + HOLD_LOCKOUT_MINUTES * 60
             active_warnings.append("max_hold_duration_reached")
             return SafetyResult(
@@ -246,6 +264,12 @@ class DhwSafetySupervisor:
         """Reset continuous-hold tracking."""
         self.hold_since = None
         self.hold_counted_since = None
+        self.hold_released_since = None
+
+    def _pause_hold(self, now: float) -> None:
+        """Keep the hold start through a short fail-open interruption."""
+        if self.hold_since is not None and self.hold_released_since is None:
+            self.hold_released_since = now
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize supervisor state."""
@@ -255,6 +279,7 @@ class DhwSafetySupervisor:
             "below_comfort_min_temperature": self.below_comfort_min_temperature,
             "hold_since": self.hold_since,
             "hold_counted_since": self.hold_counted_since,
+            "hold_released_since": self.hold_released_since,
             "hold_lockout_until": self.hold_lockout_until,
         }
 
@@ -269,6 +294,7 @@ class DhwSafetySupervisor:
         )
         self.hold_since = _optional_float(data.get("hold_since"))
         self.hold_counted_since = _optional_float(data.get("hold_counted_since"))
+        self.hold_released_since = _optional_float(data.get("hold_released_since"))
         self.hold_lockout_until = _optional_float(data.get("hold_lockout_until"))
 
 

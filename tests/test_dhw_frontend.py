@@ -50,15 +50,18 @@ panel._entries = [{
 }];
 panel._hass = { language: "sv", user: { is_admin: true }, states: {
   "sensor.tank": { entity_id: "sensor.tank", state: "52", attributes: { unit_of_measurement: "°C" } },
+  "binary_sensor.hygiene": { entity_id: "binary_sensor.hygiene", state: "off", attributes: {} },
 }};
-panel._sourceDraft = { hot_water_enabled: false, hot_water_temperature_entity: "", hot_water_production_entity: "" };
+panel._sourceDraft = { hot_water_enabled: false, hot_water_temperature_entity: "", hot_water_production_entity: "", hot_water_hygiene_entity: "" };
 panel._sourceSnapshot = { ...panel._sourceDraft };
 assert.match(panel._navigation(), /Varmvatten/);
 panel._renderHotWater();
 assert.match(panel.shadowRoot.innerHTML, /Aktivera varmvattenoptimering/);
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
 assert.equal(panel._sourceCandidates("hot_water_temperature_entity")[0].entity_id, "sensor.tank");
+assert.equal(panel._sourceCandidates("hot_water_hygiene_entity")[0].entity_id, "binary_sensor.hygiene");
 assert.equal(panel._sourceDraft.hot_water_temperature_entity, "");
+assert.equal(panel._sourceDraft.hot_water_hygiene_entity, "");
 
 panel._sourceDraft.hot_water_enabled = true;
 panel._hass.states["binary_sensor.pumpsteer_dhw_block_requested"] = { state: "on" };
@@ -76,6 +79,7 @@ assert.match(panel.shadowRoot.innerHTML, /Blockering begärs/);
 assert.match(panel.shadowRoot.innerHTML, /endast en begäran/);
 assert.match(panel.shadowRoot.innerHTML, /Temperaturen och prognosen/);
 assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
+assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_hygiene_entity/);
 
 panel._hass.user.is_admin = false;
 panel._renderHotWater();

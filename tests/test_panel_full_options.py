@@ -51,7 +51,7 @@ def _valid():
 
 
 def test_full_panel_options_are_explicit_allowlist():
-    assert len(OPTION_FIELDS) == 25
+    assert len(OPTION_FIELDS) == 26
     assert OPTION_FIELDS == tuple(DEFAULTS)
     assert validate_options(_hass(), _valid()) == {}
 

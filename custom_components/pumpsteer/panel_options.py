@@ -25,7 +25,12 @@ from .savings import (
 )
 from .sensor_config import SENSOR_FIELDS, validate_sensor_fields
 from .hot_water.config import validate_hot_water_options
-from .hot_water.const import ENABLED, PRODUCTION_ENTITY, TEMPERATURE_ENTITY
+from .hot_water.const import (
+    ENABLED,
+    HYGIENE_ENTITY,
+    PRODUCTION_ENTITY,
+    TEMPERATURE_ENTITY,
+)
 
 DEFAULTS: dict[str, Any] = {
     "indoor_temp_entity": "",
@@ -53,6 +58,7 @@ DEFAULTS: dict[str, Any] = {
     ENABLED: False,
     TEMPERATURE_ENTITY: "",
     PRODUCTION_ENTITY: "",
+    HYGIENE_ENTITY: "",
 }
 
 OPTION_FIELDS = tuple(DEFAULTS)
@@ -72,6 +78,7 @@ TEXT_FIELDS = frozenset(
         "modbus_payload_template",
         TEMPERATURE_ENTITY,
         PRODUCTION_ENTITY,
+        HYGIENE_ENTITY,
     )
 )
 FLOAT_FIELDS = frozenset(

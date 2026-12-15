@@ -17,12 +17,13 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "switch", "datetime", "binary_sensor"]
 
 
-def _hot_water_options(entry: ConfigEntry) -> tuple[bool, str, str]:
+def _hot_water_options(entry: ConfigEntry) -> tuple[bool, str, str, str]:
     cfg = {**entry.data, **entry.options}
     return (
         cfg.get("hot_water_enabled") is True,
         cfg.get("hot_water_temperature_entity") or "",
         cfg.get("hot_water_production_entity") or "",
+        cfg.get("hot_water_hygiene_entity") or "",
     )
 
 
@@ -52,6 +53,9 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
     if old_relay != new_relay or runtime.get("hot_water_options") != _hot_water_options(
         entry
     ):
+        coordinator = runtime.get("hot_water")
+        if coordinator is not None:
+            coordinator.revoke("module_reloading")
         await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -72,6 +76,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             coordinator = HotWaterCoordinator(hass, entry)
             runtime["hot_water"] = coordinator
             await coordinator.async_initialize()
+            coordinator.start_hygiene_listener()
             await coordinator.async_config_entry_first_refresh()
         except Exception:
             _LOGGER.exception("PumpSteer hot water module could not start")
@@ -106,6 +111,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload PumpSteer."""
+    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    coordinator = runtime.get("hot_water") if isinstance(runtime, dict) else None
+    if coordinator is not None:
+        coordinator.revoke("module_unloading", stop=True)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unloaded:
         return False

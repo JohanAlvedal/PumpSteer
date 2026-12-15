@@ -390,6 +390,12 @@ The final hot water arbitration maps `hold` to the block request. Missing or
 stale temperature, incomplete current-day prices, low confidence, bad stored
 safety state, model errors and storage failures release the request. A 12-hour
 absolute continuous limit and a recovery lockout survive normal restarts.
+Each advisory request has a 90-second validity lease with a timer that publishes
+off if no new decision arrives. A configured hygiene-program signal vetoes
+blocking when active or unreliable; absence of that signal is explicitly
+unverified. Short fail-open interruptions retain the original absolute hold
+start, while a longer recovery period permits a new hold session. Tank values
+require a temperature change and report within two hours.
 No DHW actuator is installed. Physical control and coordination between house
 and hot water optimization remain separate future decisions.
 

@@ -64,6 +64,10 @@ heat pumps. PumpSteer makes no physical DHW service calls.
 Without a valid tank temperature, complete current-day prices, sufficient
 learning confidence or reliable safety state, blocking is not requested.
 The built-in continuous blocking limit is 12 hours, with a recovery lockout.
+Each advisory block request expires after 90 seconds unless refreshed; the
+entity publishes an off transition on expiry. Tank readings must have a
+temperature change and source report within the last two hours. Repeated
+reports of an unchanged value alone do not renew blocking eligibility.
 Temperature thresholds guide optimization; they do not replace the heat pump's
 hygiene or safety functions. An external automation that acts on the block
 request must give legionella and manual control priority, treat missing or
@@ -71,6 +75,10 @@ unavailable requests as **off**, and use an independent physical timeout or
 watchdog. A Home Assistant automation alone cannot release a relay during a
 Home Assistant crash. Forecasts and simulated cost comparisons are estimates,
 not verified savings or evidence of safe physical operation.
+An optional hygiene-program signal can be selected. An active, unavailable or
+untrusted configured signal prevents blocking. Without that signal, PumpSteer
+cannot verify the hygiene program's state; the advisory request must not be
+treated as safe physical control without an independently verified override.
 
 The reused calculation code and its GPL-3.0 provenance are documented in
 [`hot_water/NOTICE.md`](custom_components/pumpsteer/hot_water/NOTICE.md).

@@ -110,6 +110,7 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** to access 
 | **Enable hot water optimization** | Starts a separate advisory planner. It makes no physical DHW service calls. | Off |
 | **Hot water temperature sensor** | Optional tank sensor in °C. With no valid sensor, blocking is never requested. | None |
 | **Hot water production signal** | Optional binary or power entity indicating whether the heat pump is already producing hot water. | None |
+| **Heat pump hygiene program signal** | Optional on/off entity that is on during the heat pump's hygiene cycle. An active or unreliable configured signal prevents blocking. | None |
 
 Hot water normally reuses the configured today/tomorrow electricity price
 sensors. The current day's list must pass the same completeness and timestamp
@@ -117,11 +118,21 @@ checks as house heating. Internal tank thresholds and confidence limits are
 not ordinary user settings; they do not replace the heat pump's legionella or
 other hygiene controls. Advisory requests require an external automation and
 an independent physical block timeout before any real blocking is considered.
-Tank sensors that report only on change are accepted without a short polling
-timeout. If no reading has been reported for 24 hours, the module releases its
-block request because it cannot confirm that the value is still current. Such
-sensors need a periodic heartbeat to keep advisory blocking available during
-long unchanged periods.
+The block request expires after 90 seconds without a successful renewal. This
+is three 30-second update intervals; expiry itself publishes an off transition.
+The tank sensor must have both a report and a changed temperature value within
+two hours. Home Assistant's `last_reported` shows a report, while `last_changed`
+shows when the value last changed. Repeated equal reports cannot prove that a
+fresh temperature was measured. A sensor that reports only on change remains
+eligible for up to two hours after its last change; after that, blocking stops
+until a new temperature change is observed. A separate heartbeat alone cannot
+extend the temperature trust window. Missing, restored or contradictory
+timestamps fail open. No extra sensor setting is required.
+
+If no hygiene signal is selected, the status is **unverified**, not inactive.
+The advisory request is not sufficient evidence for safe physical blocking.
+Any external automation must have a verified hygiene override and independent
+physical watchdog; Home Assistant cannot guarantee relay release after a crash.
 
 {: .note }
 The notification service is configured directly here in the integration options — no

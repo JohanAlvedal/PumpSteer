@@ -19,7 +19,12 @@ from .indoor_temperature import INDOOR_KEYS, INDOOR_WEIGHT_KEYS
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
 from .sensor_config import validate_sensor_fields
 from .hot_water.config import validate_hot_water_options
-from .hot_water.const import ENABLED, PRODUCTION_ENTITY, TEMPERATURE_ENTITY
+from .hot_water.const import (
+    ENABLED,
+    HYGIENE_ENTITY,
+    PRODUCTION_ENTITY,
+    TEMPERATURE_ENTITY,
+)
 from .utils import safe_float
 
 _LOGGER = logging.getLogger(__name__)
@@ -304,6 +309,22 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                                             "binary_sensor",
                                             "switch",
                                             "sensor",
+                                            "input_boolean",
+                                        ]
+                                    }
+                                }
+                            ),
+                            vol.Optional(
+                                HYGIENE_ENTITY,
+                                description={
+                                    "suggested_value": current_data.get(HYGIENE_ENTITY)
+                                },
+                            ): selector(
+                                {
+                                    "entity": {
+                                        "domain": [
+                                            "binary_sensor",
+                                            "switch",
                                             "input_boolean",
                                         ]
                                     }
