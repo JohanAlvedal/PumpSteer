@@ -95,7 +95,7 @@ const TEXT = {
       productionActive: "Produktion aktiv", activeThreshold: "Aktiv-gräns",
       blockHistory: "Blockering begärd", extraHistory: "Extra varmvatten begärt", hygieneHistory: "Hygienprogram",
       lastProduction: "Senaste produktionsstart", riseRate: "Uppvärmning", coolRate: "Avsvalning efteråt",
-      blockPrice: "Snittpris under blockering", avgPrice: "snittpris i perioden",
+      blockPrice: "Snittpris under blockering", avgPrice: "Snittpris i perioden",
       states: { off: "Av", fallback: "Säkert normalläge", protecting: "Komfortskydd", holding: "Väntar på lägre pris", preheating: "Förvärmning föreslås", heating: "Uppvärmning tillåts", learning: "Lär sig", allowing: "Normal drift" },
       reasons: {
         invalid_temperature: "Temperaturgivaren saknas eller ger inget tillförlitligt värde.",
@@ -391,7 +391,7 @@ const TEXT = {
       productionActive: "Production active", activeThreshold: "Active limit",
       blockHistory: "Block requested", extraHistory: "Extra hot water requested", hygieneHistory: "Hygiene program",
       lastProduction: "Last production start", riseRate: "Heating", coolRate: "Cooling afterwards",
-      blockPrice: "Average price while blocking", avgPrice: "period average",
+      blockPrice: "Average price while blocking", avgPrice: "Period average price",
       states: { off: "Off", fallback: "Safe fallback", protecting: "Comfort protection", holding: "Waiting for a lower price", preheating: "Preheating suggested", heating: "Heating allowed", learning: "Learning", allowing: "Normal operation" },
       reasons: {
         production_signal_unavailable: "The configured production signal is unavailable or unreliable.",
@@ -1992,17 +1992,23 @@ class PumpSteerPanel extends HTMLElement {
 
     // Measured summary: production starts, heating and cooling rates.
     const valueNear = (at) => this._hwValueAt(temp, at);
+    // Summary facts: escaped HTML for display, plain text for the aria-label.
     const facts = [];
+    const factsText = [];
+    const addFact = (label, value) => {
+      facts.push(`${esc(label)} <b>${esc(value)}</b>`);
+      factsText.push(`${label} ${value}`);
+    };
     const lastRun = active[active.length - 1];
     if (lastRun) {
-      facts.push(`${t.lastProduction} <b>${esc(this._hwClock(lastRun[0]))}</b>`);
+      addFact(t.lastProduction, this._hwClock(lastRun[0]));
       const startTemp = valueNear(lastRun[0]);
       const window = temp.filter(([at, v]) => v !== null && at >= lastRun[0] && at <= Math.min(t1, lastRun[1] + 30 * 60000));
       if (startTemp !== null && window.length) {
         const peak = window.reduce((best, p) => (p[1] > best[1] ? p : best));
         const minutes = (peak[0] - lastRun[0]) / 60000;
         if (peak[1] > startTemp && minutes >= 5) {
-          facts.push(`${t.riseRate} <b>+${this._fmt(peak[1] - startTemp, 1)} °C / ${this._fmt(minutes, 0)} min</b>`);
+          addFact(t.riseRate, `+${this._fmt(peak[1] - startTemp, 1)} °C / ${this._fmt(minutes, 0)} min`);
         }
         const coolEnd = t1;
         const after = temp.filter(([at, v]) => v !== null && at > peak[0] && at <= coolEnd);
@@ -2010,15 +2016,15 @@ class PumpSteerPanel extends HTMLElement {
         if (lastRun[1] < t1 && after.length && hoursAfter >= 1) {
           const endTemp = valueNear(coolEnd);
           if (endTemp !== null && endTemp < peak[1]) {
-            facts.push(`${t.coolRate} <b>−${this._fmt((peak[1] - endTemp) / hoursAfter, 2)} °C/h</b>`);
+            addFact(t.coolRate, `−${this._fmt((peak[1] - endTemp) / hoursAfter, 2)} °C/h`);
           }
         }
       }
     } else if (prodId) {
-      facts.push(`${t.lastProduction} <b>${esc(t.none)}</b>`);
+      addFact(t.lastProduction, t.none);
     }
     const blockedHours = block.reduce((acc, [a, b]) => acc + (b - a), 0) / 3600000;
-    facts.push(`${t.blockHistory} <b>${this._fmt(blockedHours, 1)} h</b>`);
+    addFact(t.blockHistory, `${this._fmt(blockedHours, 1)} h`);
     const avg = (intervals) => {
       let sum = 0;
       let dur = 0;
@@ -2037,11 +2043,12 @@ class PumpSteerPanel extends HTMLElement {
       const during = avg(block);
       const overall = avg([[t0, t1]]);
       if (during !== null && overall !== null) {
-        facts.push(`${t.blockPrice} <b>${this._fmt(during, 2)}</b> · ${t.avgPrice} <b>${this._fmt(overall, 2)}</b>`);
+        addFact(t.blockPrice, this._fmt(during, 2));
+        addFact(t.avgPrice, this._fmt(overall, 2));
       }
     }
     if (confidence.length) {
-      facts.push(`${t.confidence} <b>${this._fmt(confidence[0][1], 0)} % → ${this._fmt(confidence[confidence.length - 1][1], 0)} %</b>`);
+      addFact(t.confidence, `${this._fmt(confidence[0][1], 0)} % → ${this._fmt(confidence[confidence.length - 1][1], 0)} %`);
     }
 
     const readAt = (list, at) => list.some(([a, b]) => a <= at && at < b);
@@ -2075,7 +2082,7 @@ class PumpSteerPanel extends HTMLElement {
       priceValues.length ? `<span><i class="hw-key price"></i>${esc(t.priceLane)}</span>` : "",
     ].join("");
     return `<div class="hist-sum">${facts.map((f) => `<div>${f}</div>`).join("")}</div>
-      ${this._hwChart("history", { t0, t1, lanes, label: `${t.historyTitle}. ${facts.map((f) => f.replace(/<[^>]+>/g, "")).join(". ")}` })}
+      ${this._hwChart("history", { t0, t1, lanes, label: `${t.historyTitle}. ${factsText.join(". ")}` })}
       <div class="legend compact hw-legend">${legend}</div>
       <p class="small muted">${esc(t.historyFootnote)}</p>`;
   }
