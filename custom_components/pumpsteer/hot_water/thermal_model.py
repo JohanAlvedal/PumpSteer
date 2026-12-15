@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from time import time
 from dataclasses import dataclass
 from statistics import median
 from typing import Any
@@ -314,14 +315,22 @@ class DhwThermalModel:
             ]
         }
 
-    def restore(self, data: dict[str, Any] | None) -> None:
+    def restore(self, data: dict[str, Any] | None, *, now: float | None = None) -> None:
         """Restore valid observations from persisted model data."""
         if not isinstance(data, dict):
             return
 
         restored: list[ThermalObservation] = []
-        for item in data.get("observations", []):
+        rows = data.get("observations")
+        if not isinstance(rows, list):
+            return
+        ceiling = time() + 60
+        for item in rows:
             if not isinstance(item, dict):
+                continue
+            if isinstance(item.get("timestamp"), bool) or isinstance(
+                item.get("temperature"), bool
+            ):
                 continue
             try:
                 timestamp = float(item["timestamp"])
@@ -331,6 +340,7 @@ class DhwThermalModel:
             if not (
                 math.isfinite(timestamp)
                 and math.isfinite(temperature)
+                and 0 <= timestamp <= ceiling
                 and 0 <= temperature <= 95
             ):
                 continue
@@ -348,9 +358,11 @@ class DhwThermalModel:
             )
 
         restored.sort(key=lambda observation: observation.timestamp)
-        self._observations = restored
-        if restored:
-            self._purge_old(restored[-1].timestamp)
+        self._observations = list(
+            {item.timestamp: item for item in restored}.values()
+        )
+        if self._observations:
+            self._purge_old(now if now is not None else self._observations[-1].timestamp)
 
 
 def _fit_run(run: list[ThermalObservation]) -> PassiveRun | None:

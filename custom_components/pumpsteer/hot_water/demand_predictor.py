@@ -38,7 +38,7 @@ class DemandForecast:
 class DhwDemandPredictor:
     """Predict future DHW demand with statistical and optional ML backends."""
 
-    def __init__(self, *, enable_ml: bool = True) -> None:
+    def __init__(self, *, enable_ml: bool = False) -> None:
         """Initialize the predictor."""
         self._enable_ml = enable_ml
         self._ml_signature: tuple[int, int] | None = None

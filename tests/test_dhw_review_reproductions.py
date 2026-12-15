@@ -17,6 +17,7 @@ from custom_components.pumpsteer.hot_water.coordinator import (
     HotWaterCoordinator,
     _production,
     _temperature,
+    _valid_safety_state,
 )
 from custom_components.pumpsteer.hot_water.entities import binary_entities
 from custom_components.pumpsteer.hot_water.horizon_optimizer import HorizonDecision
@@ -31,6 +32,7 @@ from custom_components.pumpsteer.hot_water.thermal_model import (
     DhwThermalModel,
     ThermalEstimate,
 )
+from custom_components.pumpsteer.hot_water.usage_model import DhwUsageModel
 from custom_components.pumpsteer.sensor import PumpSteerSensor
 
 
@@ -540,11 +542,68 @@ def test_new_house_sensor_instance_starts_with_empty_pi_integral():
     assert replacement._pi._integral == 0.0
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Restored model timestamps are not bounded by now"
-)
 def test_future_thermal_history_is_rejected_on_restore():
     model = DhwThermalModel()
     future = datetime.now(timezone.utc).timestamp() + 365 * 86400
     model.restore({"observations": [{"timestamp": future, "temperature": 52.0}]})
     assert model.observation_count == 0
+
+
+def test_restore_keeps_valid_thermal_rows_while_rejecting_corruption():
+    now = datetime.now(timezone.utc).timestamp()
+    model = DhwThermalModel()
+    model.restore(
+        {
+            "observations": [
+                {"timestamp": now - 600, "temperature": 52.0},
+                {"timestamp": now - 600, "temperature": 52.0},
+                {"timestamp": now + 86400, "temperature": 52.0},
+                {"timestamp": now - 300, "temperature": float("nan")},
+                {"timestamp": True, "temperature": 52.0},
+                "broken",
+            ]
+        },
+        now=now,
+    )
+    assert model.observation_count == 1
+    corrupt = DhwThermalModel()
+    corrupt.restore({"observations": "broken"})
+    assert corrupt.observation_count == 0
+
+
+def test_restore_keeps_valid_usage_rows_while_rejecting_corruption():
+    now = datetime.now(timezone.utc)
+    day_type = "weekend" if now.weekday() >= 5 else "weekday"
+    good = {
+        "timestamp": now.timestamp() - 600,
+        "temperature": 52.0,
+        "day_type": day_type,
+        "hour": now.hour,
+        "date_key": now.date().isoformat(),
+        "heating_active": False,
+    }
+    model = DhwUsageModel()
+    model.restore(
+        {
+            "samples": [
+                good,
+                {**good, "timestamp": now.timestamp() + 86400},
+                {**good, "hour": 25},
+                {**good, "temperature": float("inf")},
+                None,
+            ],
+            "events": "broken",
+        },
+        now=now.timestamp(),
+    )
+    assert len(model.as_dict()["samples"]) == 1
+    assert model.as_dict()["events"] == []
+
+
+def test_incomplete_or_future_safety_state_is_rejected():
+    now = datetime.now(timezone.utc).timestamp()
+    valid = DhwSafetySupervisor().as_dict()
+    assert _valid_safety_state(valid)
+    assert not _valid_safety_state({"hold_since": now})
+    assert not _valid_safety_state({**valid, "hold_since": now + 86400})
+    assert not _valid_safety_state({**valid, "hold_lockout_until": now + 86400})

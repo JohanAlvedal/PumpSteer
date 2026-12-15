@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from math import isfinite, prod
 from statistics import median
+from time import time
 from typing import Any
 
 MIN_SAMPLE_INTERVAL_SECONDS = 300
@@ -611,14 +612,33 @@ class DhwUsageModel:
             ],
         }
 
-    def restore(self, data: dict[str, Any] | None) -> None:
+    def restore(self, data: dict[str, Any] | None, *, now: float | None = None) -> None:
         """Restore persisted usage-learning state, including legacy events."""
         if not isinstance(data, dict):
             return
 
+        ceiling = time() + 60
+        def valid_calendar(item: dict[str, Any]) -> bool:
+            try:
+                day = date.fromisoformat(item["date_key"])
+            except (KeyError, TypeError, ValueError):
+                return False
+            return (
+                item.get("day_type")
+                == ("weekend" if day.weekday() >= 5 else "weekday")
+                and isinstance(item.get("hour"), int)
+                and not isinstance(item["hour"], bool)
+                and 0 <= item["hour"] <= 23
+            )
+
         samples: list[UsageSample] = []
-        for item in data.get("samples", []):
+        raw_samples = data.get("samples")
+        for item in raw_samples if isinstance(raw_samples, list) else []:
             if not isinstance(item, dict):
+                continue
+            if not valid_calendar(item) or isinstance(item.get("timestamp"), bool) or isinstance(
+                item.get("temperature"), bool
+            ):
                 continue
             try:
                 timestamp = float(item["timestamp"])
@@ -626,6 +646,7 @@ class DhwUsageModel:
                 if not (
                     isfinite(timestamp)
                     and isfinite(temperature)
+                    and 0 <= timestamp <= ceiling
                     and 0 <= temperature <= 95
                 ):
                     continue
@@ -633,18 +654,25 @@ class DhwUsageModel:
                     UsageSample(
                         timestamp=timestamp,
                         temperature=temperature,
-                        day_type=str(item["day_type"]),
-                        hour=int(item["hour"]),
-                        date_key=str(item["date_key"]),
-                        heating_active=item.get("heating_active"),
+                        day_type=item["day_type"],
+                        hour=item["hour"],
+                        date_key=item["date_key"],
+                        heating_active=(
+                            item.get("heating_active")
+                            if item.get("heating_active") in (True, False, None)
+                            else None
+                        ),
                     )
                 )
             except (KeyError, TypeError, ValueError):
                 continue
 
         events: list[UsageEvent] = []
-        for item in data.get("events", []):
+        raw_events = data.get("events")
+        for item in raw_events if isinstance(raw_events, list) else []:
             if not isinstance(item, dict):
+                continue
+            if not valid_calendar(item) or isinstance(item.get("timestamp"), bool):
                 continue
             try:
                 timestamp = float(item["timestamp"])
@@ -653,6 +681,8 @@ class DhwUsageModel:
                 if not (
                     isfinite(timestamp)
                     and isfinite(end_timestamp)
+                    and 0 <= timestamp <= ceiling
+                    and end_timestamp <= ceiling
                     and end_timestamp >= timestamp
                     and isfinite(drop_c)
                     and drop_c > 0
@@ -663,9 +693,9 @@ class DhwUsageModel:
                     UsageEvent(
                         timestamp=timestamp,
                         end_timestamp=end_timestamp,
-                        day_type=str(item["day_type"]),
-                        hour=int(item["hour"]),
-                        date_key=str(item["date_key"]),
+                        day_type=item["day_type"],
+                        hour=item["hour"],
+                        date_key=item["date_key"],
                         drop_c=drop_c,
                         draw_size=str(item.get("draw_size", self._draw_size(drop_c))),
                         source=str(item.get("source", "direct")),
@@ -676,7 +706,7 @@ class DhwUsageModel:
 
         samples.sort(key=lambda item: item.timestamp)
         events.sort(key=lambda item: item.timestamp)
-        self._samples = samples
+        self._samples = list({item.timestamp: item for item in samples}.values())
         self._events = events
         self._invalidate()
 
@@ -686,4 +716,4 @@ class DhwUsageModel:
             default=None,
         )
         if newest is not None:
-            self._purge_old(newest)
+            self._purge_old(now if now is not None else newest)

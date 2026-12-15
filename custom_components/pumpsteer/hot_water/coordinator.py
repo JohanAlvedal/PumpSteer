@@ -55,6 +55,7 @@ _MAX_CLOCK_DRIFT_SECONDS = 10 * 60
 def _valid_safety_state(value: Any) -> bool:
     if not isinstance(value, dict):
         return False
+    now = dt_util.utcnow().timestamp()
     for key in ("hold_since", "hold_counted_since", "hold_lockout_until"):
         if key not in value:
             return False
@@ -63,13 +64,32 @@ def _valid_safety_state(value: Any) -> bool:
             isinstance(item, bool)
             or not isinstance(item, (int, float))
             or not isfinite(item)
+            or item < 0
+            or item > now + (13 * 3600 if key == "hold_lockout_until" else 60)
         ):
             return False
-    released = value.get("hold_released_since")
-    if released is not None and (
-        isinstance(released, bool)
-        or not isinstance(released, (int, float))
-        or not isfinite(released)
+    for key in ("hold_released_since", "below_comfort_since"):
+        item = value.get(key)
+        if item is not None and (
+            isinstance(item, bool)
+            or not isinstance(item, (int, float))
+            or not isfinite(item)
+            or not 0 <= item <= now + 60
+        ):
+            return False
+    temperature = value.get("below_comfort_min_temperature")
+    if temperature is not None and (
+        isinstance(temperature, bool)
+        or not isinstance(temperature, (int, float))
+        or not isfinite(temperature)
+        or not MIN_TEMPERATURE_C <= temperature <= MAX_TEMPERATURE_C
+    ):
+        return False
+    if value.get("force_latched") not in (True, False, None):
+        return False
+    if value["hold_since"] is None and (
+        value["hold_counted_since"] is not None
+        or value.get("hold_released_since") is not None
     ):
         return False
     return True
@@ -210,6 +230,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass, STORAGE_VERSION, f"pumpsteer.{entry.entry_id}.dhw_safety"
         )
         self._last_save: datetime | None = None
+        self._safety_dirty = False
         self._last_intent: str | None = None
         self._shadow_veto = False
         self._startup_block_until = dt_util.utcnow().timestamp() + 10 * 60
@@ -234,8 +255,9 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 isinstance(safety, dict) and safety.get("source_entity") == source
             )
             if source_matches:
-                self.thermal_model.restore(thermal)
-                self.usage_model.restore(usage)
+                now = dt_util.utcnow().timestamp()
+                self.thermal_model.restore(thermal, now=now)
+                self.usage_model.restore(usage, now=now)
             if source_matches and _valid_safety_state(safety.get("supervisor")):
                 self.safety.restore(safety["supervisor"])
                 self.charge.restore(safety.get("charge"))
@@ -264,13 +286,14 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._hygiene_unsub = None
         await super().async_shutdown()
         try:
+            await self._save_safety()
             await self._thermal_store.async_save(self.thermal_model.as_dict())
             await self._usage_store.async_save(self.usage_model.as_dict())
-            await self._save_safety()
         except Exception:
             _LOGGER.exception("Hot water state could not be saved on shutdown")
 
     async def _save_safety(self) -> None:
+        self._safety_dirty = True
         await self._safety_store.async_save(
             {
                 "source_entity": self._config().get(TEMPERATURE_ENTITY),
@@ -278,6 +301,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "charge": self.charge.as_dict(),
             }
         )
+        self._safety_dirty = False
 
     def _cancel_expiry(self) -> None:
         self._expiry_generation += 1
@@ -633,6 +657,8 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
         )
         if (
+            self._safety_dirty
+            or
             self.safety.as_dict() != safety_before
             or self.charge.as_dict() != charge_before
         ):

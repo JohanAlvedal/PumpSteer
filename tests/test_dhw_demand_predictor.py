@@ -46,6 +46,17 @@ def test_statistical_predictor_returns_24_hour_horizon() -> None:
     assert result.peak_probability > 0
 
 
+def test_ml_is_disabled_by_default_and_in_the_coordinator() -> None:
+    from types import SimpleNamespace
+
+    from custom_components.pumpsteer.hot_water.coordinator import HotWaterCoordinator
+
+    hass = SimpleNamespace(storage={})
+    entry = SimpleNamespace(entry_id="ml_off", data={}, options={})
+    assert DhwDemandPredictor()._enable_ml is False
+    assert HotWaterCoordinator(hass, entry).demand_predictor._enable_ml is False
+
+
 def test_away_state_reduces_statistical_demand() -> None:
     """Explicit away state lowers the demand forecast used by the optimizer."""
     model = DhwUsageModel()

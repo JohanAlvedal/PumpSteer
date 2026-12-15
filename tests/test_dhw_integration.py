@@ -317,6 +317,9 @@ def test_storage_failure_cannot_publish_block_request(monkeypatch):
     data = asyncio.run(coordinator._async_update_data())
     assert data["block"] is False
     assert data["reason"] == "coordinator_error"
+    repeated = asyncio.run(coordinator._async_update_data())
+    assert repeated["block"] is False
+    assert repeated["reason"] == "coordinator_error"
 
 
 def test_model_exception_releases_prior_block_request(monkeypatch):
