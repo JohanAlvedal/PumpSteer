@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 independent review — stabilization decision pending
+
+2026-12-15 · `feat/optional-hot-water-optimization` · no production code changes
+
+- Reproduction tests document DST fallback/spring price-window errors, repeated sampling of one tank report, stale or incorrectly typed production signals, retained block data after coordinator shutdown, whole-entry reload on DHW source changes, 23-hour-old tank data still eligible for blocking, and future-dated restored thermal history. These are marked as expected failures pending an approved fix; the house PI and physical output paths were not modified.
+- Local review verification: 1,043 passed and 11 expected failures on Python 3.14.7; Ruff lint and format passed. The new passing test confirms that a replacement house sensor instance starts with an empty PI integral, so a whole-entry reload can reset controller memory.
+- The existing safety tests still cover the 12-hour hold limit, restart lockout, corrupt non-finite safety state, coordinator errors, and fail-open missing inputs. Physical crash recovery and the heat pump's hygiene cycle are not guaranteed by the advisory integration.
+- The future four-step onboarding decision is recorded in the existing architecture and roadmap. It is not implemented in PR #314.
+- Next decision: owner review of the findings and approval of a bounded stabilization scope before changing production behavior. Do not merge or deploy PR #314 on the basis of the earlier green CI alone.
+
 ## Optional domestic hot water integration — PR #314
 
 2026-12-14 · `feat/optional-hot-water-optimization` · PumpSteer base `bc1dcb88c89168f162837fd5c3cd928cc103788e` · WaterSteer source `001eec71e4530e17f9d9d1f297e4980188458d71`

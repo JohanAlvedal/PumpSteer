@@ -395,6 +395,26 @@ and hot water optimization remain separate future decisions.
 
 ---
 
+## Future guided onboarding boundary
+
+The planned `feat/guided-multi-step-onboarding` branch adds a four-step
+configuration journey for house heating, optional heat-pump output, optional
+domestic hot water and final confirmation. It is not part of PR #314. The
+existing GUI and sidebar frontend remain available; existing entries do not
+run onboarding again. Entity IDs, unique IDs, PI mathematics, tank and house
+thermal models, and normal `settings.py` behavior remain stable.
+
+Discovery produces suggestions for explicit user confirmation. The house step
+may use a compatible weather entity's current outdoor temperature as the
+primary source instead of requiring a physical sensor. That future adapter
+must validate values, units and freshness and preserve safe backup/failback
+behavior without causing unreasonable control jumps. The same weather entity
+may supply forecasts if supported. Optional output setup must not operate
+hardware while configuring. The final step validates the complete selection
+before it is saved; users may add optional capabilities later.
+
+---
+
 ## What is Out of Scope
 
 - Machine learning control loops
