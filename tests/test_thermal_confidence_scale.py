@@ -105,6 +105,7 @@ def test_mean_drop_survives_restart_and_resets_on_refit():
         reloaded.collect_braking_sample(indoor, 5.0)
     assert reloaded.fit() is True
     assert reloaded.validation_mean_drop is None
+    assert reloaded.validation_drop_count == 0
 
 
 def test_expected_drop_rate_is_k_times_delta_and_none_when_unfitted():
@@ -130,3 +131,52 @@ def test_sensor_exposes_new_thermal_attributes():
     assert attrs["thermal_expected_drop_c_per_hour"] == pytest.approx(0.051, abs=1e-3)
     assert attrs["thermal_relative_prediction_error"] == pytest.approx(1.3)
     assert attrs["thermal_validation_mean_drop_c"] is None
+
+
+def test_legacy_errors_do_not_multiply_the_first_observed_drop():
+    model = _good_fit_model(k=0.015)
+    model.restore_diagnostics(
+        sample_count=240,
+        fit_rmse=0.18,
+        learning_sessions=90,
+        validated_sessions=27,
+        prediction_mae=0.13,
+    )
+    _run_session(model, 60, 21, 20.5, 5)
+    assert model.confidence <= 0.5
+    assert model.relative_prediction_error == pytest.approx(
+        (27 * 0.13 + 0.26) / (27 * 0.1 + 0.5)
+    )
+    _run_session(model, 60, 21, 20.9, 5)
+    assert model.validated_sessions == 29
+    assert model.validation_mean_drop == pytest.approx(0.3)
+    assert model.prediction_mae == pytest.approx((27 * 0.13 + 0.26 + 0.14) / 29)
+    assert model.relative_prediction_error == pytest.approx(
+        (27 * 0.13 + 0.26 + 0.14) / (27 * 0.1 + 0.6)
+    )
+    assert model.validation_drop_count == 2
+
+
+def test_pre_counter_mean_retains_existing_weight():
+    model = _good_fit_model(k=0.015)
+    model.restore_diagnostics(
+        validated_sessions=4, prediction_mae=0.1, validation_mean_drop=0.4
+    )
+    _run_session(model, 60, 21, 20.5, 5)
+    assert model.validation_mean_drop == pytest.approx(0.42)
+    assert model.validation_drop_count == 5
+
+
+@pytest.mark.parametrize("invalid", [-1, 28, False, 1.5, "bad"])
+def test_invalid_drop_count_cannot_inflate_confidence(invalid):
+    model = _good_fit_model()
+    model.restore_diagnostics(
+        validated_sessions=27,
+        prediction_mae=0.13,
+        validation_mean_drop=0.5,
+        validation_drop_count=invalid,
+    )
+    assert model.validated_sessions == 27
+    assert model.validation_mean_drop is None
+    assert model.validation_drop_count == 0
+    assert model.relative_prediction_error == pytest.approx(1.3)

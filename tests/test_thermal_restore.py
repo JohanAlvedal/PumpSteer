@@ -115,3 +115,29 @@ def test_corrupt_shadow_state_cannot_block_legacy_restore(monkeypatch):
     model = _restore_sensor(monkeypatch, {"thermal_k": 0.012}, extra)._thermal_model
     assert model.k == 0.012
     assert model.shadow_diagnostics()["180"]["status"] == "idle"
+
+
+def test_mixed_validation_history_survives_sensor_restore(monkeypatch):
+    legacy = {
+        "thermal_k": 0.015,
+        "thermal_validated_sessions": 27,
+        "thermal_prediction_mae_c": 0.13,
+    }
+    sensor = _restore_sensor(monkeypatch, legacy)
+    from datetime import datetime, timedelta, timezone
+
+    for day, drop in enumerate([0.5, 0.1], start=1):
+        model = sensor._thermal_model
+        start = datetime(2026, 1, day, tzinfo=timezone.utc)
+        model.start_validation_session(start, 21, 5)
+        for minute in range(1, 61):
+            now = start + timedelta(minutes=minute)
+            assert model.update_validation_session(now, 21 - drop * minute / 60, 5)
+        model.end_validation_session(now, 21 - drop)
+        attrs = sensor._base_attrs(21, 21, 5, "expensive", 3)
+        sensor = _restore_sensor(monkeypatch, attrs)
+    restored = sensor._thermal_model
+    assert restored.validation_mean_drop == pytest.approx(0.3)
+    assert restored.validation_drop_count == 2
+    assert restored.validated_sessions == 29
+    assert restored.relative_prediction_error == pytest.approx(1.185, abs=0.01)
