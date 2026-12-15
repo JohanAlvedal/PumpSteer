@@ -87,9 +87,12 @@ async def _async_start_hot_water(
     runtime["hot_water"] = coordinator
     try:
         await coordinator.async_initialize()
+        if runtime.get("unloading"):
+            return
         coordinator.start_hygiene_listener()
         await coordinator.async_refresh()
-        _publish_hot_water_entities(runtime, entry)
+        if not runtime.get("unloading"):
+            _publish_hot_water_entities(runtime, entry)
     except Exception:
         runtime.pop("hot_water", None)
         with suppress(Exception):
@@ -128,6 +131,8 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
         return
 
     async with runtime["hot_water_transition_lock"]:
+        if runtime.get("unloading"):
+            return
         options = _hot_water_options(entry)
         if runtime.get("hot_water_options") == options:
             return
@@ -187,8 +192,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = runtime.get("hot_water") if isinstance(runtime, dict) else None
     if coordinator is not None:
         coordinator.revoke("module_unloading", stop=True)
+    runtime["unloading"] = True
+    async with runtime.setdefault("hot_water_transition_lock", Lock()):
+        return await _async_finish_unload(hass, entry, runtime)
+
+
+async def _async_finish_unload(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: dict
+) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unloaded:
+        runtime["unloading"] = False
         return False
 
     await _async_sync_panel(hass, exclude_entry_id=entry.entry_id)

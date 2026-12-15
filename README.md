@@ -85,6 +85,18 @@ The reused calculation code and its GPL-3.0 provenance are documented in
 
 ---
 
+
+**First observation run.** In the PumpSteer sidebar, enable Hot water and
+select the actual tank probe (°C). Optionally select a production signal
+(on/off or power in W/kW) and a binary hygiene-program signal (on = active).
+Keep the existing electricity price source. Leave all DHW requests disconnected
+from physical outputs. Compare tank readings and report times with the pump,
+and record production and hygiene transitions, price periods, the next heating
+window, learning status, confidence and decision reason. On the block-request
+entity inspect `decision_timestamp` and `valid_until`. A quiet tank sensor
+can intentionally pause blocking after two hours. Earlier beta learning files
+without a verifiable source are skipped and the tank models learn again.
+
 ## ⚠️ Disclaimer
 
 You use this integration at your own risk. Heating is a critical system in your home. Incorrect settings may lead to discomfort or potential damage. Always monitor your system behavior closely after installation.

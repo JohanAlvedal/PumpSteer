@@ -656,3 +656,70 @@ def test_entities_publish_only_advisory_requests():
     assert block.extra_state_attributes["physical_state_confirmed"] is False
     assert block.entity_id == "binary_sensor.pumpsteer_dhw_block_requested"
     assert len(sensor_entities(coordinator, entry)) == 4
+
+
+def test_interrupted_source_change_rejects_old_model_payloads():
+    hass, entry, _ = _runtime({}, {"hot_water_temperature_entity": "sensor.old"})
+    old = HotWaterCoordinator(hass, entry)
+    now = datetime.now(timezone.utc)
+    old.thermal_model.add_observation(now.timestamp(), 52.0)
+    old.usage_model.add_observation(
+        timestamp=now.timestamp(),
+        temperature=52.0,
+        local_datetime=now,
+        heating_active=False,
+    )
+    asyncio.run(old.async_shutdown())
+    entry.options["hot_water_temperature_entity"] = "sensor.new"
+    new = HotWaterCoordinator(hass, entry)
+    asyncio.run(new.async_initialize())
+    asyncio.run(new._save_safety())
+    restarted = HotWaterCoordinator(hass, entry)
+    asyncio.run(restarted.async_initialize())
+    assert restarted.thermal_model.observation_count == 0
+    assert restarted.usage_model.as_dict()["samples"] == []
+
+
+def test_unload_during_options_startup_prevents_late_publication(monkeypatch):
+    async def scenario():
+        hass, entry, _ = _runtime(
+            {},
+            {
+                "hot_water_enabled": True,
+                "hot_water_hygiene_entity": "binary_sensor.hygiene",
+            },
+        )
+        started, resume = asyncio.Event(), asyncio.Event()
+
+        async def pause(self):
+            started.set()
+            await resume.wait()
+
+        async def sync(*args, **kwargs):
+            pass
+
+        async def unload(*args):
+            return True
+
+        monkeypatch.setattr(HotWaterCoordinator, "async_initialize", pause)
+        monkeypatch.setattr(pumpsteer, "_async_sync_panel", sync)
+        runtime = {
+            "hot_water_transition_lock": asyncio.Lock(),
+            "hot_water_options": (False, "", "", ""),
+        }
+        added = []
+        runtime["hot_water_adders"] = {"sensor": added.extend}
+        hass.data = {"pumpsteer": {entry.entry_id: runtime}}
+        hass.config_entries = SimpleNamespace(async_unload_platforms=unload)
+        startup = asyncio.create_task(pumpsteer._async_options_updated(hass, entry))
+        await started.wait()
+        coordinator = runtime["hot_water"]
+        stop = asyncio.create_task(pumpsteer.async_unload_entry(hass, entry))
+        await asyncio.sleep(0)
+        resume.set()
+        await startup
+        assert await stop
+        assert not added
+        assert coordinator._hygiene_unsub is None
+
+    asyncio.run(scenario())

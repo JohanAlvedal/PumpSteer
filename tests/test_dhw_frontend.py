@@ -84,6 +84,9 @@ assert.match(panel.shadowRoot.innerHTML, /Temperaturen och prognosen/);
 assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
 assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_hygiene_entity/);
 
+panel._hass.states["sensor.pumpsteer_dhw_status"].attributes = {reason: "waiting_for_planned_precharge_window", explanation: "Waiting for the planned precharge window."};
+panel._renderHotWater();
+assert.match(panel.shadowRoot.innerHTML, /Waiting for the planned precharge window/);
 panel._hass.user.is_admin = false;
 panel._renderHotWater();
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera varmvattenoptimering/);

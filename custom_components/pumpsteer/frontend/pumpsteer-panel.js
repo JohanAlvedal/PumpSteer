@@ -72,6 +72,7 @@ const TEXT = {
         fail_open_missing_temperature: "Temperaturgivaren saknas eller ger inget tillförlitligt värde.",
         invalid_price_data: "Elprislistan är otillgänglig eller ogiltig.",
         insufficient_confidence: "Tankens värmeförluster behöver mer inlärningsdata.",
+        production_signal_unavailable: "Produktionssignalen saknas eller är otillförlitlig.",
         production_active: "Värmepumpen producerar redan varmvatten.",
         safe_to_hold_for_price_plan: "Temperaturen och prognosen tillåter väntan till ett billigare pris.",
         selected_price_window_active: "En planerad period med lägre elpris pågår.",
@@ -333,7 +334,12 @@ const TEXT = {
       reason: "Decision reason", reasonFallback: "Normal production is allowed for safety.",
       simulation: "Planning values are estimates, not measured savings.",
       states: { off: "Off", fallback: "Safe fallback", protecting: "Comfort protection", holding: "Waiting for a lower price", preheating: "Preheating suggested", heating: "Heating allowed", learning: "Learning", allowing: "Normal operation" },
-      reasons: {},
+      reasons: {
+        production_signal_unavailable: "The configured production signal is unavailable or unreliable.",
+        hygiene_signal_unavailable: "The configured hygiene signal is unavailable or unreliable.",
+        invalid_temperature: "The tank temperature is missing or unreliable.",
+        invalid_price_data: "The current price list is missing or invalid.",
+      },
     },
     debugTab: "Diagnostics / Debug",
     debugIntro: "Live status and decision inputs from PumpSteer. Read-only information that does not affect the heat pump.",
@@ -1158,9 +1164,7 @@ class PumpSteerPanel extends HTMLElement {
     const remaining = num(this._state("dhw_remaining")?.state);
     const confidence = num(this._state("dhw_confidence")?.state);
     const reason = attrs.reason || "";
-    const explanation = this._t === TEXT.sv
-      ? t.reasons[reason] || t.reasonFallback
-      : attrs.explanation || t.reasonFallback;
+    const explanation = t.reasons[reason] || attrs.explanation || reason || t.unknown;
     const next = attrs.next_charge && !Number.isNaN(Date.parse(attrs.next_charge))
       ? this._time(attrs.next_charge) : t.unknown;
     const warnings = safety?.attributes?.warnings || [];

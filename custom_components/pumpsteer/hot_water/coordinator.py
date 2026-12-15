@@ -253,14 +253,22 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             thermal = await self._thermal_store.async_load()
             usage = await self._usage_store.async_load()
             safety = await self._safety_store.async_load()
-            source = self._config().get(TEMPERATURE_ENTITY)
+            source = self._source_entity
             source_matches = (
                 isinstance(safety, dict) and safety.get("source_entity") == source
             )
             if source_matches:
                 now = dt_util.utcnow().timestamp()
-                self.thermal_model.restore(thermal, now=now)
-                self.usage_model.restore(usage, now=now)
+                for model, payload in (
+                    (self.thermal_model, thermal),
+                    (self.usage_model, usage),
+                ):
+                    if (
+                        source
+                        and isinstance(payload, dict)
+                        and payload.get("source_entity") == source
+                    ):
+                        model.restore(payload, now=now)
             if source_matches and _valid_safety_state(safety.get("supervisor")):
                 self.safety.restore(safety["supervisor"])
                 self.charge.restore(safety.get("charge"))
@@ -290,10 +298,18 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await super().async_shutdown()
         try:
             await self._save_safety()
-            await self._thermal_store.async_save(self.thermal_model.as_dict())
-            await self._usage_store.async_save(self.usage_model.as_dict())
+            await self._save_models()
         except Exception:
             _LOGGER.exception("Hot water state could not be saved on shutdown")
+
+    async def _save_models(self) -> None:
+        for store, model in (
+            (self._thermal_store, self.thermal_model),
+            (self._usage_store, self.usage_model),
+        ):
+            await store.async_save(
+                {**model.as_dict(), "source_entity": self._source_entity}
+            )
 
     async def _save_safety(self) -> None:
         self._safety_dirty = True
@@ -682,8 +698,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if (thermal_added or usage_added) and (
             self._last_save is None or now - self._last_save >= STORAGE_SAVE_INTERVAL
         ):
-            await self._thermal_store.async_save(self.thermal_model.as_dict())
-            await self._usage_store.async_save(self.usage_model.as_dict())
+            await self._save_models()
             self._last_save = now
         self._last_intent = output.intent
         return {

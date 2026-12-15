@@ -1,5 +1,16 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 final advisory field-test review
+
+Both independent findings on 88504fd reproduced before correction. Each
+thermal and usage payload now carries its own source identity. Entry unload
+invalidates pending startup and shares the options transition lock. The
+Swedish panel uses the actual decision explanation for untranslated reasons.
+Local verification: 178 DHW tests and 1,108 full-suite tests, Ruff lint and
+format, Node syntax and frontend tests passed. Observe the first tank cycles
+with all physical DHW outputs disconnected. Owner merge review is pending.
+
+
 ## PR #314 integration with main
 
 Integrated main at 61a1f24, including #312 and #313. Only this status
