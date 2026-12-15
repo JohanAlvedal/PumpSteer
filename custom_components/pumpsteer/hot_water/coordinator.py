@@ -473,7 +473,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         prices = read_validated_prices(self.hass, config, now_local)
         plan = plan_price_window(
-            now=now_local,
+            now=now,
             current_temperature=temperature,
             comfort_minimum=thresholds.comfort_minimum,
             normal_target=thresholds.normal_target,
@@ -493,7 +493,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             minimum_confidence=_MIN_CONFIDENCE,
         )
         horizon = optimize_horizon(
-            now=now_local,
+            now=now,
             current_temperature=temperature,
             comfort_minimum=thresholds.comfort_minimum,
             normal_target=thresholds.normal_target,
@@ -511,7 +511,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             holding=self._last_intent == "hold",
         )
         shadow = self._shadow(
-            now_local,
+            now,
             temperature,
             thermal,
             thresholds,
@@ -602,7 +602,11 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 normal_target=thresholds.normal_target,
                 hold_minutes=supervised.hold_minutes,
                 max_hold_hours=self.safety.max_hold_hours,
-                next_charge=plan.next_charge,
+                next_charge=(
+                    plan.next_charge.astimezone(now_local.tzinfo)
+                    if plan.next_charge
+                    else None
+                ),
                 thermal_confidence=thermal.loss_confidence,
                 minimum_confidence=_MIN_CONFIDENCE,
             ),

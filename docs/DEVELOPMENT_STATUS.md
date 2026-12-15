@@ -1,5 +1,13 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 stabilization — Step B UTC price planning
+
+2026-12-15 · `feat/optional-hot-water-optimization` · local verification
+
+- DHW price slots, window selection, horizon decisions, and shadow simulation now compare unambiguous UTC instants. Local calendar time remains in usage profiles and display. Both repeated autumn hours and the spring gap are covered for hourly and 15-minute prices, including negative values.
+- The three DST reproduction tests now pass without expected-failure markers. Step B targeted verification: 82 passed, 6 expected failures. Ruff lint and diff checks passed; the changed files were formatted. House price logic was read but not modified; its current slot index already uses elapsed timestamp minutes.
+- The next step is isolating DHW option changes from the house integration lifecycle. No house control algorithm or physical output was changed.
+
 ## PR #314 stabilization — Step A safety chain
 
 2026-12-15 · `feat/optional-hot-water-optimization` · local verification

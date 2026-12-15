@@ -85,19 +85,20 @@ def read_validated_prices(
 
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     start_timestamp = midnight.timestamp()
+    now_utc = now.astimezone(timezone.utc)
     all_prices = today_prices + (tomorrow_prices or [])
     slots = []
     current_price = None
     for index, price in enumerate(all_prices):
         slot_start = datetime.fromtimestamp(
             start_timestamp + index * interval * 60, tz=timezone.utc
-        ).astimezone(now.tzinfo)
+        )
         slot_end = datetime.fromtimestamp(
             start_timestamp + (index + 1) * interval * 60, tz=timezone.utc
-        ).astimezone(now.tzinfo)
-        if slot_start <= now < slot_end:
+        )
+        if slot_start <= now_utc < slot_end:
             current_price = price
-        if slot_end > now:
+        if slot_end > now_utc:
             slots.append(PriceSlot(slot_start, slot_end, price))
     return ValidatedPrices(
         tuple(slots),

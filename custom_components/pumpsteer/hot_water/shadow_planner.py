@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 STEP_MINUTES = 15
@@ -97,11 +97,17 @@ def simulate(
     horizon_hours: float = DEFAULT_HORIZON_HOURS,
 ) -> ShadowResult | None:
     """Simulate both strategies; None when prices do not cover the horizon."""
+    now = now.astimezone(timezone.utc)
+    hold_until = hold_until.astimezone(timezone.utc) if hold_until else None
+    window_start = window_start.astimezone(timezone.utc) if window_start else None
+    window_end = window_end.astimezone(timezone.utc) if window_end else None
     horizon_end = now + timedelta(hours=horizon_hours)
-    covered = [slot for slot in price_slots if slot.end > now]
+    covered = [slot for slot in price_slots if slot.end.astimezone(timezone.utc) > now]
     if not covered:
         return None
-    horizon_end = min(horizon_end, max(slot.end for slot in covered))
+    horizon_end = min(
+        horizon_end, max(slot.end.astimezone(timezone.utc) for slot in covered)
+    )
     if horizon_end - now < timedelta(hours=1):
         return None
 
@@ -216,7 +222,11 @@ def _run(
 
 def _price_at(slots: Sequence[_PriceSlot], moment: datetime) -> float:
     for slot in slots:
-        if slot.start <= moment < slot.end:
+        if (
+            slot.start.astimezone(timezone.utc)
+            <= moment
+            < slot.end.astimezone(timezone.utc)
+        ):
             return slot.price
     return slots[-1].price
 
@@ -228,6 +238,7 @@ def _demand_in_step(
 ) -> float:
     """Spread each hourly expected drop evenly over its steps."""
     for bucket in demand:
-        if bucket.start <= moment < bucket.start + timedelta(hours=1):
+        bucket_start = bucket.start.astimezone(timezone.utc)
+        if bucket_start <= moment < bucket_start + timedelta(hours=1):
             return bucket.expected_drop_c * (step / timedelta(hours=1))
     return 0.0

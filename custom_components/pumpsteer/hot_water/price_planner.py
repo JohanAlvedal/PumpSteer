@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
 from statistics import median
 from typing import Any
 
@@ -54,6 +54,7 @@ def extract_price_slots(
 ) -> tuple[PriceSlot, ...]:
     """Extract future price slots from common Home Assistant price attributes."""
     slots: list[PriceSlot] = []
+    now_utc = now.astimezone(timezone.utc)
 
     for key in ("raw_today", "raw_tomorrow"):
         value = attributes.get(key)
@@ -75,9 +76,9 @@ def extract_price_slots(
                 slots.extend(_parse_dated_items(value))
 
     unique: dict[tuple[datetime, datetime], PriceSlot] = {}
-    horizon = now + timedelta(hours=MAX_PRICE_HORIZON_HOURS)
+    horizon = now_utc + timedelta(hours=MAX_PRICE_HORIZON_HOURS)
     for slot in slots:
-        if slot.end <= now or slot.start >= horizon:
+        if slot.end <= now_utc or slot.start >= horizon:
             continue
         unique[(slot.start, slot.end)] = slot
 
@@ -100,6 +101,15 @@ def plan_price_window(
     start_delay_minutes: float = 0.0,
 ) -> PricePlan:
     """Build a conservative advisory plan without issuing control commands."""
+    now = now.astimezone(timezone.utc)
+    price_slots = tuple(
+        PriceSlot(
+            slot.start.astimezone(timezone.utc),
+            slot.end.astimezone(timezone.utc),
+            slot.price,
+        )
+        for slot in price_slots
+    )
     if current_temperature is None:
         return _empty_plan(
             "unavailable",
@@ -375,6 +385,16 @@ def _cheapest_contiguous_window(
     required_minutes: float,
 ) -> tuple[datetime, datetime, float] | None:
     """Find the cheapest contiguous window that fits before the deadline."""
+    now = now.astimezone(timezone.utc)
+    deadline = deadline.astimezone(timezone.utc)
+    slots = tuple(
+        PriceSlot(
+            slot.start.astimezone(timezone.utc),
+            slot.end.astimezone(timezone.utc),
+            slot.price,
+        )
+        for slot in slots
+    )
     required_seconds = max(60.0, required_minutes * 60)
     best: tuple[float, datetime, datetime] | None = None
 
@@ -447,7 +467,13 @@ def _parse_dated_items(items: list[Any]) -> list[PriceSlot]:
             end = start + timedelta(hours=1)
         if end <= start:
             continue
-        slots.append(PriceSlot(start=start, end=end, price=price))
+        slots.append(
+            PriceSlot(
+                start=start.astimezone(timezone.utc),
+                end=end.astimezone(timezone.utc),
+                price=price,
+            )
+        )
     return slots
 
 
@@ -463,23 +489,29 @@ def _parse_numeric_day(
         return []
 
     count = len(prices)
-    if count == 24:
+    local_date = now.date() + timedelta(days=day_offset)
+    local_midnight = datetime.combine(local_date, time.min, tzinfo=now.tzinfo)
+    next_midnight = datetime.combine(
+        local_date + timedelta(days=1), time.min, tzinfo=now.tzinfo
+    )
+    expected_minutes = int(next_midnight.timestamp() - local_midnight.timestamp()) // 60
+    if count in {23, 24, 25} and count * 60 == expected_minutes:
         interval_minutes = 60
-    elif count in {92, 96, 100}:
+    elif count in {92, 96, 100} and count * 15 == expected_minutes:
         interval_minutes = 15
     else:
         return []
 
-    local_midnight = (now + timedelta(days=day_offset)).replace(
-        hour=0,
-        minute=0,
-        second=0,
-        microsecond=0,
-    )
+    start_timestamp = local_midnight.timestamp()
     return [
         PriceSlot(
-            start=local_midnight + timedelta(minutes=index * interval_minutes),
-            end=local_midnight + timedelta(minutes=(index + 1) * interval_minutes),
+            start=datetime.fromtimestamp(
+                start_timestamp + index * interval_minutes * 60, timezone.utc
+            ),
+            end=datetime.fromtimestamp(
+                start_timestamp + (index + 1) * interval_minutes * 60,
+                timezone.utc,
+            ),
             price=float(price),
         )
         for index, price in enumerate(prices)

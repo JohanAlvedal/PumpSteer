@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from math import isfinite, prod
 from statistics import median
 from typing import Any
@@ -325,7 +325,9 @@ class DhwUsageModel:
         expected_usage_drop: float | None = None
 
         for offset in range(PROFILE_HORIZON_HOURS):
-            target = now_local + timedelta(hours=offset)
+            target = (
+                now_local.astimezone(timezone.utc) + timedelta(hours=offset)
+            ).astimezone(now_local.tzinfo)
             day_type = self._day_type(target)
             hour = target.hour
             probability = self._apply_occupancy(
@@ -419,7 +421,9 @@ class DhwUsageModel:
         """Return an explainable demand forecast for an arbitrary horizon."""
         forecast: list[UsageForecastBucket] = []
         for offset in range(max(1, hours)):
-            target = now_local + timedelta(hours=offset)
+            target = (
+                now_local.astimezone(timezone.utc) + timedelta(hours=offset)
+            ).astimezone(now_local.tzinfo)
             day_type = self._day_type(target)
             probability = self._apply_occupancy(
                 self._bucket_probability(day_type, target.hour),

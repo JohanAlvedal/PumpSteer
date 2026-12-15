@@ -23,6 +23,7 @@ from custom_components.pumpsteer.hot_water.horizon_optimizer import HorizonDecis
 from custom_components.pumpsteer.hot_water.price_planner import (
     PriceSlot,
     _cheapest_contiguous_window,
+    extract_price_slots,
 )
 from custom_components.pumpsteer.hot_water.price_source import read_validated_prices
 from custom_components.pumpsteer.hot_water.safety import DhwSafetySupervisor
@@ -52,7 +53,6 @@ def _runtime(states, options=None):
     return hass, entry
 
 
-@pytest.mark.xfail(strict=True, reason="First repeated hour uses the second hour price")
 def test_first_fallback_hour_uses_its_own_price():
     zone = ZoneInfo("Europe/Stockholm")
     midnight = datetime(2026, 10, 25, tzinfo=zone)
@@ -79,7 +79,6 @@ def test_first_fallback_hour_uses_its_own_price():
     assert prices.slots[0].price == 2
 
 
-@pytest.mark.xfail(strict=True, reason="Fold-aware elapsed time is not used")
 def test_fallback_window_can_use_first_repeated_hour():
     zone = ZoneInfo("Europe/Stockholm")
     first_start = datetime(2026, 10, 25, 2, fold=0, tzinfo=zone)
@@ -93,7 +92,6 @@ def test_fallback_window_can_use_first_repeated_hour():
     assert window is not None
 
 
-@pytest.mark.xfail(strict=True, reason="Spring gap is counted as elapsed time")
 def test_spring_window_does_not_invent_an_extra_hour():
     zone = ZoneInfo("Europe/Stockholm")
     start = datetime(2026, 3, 29, 1, 30, tzinfo=zone)
@@ -105,6 +103,92 @@ def test_spring_window_does_not_invent_an_extra_hour():
         required_minutes=90,
     )
     assert window is None
+
+
+@pytest.mark.parametrize(
+    ("minute_interval", "fold", "expected_index"),
+    [(60, 0, 2), (60, 1, 3), (15, 0, 9), (15, 1, 13)],
+)
+def test_fallback_price_periods_remain_distinct(minute_interval, fold, expected_index):
+    zone = ZoneInfo("Europe/Stockholm")
+    midnight = datetime(2026, 10, 25, tzinfo=zone)
+    count = 25 * 60 // minute_interval
+    items = []
+    for index in range(count):
+        start = datetime.fromtimestamp(
+            midnight.timestamp() + index * minute_interval * 60, timezone.utc
+        )
+        items.append(
+            {
+                "start": start.astimezone(zone).isoformat(),
+                "end": (start + timedelta(minutes=minute_interval))
+                .astimezone(zone)
+                .isoformat(),
+                "value": -1.0 if index == expected_index else float(index),
+            }
+        )
+    now = datetime(2026, 10, 25, 2, 15, fold=fold, tzinfo=zone)
+    hass, _ = _runtime({"sensor.price": _state("-1", {"raw_today": items})})
+
+    prices = read_validated_prices(
+        hass, {"electricity_price_entity": "sensor.price"}, now
+    )
+    assert prices.current_price == -1.0
+    assert prices.slots[0].start.utcoffset() == timedelta(0)
+    assert prices.slots[0].price == -1.0
+
+
+@pytest.mark.parametrize("minute_interval", [60, 15])
+def test_spring_price_periods_have_real_elapsed_duration(minute_interval):
+    zone = ZoneInfo("Europe/Stockholm")
+    midnight = datetime(2026, 3, 29, tzinfo=zone)
+    count = 23 * 60 // minute_interval
+    items = []
+    for index in range(count):
+        start = datetime.fromtimestamp(
+            midnight.timestamp() + index * minute_interval * 60, timezone.utc
+        )
+        items.append(
+            {
+                "start": start.astimezone(zone).isoformat(),
+                "end": (start + timedelta(minutes=minute_interval))
+                .astimezone(zone)
+                .isoformat(),
+                "value": float(index),
+            }
+        )
+    now = datetime(2026, 3, 29, 1, 30, tzinfo=zone)
+    hass, _ = _runtime({"sensor.price": _state("1", {"raw_today": items})})
+
+    prices = read_validated_prices(
+        hass, {"electricity_price_entity": "sensor.price"}, now
+    )
+    assert prices.current_price is not None
+    assert all(
+        (slot.end - slot.start) == timedelta(minutes=minute_interval)
+        for slot in prices.slots
+    )
+
+
+@pytest.mark.parametrize(
+    ("day", "count", "minute_interval"),
+    [
+        (datetime(2026, 3, 29), 23, 60),
+        (datetime(2026, 3, 29), 92, 15),
+        (datetime(2026, 10, 25), 25, 60),
+        (datetime(2026, 10, 25), 100, 15),
+    ],
+)
+def test_numeric_price_days_use_actual_dst_length(day, count, minute_interval):
+    zone = ZoneInfo("Europe/Stockholm")
+    now = day.replace(hour=0, tzinfo=zone)
+    slots = extract_price_slots(
+        now=now,
+        attributes={"today": [-0.5] * count},
+    )
+    assert len(slots) == count
+    assert slots[-1].end - slots[0].start == timedelta(minutes=count * minute_interval)
+    assert all(slot.price == -0.5 for slot in slots)
 
 
 @pytest.mark.xfail(strict=True, reason="Coordinator samples a retained state again")

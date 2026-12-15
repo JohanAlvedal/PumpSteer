@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from importlib import import_module
 from typing import Any
 
@@ -160,7 +160,9 @@ class DhwDemandPredictor:
         occupancy_factor = AWAY_PROBABILITY_FACTOR if occupancy is False else 1.0
 
         for offset in range(max(1, hours)):
-            target = now_local + timedelta(hours=offset)
+            target = (
+                now_local.astimezone(timezone.utc) + timedelta(hours=offset)
+            ).astimezone(now_local.tzinfo)
             weekday = target.weekday()
             features = [
                 [
