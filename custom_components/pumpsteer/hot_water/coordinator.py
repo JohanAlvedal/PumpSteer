@@ -18,10 +18,12 @@ from homeassistant.util import dt as dt_util
 
 from .autonomy_model import estimate_autonomy
 from .capability_model import estimate_safe_margin
+from .chart import build_plan_snapshot
 from .const import (
     MAX_TEMPERATURE_C,
     MIN_TEMPERATURE_C,
     HYGIENE_ENTITY,
+    PRODUCTION_ACTIVE_THRESHOLD_W,
     PRODUCTION_ENTITY,
     STORAGE_SAVE_INTERVAL,
     STORAGE_VERSION,
@@ -162,7 +164,7 @@ def _production(state: Any, now: datetime | None = None) -> bool | None:
         return None
     if not isfinite(value):
         return None
-    return value * (1000 if unit == "kw" else 1) > 50
+    return value * (1000 if unit == "kw" else 1) > PRODUCTION_ACTIVE_THRESHOLD_W
 
 
 def _hygiene_status(state: Any, now: datetime, configured: bool) -> str:
@@ -243,6 +245,8 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._hygiene_unsub: Any = None
         self._last_wall_time: float | None = None
         self._last_monotonic_time: float | None = None
+        # Read-only copy of the latest calculation for the panel charts.
+        self.chart_snapshot: dict[str, Any] | None = None
 
     def _config(self) -> dict[str, Any]:
         return {**self.entry.data, **self.entry.options}
@@ -446,7 +450,35 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             window_start=plan.next_charge,
             window_end=plan.charge_end,
             window_target=plan.planned_target,
+            trace=True,
         )
+
+    def _record_chart_snapshot(self, **kwargs: Any) -> None:
+        """Keep an observational copy for charts; never affect a decision."""
+        try:
+            output = kwargs["output"]
+            hold_until = None
+            if output.block:
+                # Same hold horizon that the shadow simulation assumes.
+                hold_until = kwargs["plan"].next_charge or kwargs["now"] + timedelta(
+                    hours=self.safety.max_hold_hours
+                )
+            config = kwargs.pop("config")
+            price_entity = config.get("electricity_price_entity")
+            price_state = self.hass.states.get(price_entity) if price_entity else None
+            self.chart_snapshot = build_plan_snapshot(
+                **kwargs,
+                min_confidence=_MIN_CONFIDENCE,
+                hold_until=hold_until,
+                price_unit=(
+                    price_state.attributes.get("unit_of_measurement")
+                    if price_state is not None
+                    else None
+                ),
+            )
+        except Exception:
+            _LOGGER.debug("Hot water chart snapshot failed", exc_info=True)
+            self.chart_snapshot = None
 
     async def _async_update_data(self) -> dict[str, Any]:
         if not self._active:
@@ -701,6 +733,17 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._save_models()
             self._last_save = now
         self._last_intent = output.intent
+        self._record_chart_snapshot(
+            now=now,
+            thresholds=thresholds,
+            temperature=temperature,
+            confidence=thermal.loss_confidence,
+            prices=prices,
+            plan=plan,
+            shadow=shadow,
+            output=output,
+            config=config,
+        )
         return {
             "block": output.block,
             "extra_hot_water": output.extra_hot_water,

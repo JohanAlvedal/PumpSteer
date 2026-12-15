@@ -12,3 +12,5 @@ STORAGE_VERSION = 1
 STORAGE_SAVE_INTERVAL = timedelta(minutes=15)
 MIN_TEMPERATURE_C = 0.0
 MAX_TEMPERATURE_C = 95.0
+# Measured DHW production power above this value counts as active production.
+PRODUCTION_ACTIVE_THRESHOLD_W = 50.0

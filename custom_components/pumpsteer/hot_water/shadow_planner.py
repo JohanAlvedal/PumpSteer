@@ -48,6 +48,16 @@ class StrategyResult:
 
 
 @dataclass(frozen=True, slots=True)
+class TraceStep:
+    """One simulated step, recorded only for read-only visualization."""
+
+    start: datetime
+    end: datetime
+    temperature: float
+    heating: bool
+
+
+@dataclass(frozen=True, slots=True)
 class ShadowResult:
     """Comparison of normal operation and WaterSteer's plan."""
 
@@ -55,6 +65,8 @@ class ShadowResult:
     optimized: StrategyResult
     horizon_hours: float
     mean_price: float
+    normal_trace: tuple[TraceStep, ...] = ()
+    optimized_trace: tuple[TraceStep, ...] = ()
 
     @property
     def saving_percent(self) -> float | None:
@@ -95,8 +107,13 @@ def simulate(
     window_end: datetime | None,
     window_target: float | None,
     horizon_hours: float = DEFAULT_HORIZON_HOURS,
+    trace: bool = False,
 ) -> ShadowResult | None:
-    """Simulate both strategies; None when prices do not cover the horizon."""
+    """Simulate both strategies; None when prices do not cover the horizon.
+
+    ``trace`` only records the per-step temperatures that the simulation
+    already computes. It never changes the simulated result.
+    """
     now = now.astimezone(timezone.utc)
     hold_until = hold_until.astimezone(timezone.utc) if hold_until else None
     window_start = window_start.astimezone(timezone.utc) if window_start else None
@@ -111,6 +128,8 @@ def simulate(
     if horizon_end - now < timedelta(hours=1):
         return None
 
+    normal_trace: list[TraceStep] | None = [] if trace else None
+    optimized_trace: list[TraceStep] | None = [] if trace else None
     normal = _run(
         name="normal",
         now=now,
@@ -121,6 +140,7 @@ def simulate(
         demand=demand,
         hold_until=None,
         window=None,
+        trace=normal_trace,
     )
     window = (
         (window_start, window_end, window_target)
@@ -139,12 +159,15 @@ def simulate(
         demand=demand,
         hold_until=hold_until,
         window=window,
+        trace=optimized_trace,
     )
     return ShadowResult(
         normal=normal,
         optimized=optimized,
         horizon_hours=(horizon_end - now).total_seconds() / 3600,
         mean_price=sum(slot.price for slot in covered) / len(covered),
+        normal_trace=tuple(normal_trace or ()),
+        optimized_trace=tuple(optimized_trace or ()),
     )
 
 
@@ -159,6 +182,7 @@ def _run(
     demand: Sequence[_DemandBucket],
     hold_until: datetime | None,
     window: tuple[datetime, datetime, float] | None,
+    trace: list[TraceStep] | None = None,
 ) -> StrategyResult:
     step = timedelta(minutes=STEP_MINUTES)
     step_hours = STEP_MINUTES / 60
@@ -173,6 +197,7 @@ def _run(
     delay_left = 0.0
 
     while cursor < end:
+        gained = False
         price = _price_at(price_slots, cursor)
         in_window = window is not None and window[0] <= cursor < window[1]
         holding = (
@@ -206,9 +231,12 @@ def _run(
             temp += gain
             cost += gain * price
             heated_hours += step_hours
+            gained = True
         temp -= tank.loss_c_per_hour(temp) * step_hours
         temp -= _demand_in_step(demand, cursor, step)
         lowest = min(lowest, temp)
+        if trace is not None:
+            trace.append(TraceStep(cursor, cursor + step, temp, gained))
         cursor += step
 
     return StrategyResult(

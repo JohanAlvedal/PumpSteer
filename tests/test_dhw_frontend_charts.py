@@ -1,0 +1,36 @@
+"""Run the browser-free hot water tab checks (form stability and charts)."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+CHECK = Path(__file__).resolve().parent / "dhw_panel_check.mjs"
+
+SCENARIOS = [
+    "form_stays_mounted",
+    "save_and_reset",
+    "loading_and_non_admin",
+    "plan_learning",
+    "plan_ready",
+    "plan_quarter_prices_with_gap",
+    "plan_short_coverage",
+    "plan_dst",
+    "history",
+    "history_missing_and_source_change",
+    "production_kw_threshold",
+    "plan_fallback",
+]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required")
+@pytest.mark.parametrize("scenario", SCENARIOS)
+def test_hot_water_tab(scenario):
+    result = subprocess.run(
+        ["node", str(CHECK), scenario],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout

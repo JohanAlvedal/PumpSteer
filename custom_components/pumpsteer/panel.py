@@ -93,6 +93,26 @@ def _ws_entities(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "pumpsteer/hot_water/plan", vol.Required("entry_id"): str}
+)
+@callback
+def _ws_hot_water_plan(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Return read-only hot water chart data; never changes a decision."""
+    entry = _source_entry(hass, connection, msg)
+    if entry is None:
+        return
+    from homeassistant.util import dt as dt_util
+
+    from .hot_water.chart import plan_payload
+    from .hot_water.coordinator import _THRESHOLDS
+
+    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    connection.send_result(
+        msg["id"], plan_payload(runtime, entry, _THRESHOLDS, dt_util.utcnow())
+    )
+
+
 def _source_entry(hass: HomeAssistant, connection, msg: dict[str, Any]):
     """Resolve only a PumpSteer entry; fail closed for unknown entries."""
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
@@ -270,6 +290,7 @@ async def async_sync_panel(
             websocket_api.async_register_command(hass, _ws_sensor_config_save)
             websocket_api.async_register_command(hass, _ws_config_get)
             websocket_api.async_register_command(hass, _ws_config_save)
+            websocket_api.async_register_command(hass, _ws_hot_water_plan)
             state["ws"] = True
         js_file = Path(__file__).parent / "frontend" / "pumpsteer-panel.js"
         mtime = await hass.async_add_executor_job(_file_mtime, js_file)

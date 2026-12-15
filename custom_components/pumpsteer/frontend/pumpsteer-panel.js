@@ -66,6 +66,35 @@ const TEXT = {
       advisory: "Rådgivande läge: en ON-signal är endast en begäran, inte bekräftad fysisk blockering.",
       reason: "Beslutsskäl", reasonFallback: "Normal produktion tillåts för säkerhets skull.",
       simulation: "Planeringsvärden är uppskattningar, inte uppmätta besparingar.",
+      planTitle: "Varmvattenplan", planSub: "Validerade elpriser, temperaturgränser och planerad uppvärmning framåt.",
+      historyTitle: "Varmvattenhistorik", historySub: "Uppmätt tanktemperatur, varmvattenproduktion och tidigare rådgivande begäranden.",
+      planError: "Kunde inte hämta varmvattenplanen.", historyError: "Kunde inte hämta historik från Home Assistant.",
+      chartDisabled: "Varmvattenoptimeringen är avstängd.",
+      planWaiting: "Väntar på varmvattenmodulens första beräkning.",
+      planFallback: "Optimeringen är pausad och normal produktion tillåts. Ingen plan visas",
+      forecastLearning: "Temperaturprognosen visas när modellens konfidens når {min} % (nu {now} %). Fram till dess visas bara uppmätta värden, gränser och elpriser.",
+      forecastReasons: {
+        model_not_learned: "Tankens uppvärmnings- och förlusttakt är inte inlärda än. Ingen temperaturprognos visas.",
+        temperature_unavailable: "Ingen giltig tanktemperatur. Ingen temperaturprognos visas.",
+        prices_unavailable: "Inga validerade framtida elpriser. Ingen temperaturprognos visas.",
+        stale: "Senaste beräkningen är äldre än fem minuter. Prognosen döljs tills en ny beräkning finns.",
+      },
+      noPrices: "Inga validerade framtida elpriser finns.", priceCoverage: "Validerade elpriser finns till {time}.",
+      priceLane: "Elpris", tankLane: "Tanktemperatur", productionLane: "Varmvattenproduktion", advisoryLane: "Rådgivande begäranden",
+      thAbsolute: "Absolut min", thComfort: "Komfortmin", thNormal: "Normalt mål", thPrecharge: "Förladdning",
+      measured: "Uppmätt", measuredNow: "Uppmätt nu", forecast: "Prognos (simulering)", baseline: "Utan optimering (simulering)",
+      predictedHeating: "Simulerad uppvärmning", plannedHeating: "Föreslaget uppvärmningsfönster", plannedShort: "Uppvärmning",
+      holdRequested: "Aktuell blockeringsbegäran (rådgivande)", holdShort: "Blockering begärs",
+      currentRequest: "Aktuell begäran", requestBlock: "Blockering (rådgivande)", requestExtra: "Extra varmvatten (rådgivande)", requestNone: "Ingen",
+      none: "Ingen planerad", now: "Nu", noValue: "inget värde",
+      planFootnote: "Prognos och fönster är simuleringar med samma antaganden som planeraren. Blockering är en begäran, inte en bekräftad fysisk åtgärd.",
+      historyFootnote: "Uppmätta värden från Home Assistants historik. Luckor betyder att värden saknades. Begäranden är rådgivande, inte reläets status.",
+      noTankHistory: "Ingen historik för tanktemperaturen i perioden.", noTankSensor: "Ingen temperaturgivare vald.",
+      noProductionHistory: "Ingen historik för produktionssignalen i perioden.",
+      productionActive: "Produktion aktiv", activeThreshold: "Aktiv-gräns",
+      blockHistory: "Blockering begärd", extraHistory: "Extra varmvatten begärt", hygieneHistory: "Hygienprogram",
+      lastProduction: "Senaste produktionsstart", riseRate: "Uppvärmning", coolRate: "Avsvalning efteråt",
+      blockPrice: "Snittpris under blockering", avgPrice: "snittpris i perioden",
       states: { off: "Av", fallback: "Säkert normalläge", protecting: "Komfortskydd", holding: "Väntar på lägre pris", preheating: "Förvärmning föreslås", heating: "Uppvärmning tillåts", learning: "Lär sig", allowing: "Normal drift" },
       reasons: {
         invalid_temperature: "Temperaturgivaren saknas eller ger inget tillförlitligt värde.",
@@ -333,6 +362,35 @@ const TEXT = {
       advisory: "Advisory mode: ON is only a request, not confirmed physical blocking.",
       reason: "Decision reason", reasonFallback: "Normal production is allowed for safety.",
       simulation: "Planning values are estimates, not measured savings.",
+      planTitle: "Hot Water Plan", planSub: "Validated electricity prices, temperature limits and planned heating ahead.",
+      historyTitle: "Hot Water History", historySub: "Measured tank temperature, hot water production and past advisory requests.",
+      planError: "Could not load the hot water plan.", historyError: "Could not load history from Home Assistant.",
+      chartDisabled: "Hot water optimization is disabled.",
+      planWaiting: "Waiting for the first hot water calculation.",
+      planFallback: "Optimization is paused and normal production is allowed. No plan is shown",
+      forecastLearning: "The temperature forecast appears when model confidence reaches {min} % (now {now} %). Until then only measured values, limits and prices are shown.",
+      forecastReasons: {
+        model_not_learned: "Tank heating and loss rates are not learned yet. No temperature forecast is shown.",
+        temperature_unavailable: "No valid tank temperature. No temperature forecast is shown.",
+        prices_unavailable: "No validated future prices. No temperature forecast is shown.",
+        stale: "The latest calculation is older than five minutes. The forecast is hidden until a new one arrives.",
+      },
+      noPrices: "No validated future electricity prices are available.", priceCoverage: "Validated prices are available until {time}.",
+      priceLane: "Price", tankLane: "Tank temperature", productionLane: "Hot water production", advisoryLane: "Advisory requests",
+      thAbsolute: "Absolute min", thComfort: "Comfort min", thNormal: "Normal target", thPrecharge: "Precharge",
+      measured: "Measured", measuredNow: "Measured now", forecast: "Forecast (simulation)", baseline: "Without optimization (simulation)",
+      predictedHeating: "Simulated heating", plannedHeating: "Suggested heating window", plannedShort: "Heating",
+      holdRequested: "Current block request (advisory)", holdShort: "Block requested",
+      currentRequest: "Current request", requestBlock: "Block (advisory)", requestExtra: "Extra hot water (advisory)", requestNone: "None",
+      none: "None planned", now: "Now", noValue: "no value",
+      planFootnote: "Forecast and window are simulations using the planner's own assumptions. Blocking is a request, not a confirmed physical action.",
+      historyFootnote: "Measured values from Home Assistant history. Gaps mean values were missing. Requests are advisory, not relay state.",
+      noTankHistory: "No tank temperature history in this period.", noTankSensor: "No temperature sensor selected.",
+      noProductionHistory: "No production signal history in this period.",
+      productionActive: "Production active", activeThreshold: "Active limit",
+      blockHistory: "Block requested", extraHistory: "Extra hot water requested", hygieneHistory: "Hygiene program",
+      lastProduction: "Last production start", riseRate: "Heating", coolRate: "Cooling afterwards",
+      blockPrice: "Average price while blocking", avgPrice: "period average",
       states: { off: "Off", fallback: "Safe fallback", protecting: "Comfort protection", holding: "Waiting for a lower price", preheating: "Preheating suggested", heating: "Heating allowed", learning: "Learning", allowing: "Normal operation" },
       reasons: {
         production_signal_unavailable: "The configured production signal is unavailable or unreliable.",
@@ -597,6 +655,23 @@ class PumpSteerPanel extends HTMLElement {
     this._hist = null;
     this._histKey = null;
     this._histLoading = false;
+    // Hot water tab: read-only chart data and in-place live updates.
+    this._hwPlan = null;
+    this._hwPlanEntry = null;
+    this._hwPlanTrigger = null;
+    this._hwPlanFetchedAt = 0;
+    this._hwPlanLoading = false;
+    this._hwPlanError = false;
+    this._hwPlanSeq = 0;
+    this._hwPlanHours = 12;
+    this._hwHist = null;
+    this._hwHistKey = null;
+    this._hwHistLoading = false;
+    this._hwHistSeq = 0;
+    this._hwHistHours = 24;
+    this._hwLive = {};
+    this._hwModels = {};
+    this._hwHoverChart = null;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
     this.shadowRoot.addEventListener("pointermove", (ev) => this._onHover(ev));
     this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
@@ -631,6 +706,7 @@ class PumpSteerPanel extends HTMLElement {
     this._statsTimer = setInterval(() => {
       this._statsKey = null;
       this._histKey = null;
+      this._hwHistKey = null;
       this._scheduleRender();
     }, 5 * 60 * 1000);
   }
@@ -1151,12 +1227,62 @@ class PumpSteerPanel extends HTMLElement {
     }
   }
 
-  _renderHotWater() {
-    const t = this._t.hotWater;
+  _hotWaterEnabledDraft() {
     const entry = this._entries?.[this._entryIndex];
-    const enabled = this._sourceDraft?.hot_water_enabled ?? entry?.hot_water_enabled ?? false;
+    return this._sourceDraft?.hot_water_enabled ?? entry?.hot_water_enabled ?? false;
+  }
+
+  _hotWaterChartsOn() {
+    // Charts follow the saved configuration, not an unsaved checkbox.
+    return this._entries?.[this._entryIndex]?.hot_water_enabled === true;
+  }
+
+  _hotWaterLayoutSignature() {
+    // Only changes that alter the form or page structure may rebuild the DOM.
+    // Live values (temperature, status, charts) are patched in place.
+    return [
+      "hot_water", this._entryIndex, this._narrow, this._hass?.language,
+      this._hass?.user?.is_admin === true, this._hotWaterChartsOn(),
+      this._sourceLoading, this._sourceSaving, JSON.stringify(this._sourceSnapshot),
+      JSON.stringify(this._sourceDraft), JSON.stringify(this._sourceFieldErrors),
+      this._sourceError, this._sourceFeedback, !!this._state("dhw_status"),
+      this._hwPlanHours, this._hwHistHours,
+    ].join("#");
+  }
+
+  _captureFocus() {
+    const el = this.shadowRoot.activeElement;
+    if (!el || !el.id) return null;
+    let start = null;
+    let end = null;
+    try {
+      start = typeof el.selectionStart === "number" ? el.selectionStart : null;
+      end = typeof el.selectionEnd === "number" ? el.selectionEnd : null;
+    } catch (_err) {
+      // Checkboxes and selects have no text selection.
+    }
+    return { id: el.id, start, end };
+  }
+
+  _restoreFocus(focus) {
+    if (!focus) return;
+    const el = this.shadowRoot.querySelector(`#${focus.id}`);
+    if (!el || el.disabled) return;
+    try {
+      el.focus({ preventScroll: true });
+      if (focus.start !== null && typeof el.setSelectionRange === "function") {
+        el.setSelectionRange(focus.start, focus.end ?? focus.start);
+      }
+    } catch (_err) {
+      // Focus restoration is best effort.
+    }
+  }
+
+  _hotWaterStatus() {
+    const t = this._t.hotWater;
     const status = this._state("dhw_status");
-    const attrs = status?.attributes || {};
+    if (!status) return `<p class="muted">${esc(t.unknown)}</p>`;
+    const attrs = status.attributes || {};
     const block = this._state("dhw_block_requested")?.state === "on";
     const extra = this._state("dhw_extra_requested")?.state === "on";
     const safety = this._state("dhw_safety");
@@ -1168,12 +1294,8 @@ class PumpSteerPanel extends HTMLElement {
     const next = attrs.next_charge && !Number.isNaN(Date.parse(attrs.next_charge))
       ? this._time(attrs.next_charge) : t.unknown;
     const warnings = safety?.attributes?.warnings || [];
-    const stateLabel = t.states[status?.state] || t.unknown;
-    const dirty = this._sourceSnapshot && this._sourceDraft &&
-      Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
-    const admin = this._hass?.user?.is_admin;
-    const rows = enabled && status ? `
-      <section class="card">
+    const stateLabel = t.states[status.state] || t.unknown;
+    return `
         <h2>${esc(stateLabel)}</h2>
         <p>${esc(explanation)}</p>
         <p><strong>${esc(block ? t.blocked : t.allowed)}</strong> · ${esc(extra ? t.extra : t.noExtra)}</p>
@@ -1188,8 +1310,77 @@ class PumpSteerPanel extends HTMLElement {
           <div>${esc(t.hygiene)}: <strong>${esc(t.hygieneStates[attrs.hygiene_status] || t.unknown)}</strong></div>
           ${safety?.state === "on" ? `<div role="alert">${esc(t.safety)}: ${esc(warnings.join(", ") || reason)}</div>` : ""}
         </div>
-        <p class="small muted">${esc(t.simulation)}</p>
-      </section>` : enabled ? `<section class="card muted">${esc(t.unknown)}</section>` : "";
+        <p class="small muted">${esc(t.simulation)}</p>`;
+  }
+
+  _hotWaterLiveParts() {
+    const charts = this._hotWaterChartsOn();
+    const statusShown = this._hotWaterEnabledDraft() && !!this._state("dhw_status");
+    return {
+      status: statusShown ? this._hotWaterStatus() : "",
+      plan: charts ? this._hwPlanBody() : "",
+      history: charts ? this._hwHistoryBody() : "",
+    };
+  }
+
+  _updateHotWaterLive() {
+    const parts = this._hotWaterLiveParts();
+    for (const [key, html] of Object.entries(parts)) {
+      if (this._hwLive[key] === html) continue;
+      const el = this.shadowRoot.querySelector(`[data-hw-live="${key}"]`);
+      if (!el) {
+        // The DOM no longer matches the layout: rebuild once, keeping focus.
+        this._lastSig = null;
+        this._renderHotWater();
+        return;
+      }
+      el.innerHTML = html;
+      this._hwLive[key] = html;
+    }
+    this._updateSourceHealth();
+  }
+
+  _renderHotWater() {
+    const t = this._t.hotWater;
+    const charts = this._hotWaterChartsOn();
+    if (charts) {
+      this._loadHotWaterPlan();
+      this._loadHotWaterHistory();
+    }
+    const signature = this._hotWaterLayoutSignature();
+    if (signature === this._lastSig) {
+      this._updateHotWaterLive();
+      return;
+    }
+    this._lastSig = signature;
+    const enabled = this._hotWaterEnabledDraft();
+    const status = this._state("dhw_status");
+    const dirty = this._sourceSnapshot && this._sourceDraft &&
+      Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
+    const admin = this._hass?.user?.is_admin;
+    const live = this._hotWaterLiveParts();
+    this._hwLive = { ...live };
+    const statusCard = enabled && status
+      ? `<section class="card" data-hw-live="status" aria-live="polite">${live.status}</section>`
+      : enabled ? `<section class="card muted">${esc(t.unknown)}</section>` : "";
+    const rangeButtons = (kind, values, current) => values.map((h) =>
+      `<button type="button" id="hw-${kind}-range-${h}" class="seg-btn ${h === current ? "on" : ""}" data-action="hw-${kind}-range" data-value="${h}" aria-pressed="${h === current}">${h} h</button>`
+    ).join("");
+    const chartCards = charts ? `
+      <section class="card">
+        <div class="row-head">
+          <div><h2>${esc(t.planTitle)}</h2><div class="small muted">${esc(t.planSub)}</div></div>
+          <div class="segs" role="group" aria-label="${esc(t.planTitle)}">${rangeButtons("plan", [6, 12, 24], this._hwPlanHours)}</div>
+        </div>
+        <div data-hw-live="plan">${live.plan}</div>
+      </section>
+      <section class="card">
+        <div class="row-head">
+          <div><h2>${esc(t.historyTitle)}</h2><div class="small muted">${esc(t.historySub)}</div></div>
+          <div class="segs" role="group" aria-label="${esc(t.historyTitle)}">${rangeButtons("hist", [12, 24, 48], this._hwHistHours)}</div>
+        </div>
+        <div data-hw-live="history">${live.history}</div>
+      </section>` : "";
     const fields = enabled ? [
       ["hot_water_temperature_entity", t.temperature, t.temperatureHelp],
       ["hot_water_production_entity", t.production, t.productionHelp],
@@ -1211,18 +1402,700 @@ class PumpSteerPanel extends HTMLElement {
         ${this._sourceError ? `<p class="source-error" role="alert">${esc(this._sourceError)}</p>` : ""}
         ${this._sourceFeedback ? `<p class="source-success" role="status">${esc(this._sourceFeedback)}</p>` : ""}
         <div class="source-actions">
-          <button class="btn" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceReset)}</button>
-          <button class="btn primary" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceSave)}</button>
+          <button class="btn" id="hw-sources-reset" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceReset)}</button>
+          <button class="btn primary" id="hw-sources-save" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceSave)}</button>
         </div>`}
     </section>` : "";
+    const focus = this._captureFocus();
     this.shadowRoot.innerHTML = `${this._style()}<div class="page">
       ${this._header(null)}${this._navigation()}${this._entryTabs()}
-      ${rows}${config}
+      ${statusCard}${chartCards}${config}
     </div>`;
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
+    this._restoreFocus(focus);
   }
 
+  // ── Hot water charts (read-only) ─────────────────────────────────────────
+
+  async _loadHotWaterPlan() {
+    const entryId = this._entries?.[this._entryIndex]?.entry_id;
+    if (!entryId || this._hwPlanLoading || typeof this._hass?.callWS !== "function") return;
+    // Refetch when the coordinator publishes a new decision, at most once a minute.
+    const trigger = this._state("dhw_block_requested")?.last_updated ||
+      this._state("dhw_status")?.last_updated || "";
+    const now = Date.now();
+    const age = now - this._hwPlanFetchedAt;
+    if (this._hwPlanEntry === entryId &&
+      (age < 60000 || (this._hwPlanTrigger === trigger && age < 5 * 60000))) return;
+    this._hwPlanLoading = true;
+    this._hwPlanFetchedAt = now;
+    try {
+      const result = await this._hass.callWS({ type: "pumpsteer/hot_water/plan", entry_id: entryId });
+      if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
+      this._hwPlan = result;
+      this._hwPlanError = false;
+    } catch (err) {
+      console.error("PumpSteer: hot water plan failed", err);
+      if (this._entries?.[this._entryIndex]?.entry_id === entryId) this._hwPlanError = true;
+    } finally {
+      this._hwPlanLoading = false;
+      if (this._entries?.[this._entryIndex]?.entry_id === entryId) {
+        this._hwPlanEntry = entryId;
+        this._hwPlanTrigger = trigger;
+        this._hwPlanSeq += 1;
+        this._scheduleRender();
+      }
+    }
+  }
+
+  _hwHistoryEntities() {
+    const sources = this._hwPlan?.sources || {};
+    return {
+      temperature: sources.temperature || null,
+      production: sources.production || null,
+      hygiene: sources.hygiene || null,
+      price: sources.price || null,
+      block: this._ids.dhw_block_requested || null,
+      extra: this._ids.dhw_extra_requested || null,
+      confidence: this._ids.dhw_confidence || null,
+    };
+  }
+
+  async _loadHotWaterHistory() {
+    const entryId = this._entries?.[this._entryIndex]?.entry_id;
+    if (!entryId || !this._hwPlan?.sources || this._hwHistLoading) return;
+    if (typeof this._hass?.callWS !== "function") return;
+    const ids = this._hwHistoryEntities();
+    const list = [...new Set(Object.values(ids).filter(Boolean))];
+    if (!list.length) return;
+    const hours = this._hwHistHours;
+    const key = `${entryId}|${list.join(",")}|${hours}`;
+    if (this._hwHistKey === key) return;
+    this._hwHistLoading = true;
+    const t1 = Date.now();
+    const t0 = t1 - hours * 3600000;
+    let rows = {};
+    let error = false;
+    try {
+      // Lightweight request: states only, no attributes.
+      const res = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(t0).toISOString(),
+        end_time: new Date(t1).toISOString(),
+        entity_ids: list,
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+      for (const id of list) {
+        rows[id] = (res?.[id] || [])
+          .map((r) => {
+            const ts = r.lu ?? r.lc ?? r.last_updated ?? r.last_changed;
+            const at = typeof ts === "number" ? ts * 1000 : Date.parse(ts);
+            return { t: Math.max(at, t0), s: r.s ?? r.state };
+          })
+          .filter((r) => Number.isFinite(r.t))
+          .sort((a, b) => a.t - b.t);
+      }
+    } catch (err) {
+      console.error("PumpSteer: hot water history failed", err);
+      rows = {};
+      error = true;
+    }
+    this._hwHistLoading = false;
+    if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
+    this._hwHist = { t0, t1, ids, rows, error };
+    this._hwHistKey = key;
+    this._hwHistSeq += 1;
+    this._scheduleRender();
+  }
+
+  _hwZone() {
+    // Follow Home Assistant's profile: "server" uses the instance time zone.
+    const locale = this._hass?.locale;
+    return locale?.time_zone === "server" && this._hass?.config?.time_zone
+      ? this._hass.config.time_zone : undefined;
+  }
+
+  _hwFormatter(options) {
+    const zone = this._hwZone();
+    const key = `${this._lang}|${zone || ""}|${JSON.stringify(options)}`;
+    this._hwFormatters = this._hwFormatters || new Map();
+    if (!this._hwFormatters.has(key)) {
+      let fmt;
+      try {
+        fmt = new Intl.DateTimeFormat(this._lang, { ...options, timeZone: zone });
+      } catch (_err) {
+        fmt = new Intl.DateTimeFormat(this._lang, options);
+      }
+      this._hwFormatters.set(key, fmt);
+    }
+    return this._hwFormatters.get(key);
+  }
+
+  _hwClock(ms) {
+    const h12 = this._hass?.locale?.time_format === "12";
+    return this._hwFormatter({ hour: "2-digit", minute: "2-digit", hourCycle: h12 ? "h12" : "h23" }).format(new Date(ms));
+  }
+
+  _hwTicks(t0, t1) {
+    const hours = (t1 - t0) / 3600000;
+    const step = hours <= 7 ? 1 : hours <= 14 ? 2 : hours <= 26 ? 3 : 6;
+    const fmt = this._hwFormatter({ hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" });
+    const out = [];
+    const quarter = 15 * 60000;
+    for (let at = Math.ceil(t0 / quarter) * quarter; at < t1; at += quarter) {
+      const parts = Object.fromEntries(fmt.formatToParts(new Date(at)).map((p) => [p.type, p.value]));
+      const hour = Number(parts.hour) % 24;
+      if (parts.minute !== "00" || hour % step !== 0) continue;
+      out.push({ left: ((at - t0) / (t1 - t0)) * 100, label: String(hour).padStart(2, "0"), day: hour === 0 ? parts.weekday : "" });
+    }
+    return out;
+  }
+
+  _hwValueAt(points, at) {
+    // Last recorded value at or before `at`; null when unknown.
+    let lo = 0;
+    let hi = points.length - 1;
+    if (hi < 0 || points[0][0] > at) return null;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (points[mid][0] <= at) lo = mid;
+      else hi = mid - 1;
+    }
+    return points[lo][1];
+  }
+
+  _hwIntervals(points, t1, test) {
+    // Contiguous periods where `test(value)` holds, using step semantics.
+    const out = [];
+    let start = null;
+    points.forEach(([at, value]) => {
+      const on = value !== null && test(value);
+      if (on && start === null) start = at;
+      if (!on && start !== null) {
+        out.push([start, at]);
+        start = null;
+      }
+    });
+    if (start !== null) out.push([start, t1]);
+    return out;
+  }
+
+  _hwThin(points, max = 600) {
+    // Bucket min/max thinning; gaps and their edges are always kept.
+    if (points.length <= max) return points;
+    const buckets = Math.floor(max / 3);
+    const t0 = points[0][0];
+    const span = Math.max(1, points[points.length - 1][0] - t0);
+    const keep = new Set([0, points.length - 1]);
+    const best = new Map();
+    points.forEach(([at, value], i) => {
+      if (value === null || points[i - 1]?.[1] === null) {
+        keep.add(i);
+        if (i > 0) keep.add(i - 1);
+        return;
+      }
+      const b = Math.min(buckets - 1, Math.floor(((at - t0) / span) * buckets));
+      const slot = best.get(b) || { first: i, min: i, max: i };
+      if (value < points[slot.min][1]) slot.min = i;
+      if (value > points[slot.max][1]) slot.max = i;
+      best.set(b, slot);
+    });
+    for (const slot of best.values()) {
+      keep.add(slot.first);
+      keep.add(slot.min);
+      keep.add(slot.max);
+    }
+    return [...keep].sort((a, b) => a - b).map((i) => points[i]);
+  }
+
+  _hwStepPath(points, X, Y, tEnd) {
+    let d = "";
+    let open = false;
+    for (const [at, value] of points) {
+      if (value === null) {
+        if (open) d += ` H${X(at)}`;
+        open = false;
+        continue;
+      }
+      d += open ? ` H${X(at)} V${Y(value)}` : ` M${X(at)} ${Y(value)}`;
+      open = true;
+    }
+    if (open) d += ` H${X(tEnd)}`;
+    return d.trim();
+  }
+
+  _hwBand(t0, t1, start, end, cls, title = "", extra = "") {
+    const a = Math.max(t0, start);
+    const b = Math.min(t1, end);
+    if (b <= a) return "";
+    const left = ((a - t0) / (t1 - t0)) * 100;
+    const width = ((b - a) / (t1 - t0)) * 100;
+    return `<div class="hw-band ${cls}" style="left:${left.toFixed(3)}%;width:${width.toFixed(3)}%"${title ? ` title="${esc(title)}"` : ""}>${extra}</div>`;
+  }
+
+  _hwChart(name, { t0, t1, lanes, overlays = "", nowAt = null, label = "" }) {
+    const t = this._t.hotWater;
+    const X = (at) => (((at - t0) / (t1 - t0)) * 1000).toFixed(1);
+    const laneHtml = lanes.map((lane) => {
+      const Y = (v) => (100 - ((v - lane.lo) / (lane.hi - lane.lo || 1)) * 100).toFixed(2);
+      const grid = (lane.grid || []).map((g) =>
+        `<div class="gl hw-gl ${g.cls || ""}" style="top:${Y(g.v)}%"><span>${esc(g.label)}</span>${g.name ? `<em>${esc(g.name)}</em>` : ""}</div>`
+      ).join("");
+      const svg = lane.svg ? lane.svg(X, Y) : "";
+      return `<div class="hw-lane ${lane.cls || ""}" style="height:${lane.height}px">
+        <div class="hw-lane-title">${esc(lane.title)}</div>
+        ${lane.bands || ""}${grid}
+        ${svg ? `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">${svg}</svg>` : ""}
+        ${lane.empty ? `<div class="hw-lane-empty small muted">${esc(lane.empty)}</div>` : ""}
+      </div>`;
+    }).join("");
+    const now = nowAt !== null && nowAt >= t0 && nowAt <= t1
+      ? `<div class="hw-now" style="left:${(((nowAt - t0) / (t1 - t0)) * 100).toFixed(3)}%"><span>${esc(t.now)} ${esc(this._hwClock(nowAt))}</span></div>` : "";
+    const ticks = this._hwTicks(t0, t1)
+      .map((k) => `<span style="left:${k.left.toFixed(2)}%">${k.day ? `<b>${esc(k.day)}</b> ` : ""}${k.label}</span>`).join("");
+    return `<div class="hw-chart" data-hw-chart="${name}" tabindex="0" role="img" aria-label="${esc(label)}">
+      <div class="hw-plot">${overlays}${laneHtml}${now}</div>
+      <div class="ticks hw-ticks">${ticks}</div>
+      <div class="hw-cursor" hidden></div>
+      <div class="readout" hidden></div>
+    </div>`;
+  }
+
+  _hwPriceLane(slots, t0, t1, unit, highlight = null) {
+    const t = this._t.hotWater;
+    const values = slots.map((s) => s.v);
+    const hi = Math.max(...values, 0);
+    const lo = Math.min(...values, 0);
+    const sorted = [...values].sort((a, b) => a - b);
+    const q1 = sorted[Math.floor((sorted.length - 1) / 3)];
+    const q2 = sorted[Math.floor(((sorted.length - 1) * 2) / 3)];
+    const grid = [{ v: hi, label: this._fmt(hi, 2) }];
+    if (lo < 0 && -lo > (hi - lo) * 0.15) grid.push({ v: 0, label: "0", cls: "zero" });
+    grid.push({ v: lo, label: this._fmt(lo, 2) });
+    return {
+      title: `${t.priceLane}${unit ? ` (${unit})` : ""}`,
+      height: 80,
+      lo,
+      hi: hi === lo ? hi + 1 : hi,
+      grid,
+      svg: (X, Y) => slots.map((s) => {
+        const x0 = Number(X(Math.max(t0, s.s)));
+        const x1 = Number(X(Math.min(t1, s.e)));
+        const y0 = Number(Y(Math.max(0, lo)));
+        const y = Number(Y(s.v));
+        const color = s.v <= q1 ? CAT_COLOR.cheap : s.v >= q2 && q2 > q1 ? CAT_COLOR.expensive : CAT_COLOR.normal;
+        const strong = highlight && s.s < highlight[1] && s.e > highlight[0];
+        return `<rect class="hw-price" x="${(x0 + 0.6).toFixed(1)}" y="${Math.min(y, y0).toFixed(2)}" width="${Math.max(0.4, x1 - x0 - 1.2).toFixed(1)}" height="${Math.max(0.6, Math.abs(y0 - y)).toFixed(2)}" fill="${color}" opacity="${strong ? 1 : 0.7}"></rect>`;
+      }).join(""),
+    };
+  }
+
+  _hwPlanBody() {
+    const t = this._t.hotWater;
+    const p = this._hwPlan;
+    const now = Date.now();
+    const minute = Math.floor(now / 60000);
+    const memo = [this._hwPlanSeq, this._hwHistSeq, this._hwPlanHours, minute, this._lang, this._hwZone(), t === TEXT.sv.hotWater, this._hwPlanError].join("|");
+    if (this._hwPlanMemo?.key === memo) return this._hwPlanMemo.html;
+    let html;
+    if (!p) {
+      html = `<div class="muted">${esc(this._hwPlanError ? t.planError : this._t.loading)}</div>`;
+    } else if (p.available === false && p.reason === "disabled") {
+      html = `<div class="muted">${esc(t.chartDisabled)}</div>`;
+    } else {
+      html = this._hwPlanChart(p, minute * 60000);
+    }
+    this._hwPlanMemo = { key: memo, html };
+    return html;
+  }
+
+  _hwPlanChart(p, now) {
+    const t = this._t.hotWater;
+    const hours = this._hwPlanHours;
+    const t0 = now - (hours * 3600000) / 8;
+    const t1 = now + hours * 3600000;
+    const ms = (v) => (v ? Date.parse(v) : NaN);
+    const th = p.thresholds || {};
+    const unit = p.price_unit || "";
+    const slots = (p.prices || [])
+      .map((s) => ({ s: ms(s.start), e: ms(s.end), v: num(s.price) }))
+      .filter((s) => Number.isFinite(s.s) && Number.isFinite(s.e) && s.e > s.s && s.v !== null && s.e > t0 && s.s < t1)
+      .sort((a, b) => a.s - b.s);
+    const available = p.available === true;
+    const plan = available ? p.plan || {} : {};
+    const forecastSteps = (steps) => (steps || [])
+      .map((s) => ({ s: ms(s.start), e: ms(s.end), v: num(s.temperature), heating: s.heating === true }))
+      .filter((s) => Number.isFinite(s.s) && Number.isFinite(s.e) && s.v !== null);
+    const forecast = available && p.forecast ? forecastSteps(p.forecast.optimized) : [];
+    const baseline = available && p.forecast ? forecastSteps(p.forecast.normal) : [];
+    const temperature = available ? num(p.temperature) : null;
+    const windowStart = ms(plan.next_charge);
+    const windowEnd = ms(plan.charge_end);
+    const hasWindow = Number.isFinite(windowStart) && Number.isFinite(windowEnd) && windowEnd > windowStart;
+    const holdEnd = available && p.advisory?.block ? ms(p.advisory.hold_until) : NaN;
+    const hasHold = Number.isFinite(holdEnd) && holdEnd > now;
+
+    // Measured tank temperature before now, from the history request.
+    const hist = this._hwHist;
+    const measuredId = hist?.ids?.temperature;
+    const measured = measuredId && hist.rows[measuredId]
+      ? hist.rows[measuredId].map((r) => [r.t, num(r.s)]).filter(([at]) => at <= now) : [];
+
+    const temps = [
+      ...forecast.map((s) => s.v),
+      ...measured.filter(([at, v]) => at >= t0 && v !== null).map(([, v]) => v),
+      temperature,
+      th.absolute_minimum, th.precharge_target,
+    ].filter((v) => num(v) !== null);
+    const lo = Math.floor(Math.min(...temps) - 3);
+    const hi = Math.ceil(Math.max(...temps) + 3);
+    const thresholdLines = [
+      ["absolute_minimum", t.thAbsolute, "th-abs"],
+      ["comfort_minimum", t.thComfort, "th-comfort"],
+      ["normal_target", t.thNormal, "th-normal"],
+      ["precharge_target", t.thPrecharge, "th-precharge"],
+    ].filter(([key]) => num(th[key]) !== null)
+      .map(([key, name, cls]) => ({ v: num(th[key]), label: `${this._fmt(th[key], 0)}°`, name, cls: `hw-th ${cls}` }));
+
+    const heatingStrip = forecast.filter((s) => s.heating)
+      .map((s) => this._hwBand(t0, t1, s.s, s.e, "hw-heat-step", t.predictedHeating)).join("");
+    const tempLane = {
+      title: `${t.tankLane} (°C)`,
+      height: 190,
+      lo,
+      hi,
+      grid: thresholdLines,
+      bands: heatingStrip ? `<div class="hw-strip">${heatingStrip}</div>` : "",
+      svg: (X, Y) => {
+        let out = "";
+        const past = measured.length ? this._hwStepPath(this._hwThin(measured), X, Y, now) : "";
+        if (past) out += `<path data-series="measured" d="${past}" class="hw-line measured" vector-effect="non-scaling-stroke"></path>`;
+        if (baseline.length && temperature !== null) {
+          const d = `M${X(now)} ${Y(temperature)} ` + baseline.map((s) => `L${X(s.e)} ${Y(s.v)}`).join(" ");
+          out += `<path data-series="baseline" d="${d}" class="hw-line baseline" vector-effect="non-scaling-stroke"></path>`;
+        }
+        if (forecast.length && temperature !== null) {
+          const d = `M${X(now)} ${Y(temperature)} ` + forecast.map((s) => `L${X(s.e)} ${Y(s.v)}`).join(" ");
+          out += `<path data-series="forecast" d="${d}" class="hw-line forecast" vector-effect="non-scaling-stroke"></path>`;
+        }
+        return out;
+      },
+    };
+    const marker = temperature !== null
+      ? `<div class="hw-marker" style="left:${(((now - t0) / (t1 - t0)) * 100).toFixed(3)}%;top:${(100 - ((temperature - lo) / (hi - lo)) * 100).toFixed(2)}%" title="${esc(t.measuredNow)}"><span>${this._fmt(temperature, 1)}°</span></div>`
+      : "";
+    tempLane.bands += marker;
+    const lanes = [];
+    if (slots.length) lanes.push(this._hwPriceLane(slots, t0, t1, unit, hasWindow ? [windowStart, windowEnd] : null));
+    else lanes.push({ title: t.priceLane, height: 44, lo: 0, hi: 1, empty: t.noPrices });
+    lanes.push(tempLane);
+
+    let overlays = "";
+    if (hasHold) {
+      overlays += this._hwBand(t0, t1, now, holdEnd, "hw-hold", `${t.holdRequested} → ${this._hwClock(holdEnd)}`,
+        `<span>${esc(t.holdShort)}</span>`);
+    }
+    if (hasWindow) {
+      overlays += this._hwBand(t0, t1, windowStart, windowEnd, "hw-window",
+        `${t.plannedHeating} ${this._hwClock(windowStart)}–${this._hwClock(windowEnd)}`,
+        `<span>${esc(t.plannedShort)}</span>`);
+    }
+
+    // Summary and explanations.
+    const lastPrice = slots.length ? Math.max(...slots.map((s) => s.e)) : null;
+    const notes = [];
+    if (!available) {
+      notes.push(p.reason === "fallback"
+        ? `${t.planFallback} (${t.reasons[p.fallback_reason] || p.fallback_reason || ""})`
+        : t.planWaiting);
+    } else if (!forecast.length) {
+      const reason = p.forecast_reason;
+      if (reason === "insufficient_confidence") {
+        notes.push(t.forecastLearning
+          .replace("{min}", this._fmt(p.min_confidence, 0))
+          .replace("{now}", this._fmt(p.confidence, 0)));
+      } else {
+        notes.push(t.forecastReasons[reason] || t.forecastReasons.model_not_learned);
+      }
+    }
+    if (!slots.length) notes.push(t.noPrices);
+    else if (lastPrice < t1) notes.push(t.priceCoverage.replace("{time}", this._hwClock(lastPrice)));
+    if (available && p.stale) notes.push(t.forecastReasons.stale);
+
+    const next = hasWindow ? `${this._hwClock(windowStart)}–${this._hwClock(windowEnd)}` : t.none;
+    const request = !available ? t.requestNone
+      : p.advisory?.block ? t.requestBlock
+      : p.advisory?.extra_hot_water ? t.requestExtra : t.requestNone;
+    const summary = `<div class="hist-sum">
+      <div>${esc(t.next)} <b>${esc(next)}</b></div>
+      <div>${esc(t.currentRequest)} <b>${esc(request)}</b></div>
+      <div>${esc(t.confidence)} <b>${available ? `${this._fmt(p.confidence, 0)} %` : "–"}</b></div>
+    </div>`;
+    const legend = [
+      slots.length ? `<span><i style="background:${CAT_COLOR.normal}"></i>${esc(t.priceLane)}${unit ? ` (${esc(unit)})` : ""}</span>` : "",
+      measured.length ? `<span><i class="hw-key measured"></i>${esc(t.measured)}</span>` : "",
+      temperature !== null ? `<span><i class="hw-key dot"></i>${esc(t.measuredNow)}</span>` : "",
+      forecast.length ? `<span><i class="hw-key forecast"></i>${esc(t.forecast)}</span>` : "",
+      baseline.length ? `<span><i class="hw-key baseline"></i>${esc(t.baseline)}</span>` : "",
+      forecast.some((s) => s.heating) ? `<span><i class="hw-key heat"></i>${esc(t.predictedHeating)}</span>` : "",
+      hasWindow ? `<span><i class="hw-key window"></i>${esc(t.plannedHeating)}</span>` : "",
+      hasHold ? `<span><i class="hw-key hold"></i>${esc(t.holdRequested)}</span>` : "",
+    ].join("");
+    const label = `${t.planTitle}. ${t.next} ${next}. ${notes.join(" ")}`;
+    const findSlot = (list, at) => list.find((s) => s.s <= at && at < s.e) || null;
+    this._hwModels.plan = {
+      t0, t1,
+      describe: (at) => {
+        const price = findSlot(slots, at);
+        const step = findSlot(forecast, at);
+        const rows = [`<b>${esc(this._hwClock(at))}</b>`];
+        rows.push(`<div>${esc(t.priceLane)}: ${price ? `${this._fmt(price.v, 2)} ${esc(unit)}` : esc(t.noValue)}</div>`);
+        if (at <= now) {
+          const value = this._hwValueAt(measured, at);
+          if (value !== null) rows.push(`<div>${esc(t.measured)}: ${this._fmt(value, 1)} °C</div>`);
+        } else if (step) {
+          rows.push(`<div>${esc(t.forecast)}: ${this._fmt(step.v, 1)} °C${step.heating ? ` · ${esc(t.predictedHeating)}` : ""}</div>`);
+        }
+        if (hasWindow && windowStart <= at && at < windowEnd) rows.push(`<div>${esc(t.plannedHeating)}</div>`);
+        if (hasHold && now <= at && at < holdEnd) rows.push(`<div>${esc(t.holdRequested)}</div>`);
+        return rows.join("");
+      },
+    };
+    return `${summary}
+      ${notes.length ? `<div class="hw-note small" role="note">${notes.map((n) => `<p>${esc(n)}</p>`).join("")}</div>` : ""}
+      ${this._hwChart("plan", { t0, t1, lanes, overlays, nowAt: now, label })}
+      <div class="legend compact hw-legend">${legend}</div>
+      <p class="small muted">${esc(t.planFootnote)}</p>`;
+  }
+
+  _hwHistoryBody() {
+    const t = this._t.hotWater;
+    const h = this._hwHist;
+    const memo = [this._hwHistSeq, this._hwPlanSeq, this._hwHistHours, this._lang, this._hwZone(), t === TEXT.sv.hotWater].join("|");
+    if (this._hwHistMemo?.key === memo) return this._hwHistMemo.html;
+    let html;
+    if (!this._hwPlan) html = `<div class="muted">${esc(this._t.loading)}</div>`;
+    else if (!h || this._hwHistKey === null && this._hwHistLoading) html = `<div class="muted">${esc(this._t.loading)}</div>`;
+    else if (h.error) html = `<div class="muted" role="alert">${esc(t.historyError)}</div>`;
+    else html = this._hwHistoryChart(h);
+    this._hwHistMemo = { key: memo, html };
+    return html;
+  }
+
+  _hwHistoryChart(h) {
+    const t = this._t.hotWater;
+    const { t0, t1, ids, rows } = h;
+    const series = (id, parse) => (id && rows[id] ? rows[id].map((r) => [r.t, parse(r.s)]) : []);
+    const numeric = (s) => (["unknown", "unavailable", "", null, undefined].includes(s) ? null : num(s));
+    const binary = (s) => (s === "on" ? true : s === "off" ? false : null);
+    const th = this._hwPlan?.thresholds || {};
+    const threshold = num(this._hwPlan?.production_threshold_w);
+
+    const temp = series(ids.temperature, numeric);
+    const prodId = ids.production;
+    const prodState = prodId ? this._hass?.states?.[prodId] : null;
+    const prodUnit = String(prodState?.attributes?.unit_of_measurement || "").trim().toLowerCase();
+    const prodIsPower = prodId?.startsWith("sensor.") && ["w", "kw"].includes(prodUnit);
+    const watts = prodIsPower
+      ? series(prodId, (s) => { const v = numeric(s); return v === null ? null : v * (prodUnit === "kw" ? 1000 : 1); })
+      : [];
+    const prodBinary = prodId && !prodIsPower ? series(prodId, binary) : [];
+    const active = prodIsPower
+      ? (threshold === null ? [] : this._hwIntervals(watts, t1, (w) => w > threshold))
+      : this._hwIntervals(prodBinary, t1, (v) => v === true);
+    const block = this._hwIntervals(series(ids.block, binary), t1, (v) => v === true);
+    const extra = this._hwIntervals(series(ids.extra, binary), t1, (v) => v === true);
+    const hygiene = ids.hygiene ? this._hwIntervals(series(ids.hygiene, binary), t1, (v) => v === true) : null;
+    const price = series(ids.price, numeric);
+    const priceUnit = (ids.price && this._hass?.states?.[ids.price]?.attributes?.unit_of_measurement) || this._hwPlan?.price_unit || "";
+    const confidence = series(ids.confidence, numeric).filter(([, v]) => v !== null);
+
+    const lanes = [];
+    const tempValues = temp.map(([, v]) => v).filter((v) => v !== null);
+    if (tempValues.length) {
+      const extra = [th.absolute_minimum, th.comfort_minimum].filter((v) => num(v) !== null);
+      const lo = Math.floor(Math.min(...tempValues, ...extra) - 2);
+      const hi = Math.ceil(Math.max(...tempValues) + 2);
+      lanes.push({
+        title: `${t.tankLane} (°C)`, height: 170, lo, hi,
+        grid: [
+          { v: hi, label: `${hi}°` },
+          ...(num(th.comfort_minimum) !== null ? [{ v: th.comfort_minimum, label: `${this._fmt(th.comfort_minimum, 0)}°`, name: t.thComfort, cls: "hw-th th-comfort" }] : []),
+          ...(num(th.absolute_minimum) !== null ? [{ v: th.absolute_minimum, label: `${this._fmt(th.absolute_minimum, 0)}°`, name: t.thAbsolute, cls: "hw-th th-abs" }] : []),
+          { v: lo, label: `${lo}°` },
+        ],
+        bands: active.map(([a, b]) => this._hwBand(t0, t1, a, b, "hw-active-soft")).join(""),
+        svg: (X, Y) => `<path data-series="tank" d="${this._hwStepPath(this._hwThin(temp), X, Y, t1)}" class="hw-line measured" vector-effect="non-scaling-stroke"></path>`,
+      });
+    } else {
+      lanes.push({ title: `${t.tankLane} (°C)`, height: 44, lo: 0, hi: 1, empty: ids.temperature ? t.noTankHistory : t.noTankSensor });
+    }
+    if (prodIsPower) {
+      const values = watts.map(([, v]) => v).filter((v) => v !== null);
+      const kw = values.length && Math.max(...values) >= 1000;
+      const scale = kw ? 1000 : 1;
+      const shown = watts.map(([at, v]) => [at, v === null ? null : v / scale]);
+      const top = values.length ? Math.max(...values, (threshold ?? 0) * 2) / scale : 1;
+      lanes.push({
+        title: `${t.productionLane} (${kw ? "kW" : "W"})`, height: 90, lo: 0, hi: top * 1.1 || 1,
+        grid: [
+          { v: top * 1.1 || 1, label: this._fmt(top * 1.1, kw ? 1 : 0) },
+          ...(threshold !== null ? [{ v: threshold / scale, label: "", name: `${t.activeThreshold} ${this._fmt(threshold, 0)} W`, cls: "hw-th th-active" }] : []),
+          { v: 0, label: "0" },
+        ],
+        bands: active.map(([a, b]) => this._hwBand(t0, t1, a, b, "hw-active", `${t.productionActive} ${this._hwClock(a)}–${this._hwClock(b)}`)).join(""),
+        svg: (X, Y) => values.length ? `<path data-series="power" d="${this._hwStepPath(this._hwThin(shown), X, Y, t1)}" class="hw-line power" vector-effect="non-scaling-stroke"></path>` : "",
+        empty: values.length ? "" : t.noProductionHistory,
+      });
+    } else if (prodId) {
+      lanes.push({
+        title: t.productionLane, height: 36, lo: 0, hi: 1,
+        bands: active.map(([a, b]) => this._hwBand(t0, t1, a, b, "hw-active", `${t.productionActive} ${this._hwClock(a)}–${this._hwClock(b)}`)).join(""),
+        empty: prodBinary.length ? "" : t.noProductionHistory,
+      });
+    }
+    const rowBand = (list, cls, name, row, rowsTotal) => `<div class="hw-row" style="top:${(row / rowsTotal) * 100}%;height:${100 / rowsTotal}%">
+        <span class="hw-row-name">${esc(name)}</span>
+        ${list.map(([a, b]) => this._hwBand(t0, t1, a, b, cls, `${name} ${this._hwClock(a)}–${this._hwClock(b)}`)).join("")}
+      </div>`;
+    const advisoryRows = [[block, "hw-hold", t.blockHistory], [extra, "hw-extra", t.extraHistory]];
+    if (hygiene) advisoryRows.push([hygiene, "hw-hygiene", t.hygieneHistory]);
+    lanes.push({
+      title: t.advisoryLane, height: 22 * advisoryRows.length + 8, lo: 0, hi: 1, cls: "hw-advisory",
+      bands: advisoryRows.map(([list, cls, name], i) => rowBand(list, cls, name, i, advisoryRows.length)).join(""),
+    });
+    const priceValues = price.map(([, v]) => v).filter((v) => v !== null);
+    if (priceValues.length) {
+      const hi = Math.max(...priceValues, 0);
+      const lo = Math.min(...priceValues, 0);
+      lanes.push({
+        title: `${t.priceLane}${priceUnit ? ` (${priceUnit})` : ""}`, height: 80, lo, hi: hi === lo ? hi + 1 : hi,
+        grid: [{ v: hi, label: this._fmt(hi, 2) }, ...(lo < 0 && -lo > (hi - lo) * 0.15 ? [{ v: 0, label: "0", cls: "zero" }] : []), { v: lo, label: this._fmt(lo, 2) }],
+        svg: (X, Y) => `<path data-series="price" d="${this._hwStepPath(this._hwThin(price), X, Y, t1)}" class="hw-line price" vector-effect="non-scaling-stroke"></path>`,
+      });
+    }
+
+    // Measured summary: production starts, heating and cooling rates.
+    const valueNear = (at) => this._hwValueAt(temp, at);
+    const facts = [];
+    const lastRun = active[active.length - 1];
+    if (lastRun) {
+      facts.push(`${t.lastProduction} <b>${esc(this._hwClock(lastRun[0]))}</b>`);
+      const startTemp = valueNear(lastRun[0]);
+      const window = temp.filter(([at, v]) => v !== null && at >= lastRun[0] && at <= Math.min(t1, lastRun[1] + 30 * 60000));
+      if (startTemp !== null && window.length) {
+        const peak = window.reduce((best, p) => (p[1] > best[1] ? p : best));
+        const minutes = (peak[0] - lastRun[0]) / 60000;
+        if (peak[1] > startTemp && minutes >= 5) {
+          facts.push(`${t.riseRate} <b>+${this._fmt(peak[1] - startTemp, 1)} °C / ${this._fmt(minutes, 0)} min</b>`);
+        }
+        const coolEnd = t1;
+        const after = temp.filter(([at, v]) => v !== null && at > peak[0] && at <= coolEnd);
+        const hoursAfter = (coolEnd - peak[0]) / 3600000;
+        if (lastRun[1] < t1 && after.length && hoursAfter >= 1) {
+          const endTemp = valueNear(coolEnd);
+          if (endTemp !== null && endTemp < peak[1]) {
+            facts.push(`${t.coolRate} <b>−${this._fmt((peak[1] - endTemp) / hoursAfter, 2)} °C/h</b>`);
+          }
+        }
+      }
+    } else if (prodId) {
+      facts.push(`${t.lastProduction} <b>${esc(t.none)}</b>`);
+    }
+    const blockedHours = block.reduce((acc, [a, b]) => acc + (b - a), 0) / 3600000;
+    facts.push(`${t.blockHistory} <b>${this._fmt(blockedHours, 1)} h</b>`);
+    const avg = (intervals) => {
+      let sum = 0;
+      let dur = 0;
+      price.forEach(([at, v], i) => {
+        if (v === null) return;
+        const end = i + 1 < price.length ? price[i + 1][0] : t1;
+        for (const [a, b] of intervals) {
+          const s = Math.max(a, at);
+          const e = Math.min(b, end);
+          if (e > s) { sum += v * (e - s); dur += e - s; }
+        }
+      });
+      return dur > 0 ? sum / dur : null;
+    };
+    if (priceValues.length && block.length) {
+      const during = avg(block);
+      const overall = avg([[t0, t1]]);
+      if (during !== null && overall !== null) {
+        facts.push(`${t.blockPrice} <b>${this._fmt(during, 2)}</b> · ${t.avgPrice} <b>${this._fmt(overall, 2)}</b>`);
+      }
+    }
+    if (confidence.length) {
+      facts.push(`${t.confidence} <b>${this._fmt(confidence[0][1], 0)} % → ${this._fmt(confidence[confidence.length - 1][1], 0)} %</b>`);
+    }
+
+    const readAt = (list, at) => list.some(([a, b]) => a <= at && at < b);
+    this._hwModels.history = {
+      t0, t1,
+      describe: (at) => {
+        const rowsOut = [`<b>${esc(this._hwClock(at))}</b>`];
+        const v = valueNear(at);
+        rowsOut.push(`<div>${esc(t.tankLane)}: ${v === null ? esc(t.noValue) : `${this._fmt(v, 1)} °C`}</div>`);
+        if (prodIsPower) {
+          const w = this._hwValueAt(watts, at);
+          rowsOut.push(`<div>${esc(t.productionLane)}: ${w === null ? esc(t.noValue) : `${this._fmt(w, 0)} W`}${readAt(active, at) ? ` · ${esc(t.productionActive)}` : ""}</div>`);
+        } else if (prodId) {
+          rowsOut.push(`<div>${esc(t.productionLane)}: ${readAt(active, at) ? esc(t.productionActive) : "–"}</div>`);
+        }
+        if (readAt(block, at)) rowsOut.push(`<div>${esc(t.blockHistory)}</div>`);
+        if (readAt(extra, at)) rowsOut.push(`<div>${esc(t.extraHistory)}</div>`);
+        if (hygiene && readAt(hygiene, at)) rowsOut.push(`<div>${esc(t.hygieneHistory)}</div>`);
+        const p = this._hwValueAt(price, at);
+        if (p !== null) rowsOut.push(`<div>${esc(t.priceLane)}: ${this._fmt(p, 2)} ${esc(priceUnit)}</div>`);
+        return rowsOut.join("");
+      },
+    };
+    const legend = [
+      tempValues.length ? `<span><i class="hw-key measured"></i>${esc(t.measured)}</span>` : "",
+      prodIsPower ? `<span><i class="hw-key power"></i>${esc(t.productionLane)}</span>` : "",
+      prodId ? `<span><i class="hw-key active"></i>${esc(t.productionActive)}${prodIsPower && threshold !== null ? ` (&gt; ${this._fmt(threshold, 0)} W)` : ""}</span>` : "",
+      `<span><i class="hw-key hold"></i>${esc(t.blockHistory)}</span>`,
+      `<span><i class="hw-key extra"></i>${esc(t.extraHistory)}</span>`,
+      hygiene ? `<span><i class="hw-key hygiene"></i>${esc(t.hygieneHistory)}</span>` : "",
+      priceValues.length ? `<span><i class="hw-key price"></i>${esc(t.priceLane)}</span>` : "",
+    ].join("");
+    return `<div class="hist-sum">${facts.map((f) => `<div>${f}</div>`).join("")}</div>
+      ${this._hwChart("history", { t0, t1, lanes, label: `${t.historyTitle}. ${facts.map((f) => f.replace(/<[^>]+>/g, "")).join(". ")}` })}
+      <div class="legend compact hw-legend">${legend}</div>
+      <p class="small muted">${esc(t.historyFootnote)}</p>`;
+  }
+
+  _onHoverHotWater(ev) {
+    const chart = ev?.composedPath?.().find((n) => n?.dataset?.hwChart);
+    if (this._hwHoverChart && this._hwHoverChart !== chart) {
+      const old = this._hwHoverChart;
+      const oldOut = old.querySelector(".readout");
+      if (oldOut) oldOut.hidden = true;
+      const oldCur = old.querySelector(".hw-cursor");
+      if (oldCur) oldCur.hidden = true;
+    }
+    this._hwHoverChart = chart || null;
+    if (!chart) return;
+    const model = this._hwModels[chart.dataset.hwChart];
+    const plot = chart.querySelector(".hw-plot");
+    const cur = chart.querySelector(".hw-cursor");
+    const out = chart.querySelector(".readout");
+    if (!model || !plot || !cur || !out) return;
+    const pr = plot.getBoundingClientRect();
+    const cr = chart.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (ev.clientX - pr.left) / Math.max(1, pr.width)));
+    const at = model.t0 + f * (model.t1 - model.t0);
+    const x = pr.left - cr.left + f * pr.width;
+    cur.hidden = false;
+    cur.style.left = `${x.toFixed(1)}px`;
+    out.hidden = false;
+    out.style.left = f > 0.55 ? "auto" : `${(x + 10).toFixed(1)}px`;
+    out.style.right = f > 0.55 ? `${(cr.width - x + 10).toFixed(1)}px` : "auto";
+    out.innerHTML = model.describe(at);
+  }
 
 
   _buildDebugSnapshot(config = null) {
@@ -1683,8 +2556,18 @@ class PumpSteerPanel extends HTMLElement {
         this._hist = null;
         this._histKey = null;
         this._scheduleRender();
+      } else if (a === "hw-plan-range" || a === "hw-hist-range") {
+        const hours = Number(el.dataset.value);
+        if (a === "hw-plan-range" && [6, 12, 24].includes(hours)) this._hwPlanHours = hours;
+        if (a === "hw-hist-range" && [12, 24, 48].includes(hours)) this._hwHistHours = hours;
+        this._scheduleRender();
       } else if (a === "entry") {
         this._resetLiveControls();
+        this._hwPlan = null;
+        this._hwPlanEntry = null;
+        this._hwHist = null;
+        this._hwHistKey = null;
+        this._hwLive = {};
         this._entryIndex = Number(el.dataset.value);
         this._sourceDraft = null;
         this._sourceSnapshot = null;
@@ -2094,6 +2977,10 @@ class PumpSteerPanel extends HTMLElement {
   }
 
   _onHover(ev) {
+    if (this._view === "hot_water") {
+      this._onHoverHotWater(ev);
+      return;
+    }
     const box = ev && ev.composedPath().find((n) => n.classList && n.classList.contains("hov"));
     const root = this.shadowRoot.querySelector(".hov");
     if (!root) return;
@@ -2643,6 +3530,69 @@ class PumpSteerPanel extends HTMLElement {
       .ticks span { position: absolute; transform: translateX(-50%); font-size: 11px; color: var(--secondary-text-color); }
       .cursor { position: absolute; top: 0; bottom: 52px; width: 0; border-left: 1px dashed var(--primary-text-color); pointer-events: none; }
       .readout { position: absolute; top: 8px; z-index: 2; pointer-events: none; background: var(--ps-card); border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; box-shadow: 0 4px 16px rgba(0,0,0,.25); white-space: nowrap; }
+      .hw-chart { position: relative; touch-action: pan-y; outline: none; }
+      .hw-chart:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 4px; border-radius: 6px; }
+      .hw-plot { position: relative; margin: 0 8px 0 44px; display: flex; flex-direction: column; gap: 10px; }
+      .hw-lane { position: relative; }
+      .hw-lane svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+      .hw-lane-title { position: absolute; top: -2px; left: 4px; z-index: 1; font-size: 11px; color: var(--secondary-text-color); background: var(--ps-card); padding: 0 4px; border-radius: 4px; pointer-events: none; }
+      .hw-lane-empty { position: absolute; inset: 14px 0 0 4px; display: flex; align-items: center; }
+      .hw-gl em { position: absolute; right: 2px; top: -15px; font-size: 10px; font-style: normal; color: var(--secondary-text-color); white-space: nowrap; }
+      .hw-th { border-top-style: dashed; }
+      .hw-th.th-abs { border-top-color: var(--error-color, #e55); }
+      .hw-th.th-comfort { border-top-color: var(--warning-color, #eab308); }
+      .hw-th.th-normal { border-top-color: var(--success-color, #3ecf8e); }
+      .hw-th.th-precharge { border-top-color: #4fa3ff; }
+      .hw-th.th-active { border-top-color: var(--secondary-text-color); }
+      .hw-line { fill: none; stroke-width: 2; }
+      .hw-line.measured { stroke: var(--primary-text-color); stroke-width: 2.2; }
+      .hw-line.forecast { stroke: var(--primary-color, #4dabf7); stroke-dasharray: 6 4; stroke-width: 2.2; }
+      .hw-line.baseline { stroke: var(--secondary-text-color); stroke-dasharray: 2 4; stroke-width: 1.5; }
+      .hw-line.power { stroke: #ff9f43; }
+      .hw-line.price { stroke: #8a929c; }
+      .hw-band { position: absolute; top: 0; bottom: 0; }
+      .hw-band span { position: absolute; top: 2px; left: 4px; font-size: 10px; font-weight: 600; white-space: nowrap; }
+      .hw-window { background: rgba(62, 207, 142, 0.16); border-left: 2px solid #3ecf8e; border-right: 2px solid #3ecf8e; z-index: 0; }
+      .hw-window span { color: #2e9b67; top: auto; bottom: 2px; }
+      .hw-hold, .hw-row .hw-hold { background: repeating-linear-gradient(135deg, rgba(255, 159, 67, 0.28) 0 6px, rgba(255, 159, 67, 0.1) 6px 12px); }
+      .hw-hold span { color: #d9822b; }
+      .hw-plot > .hw-band { z-index: 0; pointer-events: none; }
+      .hw-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; }
+      .hw-heat-step { background: #3ecf8e; opacity: .8; }
+      .hw-active { background: rgba(255, 159, 67, 0.35); }
+      .hw-active-soft { background: rgba(255, 159, 67, 0.12); }
+      .hw-extra { background: rgba(79, 163, 255, 0.5); }
+      .hw-hygiene { background: rgba(167, 112, 255, 0.5); }
+      .hw-advisory { background: var(--ps-track); border-radius: 6px; margin-top: 14px; }
+      .hw-row { position: absolute; left: 0; right: 0; border-top: 1px solid var(--divider-color); }
+      .hw-row:first-child { border-top: none; }
+      .hw-row-name { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); z-index: 1; font-size: 10px; color: var(--secondary-text-color); white-space: nowrap; pointer-events: none; }
+      .hw-advisory .hw-lane-title { top: -16px; }
+      .hw-row .hw-band { top: 3px; bottom: 3px; border-radius: 3px; }
+      .hw-marker { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--primary-text-color); border: 2px solid var(--ps-card); z-index: 2; }
+      .hw-marker span { position: absolute; left: 12px; top: -7px; font-size: 11px; font-weight: 600; background: var(--ps-card); padding: 0 3px; border-radius: 3px; white-space: nowrap; }
+      .hw-now { position: absolute; top: -16px; bottom: 0; width: 0; border-left: 2px solid var(--primary-text-color); pointer-events: none; z-index: 1; }
+      .hw-now span { position: absolute; top: 0; left: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; background: var(--ps-card); padding: 0 4px; border-radius: 4px; }
+      .hw-ticks { margin: 6px 8px 0 44px; }
+      .hw-ticks b { font-weight: 600; }
+      .hw-cursor { position: absolute; top: 0; bottom: 22px; width: 0; border-left: 1px dashed var(--primary-text-color); pointer-events: none; }
+      .hw-note { background: var(--ps-track); border-radius: 8px; padding: 8px 12px; margin: 0 0 14px; line-height: 1.5; }
+      .hw-note p { margin: 2px 0; }
+      .hw-legend { margin-left: 44px; }
+      .hw-key { display: inline-block; width: 16px !important; height: 10px; border-radius: 2px; }
+      .hw-key.measured { height: 0 !important; border-top: 2px solid var(--primary-text-color); border-radius: 0 !important; }
+      .hw-key.forecast { height: 0 !important; border-top: 2px dashed var(--primary-color, #4dabf7); border-radius: 0 !important; }
+      .hw-key.baseline { height: 0 !important; border-top: 2px dotted var(--secondary-text-color); border-radius: 0 !important; }
+      .hw-key.power { height: 0 !important; border-top: 2px solid #ff9f43; border-radius: 0 !important; }
+      .hw-key.price { height: 0 !important; border-top: 2px solid #8a929c; border-radius: 0 !important; }
+      .hw-key.dot { width: 10px !important; border-radius: 50% !important; background: var(--primary-text-color); }
+      .hw-key.heat { background: #3ecf8e; height: 5px; }
+      .hw-key.window { background: rgba(62, 207, 142, 0.35); border: 1px solid #3ecf8e; }
+      .hw-key.hold { background: repeating-linear-gradient(135deg, rgba(255, 159, 67, 0.6) 0 3px, rgba(255, 159, 67, 0.2) 3px 6px); }
+      .hw-key.active { background: rgba(255, 159, 67, 0.45); }
+      .hw-key.extra { background: rgba(79, 163, 255, 0.6); }
+      .hw-key.hygiene { background: rgba(167, 112, 255, 0.6); }
+      @media (max-width: 600px) { .hw-gl em { display: none; } }
       dialog.modal { background: var(--ps-card); color: var(--primary-text-color); border: 1px solid var(--divider-color); border-radius: var(--ps-radius); padding: 0; max-width: min(420px, calc(100vw - 32px)); width: 100%; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); }
       dialog.modal::backdrop { background: rgba(0, 0, 0, .55); }
       .modal-in { padding: 22px; }

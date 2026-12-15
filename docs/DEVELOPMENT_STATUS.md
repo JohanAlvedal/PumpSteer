@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 hot water tab: stable form and plan/history charts
+
+2026-12-15 · branch `claude/project-thread-fp2m20` (based on `feat/optional-hot-water-optimization` at 1f84211)
+
+- Root cause of the flickering form: `_renderHotWater()` replaced the whole shadow DOM on every Home Assistant state update. A Node regression test reproduced 25 rebuilds for 25 updates. The tab now rebuilds only when its layout or form state changes, patches the status card and charts in place, and restores focus after an intentional rebuild.
+- Added the "Hot Water Plan" chart (6/12/24 h) and the "Hot Water History" chart (12/24/48 h). The plan uses a new read-only `pumpsteer/hot_water/plan` WebSocket command that returns a snapshot of the coordinator's latest calculation. The shadow simulation can optionally record its existing 15-minute steps; the result is unchanged. The history uses Home Assistant's `history/history_during_period` without attributes.
+- During learning, the plan shows prices, limits and the measured temperature only. No forecast, window or hold is shown until confidence reaches the planner's own minimum. A failed chart snapshot cannot change a decision (tested).
+- Local verification: full suite, Ruff 0.15.8 lint and format, Node syntax and the new frontend scenarios passed. Rendering was checked in headless Chromium with mocked data, not in a real Home Assistant installation.
+- Next decision: owner review in a real installation before merging the branch into PR #314.
+
 ## PR #314 final advisory field-test review
 
 Both independent findings on 88504fd reproduced before correction. Each
