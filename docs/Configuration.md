@@ -88,6 +88,10 @@ entries. This cannot prove whether a list of 48 values is genuinely made of
 These can be changed at any time without restarting HA. They take effect on the next
 polling cycle after saving.
 
+Changing the optional hot water module's enabled state or source sensors
+reloads the integration so its independent models and entities start or stop
+cleanly. House heating settings and controller behavior are unchanged.
+
 Go to **Settings → Devices & Services → PumpSteer → Configure** to access these options.
 
 | Field | Description | Default |
@@ -103,6 +107,16 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** to access 
 | **Generic output interval** | Minimum minutes between Generic Output System calls. | 5 min |
 | **Estimated savings: kWh per °C and hour** | Assumed electricity use per °C of signal offset per hour. Used only by the beta **Estimated Savings** sensor; has no effect on control. See [Dashboard Setup](DASHBOARD#how-estimated-savings-is-calculated-beta). | 0.07 |
 | **Show PumpSteer panel in the sidebar** | Adds the built-in PumpSteer page to the Home Assistant sidebar. Display only; turning it off removes the page. | Off |
+| **Enable hot water optimization** | Starts a separate advisory planner. It makes no physical DHW service calls. | Off |
+| **Hot water temperature sensor** | Optional tank sensor in °C. With no valid sensor, blocking is never requested. | None |
+| **Hot water production signal** | Optional binary or power entity indicating whether the heat pump is already producing hot water. | None |
+
+Hot water normally reuses the configured today/tomorrow electricity price
+sensors. The current day's list must pass the same completeness and timestamp
+checks as house heating. Internal tank thresholds and confidence limits are
+not ordinary user settings; they do not replace the heat pump's legionella or
+other hygiene controls. Advisory requests require an external automation and
+an independent physical block timeout before any real blocking is considered.
 
 {: .note }
 The notification service is configured directly here in the integration options — no

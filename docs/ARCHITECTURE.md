@@ -375,6 +375,26 @@ helpers such as expected temperature drop and brake safety remain the next valid
 
 ---
 
+## Optional Domestic Hot Water Planner
+
+When enabled, `hot_water/coordinator.py` runs WaterSteer's independent tank,
+usage, demand, price, shadow and safety models. It stores learning and safety
+state under separate Home Assistant storage keys and publishes advisory
+entities. It does not read or change the house PI controller, its integral,
+brake/preheat overlays, thermal model, summer mode or physical output path.
+PumpSteer's validated price slot parsing is reused directly from the source
+sensor's pure validators, independently of the house control update cycle.
+The two regulators share price input, not price decisions.
+
+The final hot water arbitration maps `hold` to the block request. Missing or
+stale temperature, incomplete current-day prices, low confidence, bad stored
+safety state, model errors and storage failures release the request. A 12-hour
+absolute continuous limit and a recovery lockout survive normal restarts.
+No DHW actuator is installed. Physical control and coordination between house
+and hot water optimization remain separate future decisions.
+
+---
+
 ## What is Out of Scope
 
 - Machine learning control loops

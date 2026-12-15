@@ -115,6 +115,16 @@ default for `savings_kwh_per_c_hour`, and only then drop the beta label.
 
 ## 🟡 Planned
 
+### Hot water follow-up
+
+- Validate tank forecasts, demand profiles and advisory requests against real
+  installation history before claiming measured savings or physical safety.
+- Design active DHW actuation separately, including legionella precedence,
+  manual ownership, verified release and an independent physical watchdog.
+- Consider bounded coordination between house preheating and optional hot water
+  precharging only after each regulator is validated independently. Comfort
+  recovery must always take priority over price optimization.
+
 ### Smarter price strategy
 
 - Optional hybrid weighting between trailing history and today/tomorrow horizon

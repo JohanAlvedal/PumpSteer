@@ -392,6 +392,28 @@ listeners can be rebuilt for the new relay entity.
 
 ---
 
+## Optional Domestic Hot Water
+
+### Why the first release publishes advisory requests only
+
+**Decision:** WaterSteer's final safety-reviewed intent is exposed as a
+`binary_sensor` request. PumpSteer does not operate a DHW relay, heat-pump
+setting, extra-hot-water switch or immersion heater. This keeps hardware
+ownership, fail-safe wiring and crash recovery outside the first integration
+release. External automations need an independent physical watchdog and must
+give the heat pump's hygiene cycle and manual control priority.
+
+### Why hot water keeps its own models and safety state
+
+**Decision:** Tank learning, usage profiles, planning, hold timing and storage
+belong to an optional coordinator. It starts only when enabled and reloads when
+its source sensors change. The house PI controller and tank planner never share
+control state. The 12-hour absolute block-request limit complements WaterSteer's
+existing below-target limit, and persisted hold/lockout timing is treated
+conservatively after malformed storage or a sensor change.
+
+---
+
 ### Why options are read via `cfg.get()` on every cycle
 
 **Decision:** All tunable parameters are read from `config_entry.options` on each

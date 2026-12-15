@@ -44,6 +44,37 @@ It pushes this value to hardware (like an **Ohmigo** device) connected to your h
 
 An optional sidebar panel shows the current decision, the price plan for the next 24 hours and comfort history.
 
+## Optional hot water optimization
+
+PumpSteer can run an independent domestic hot water planner alongside the house
+PI controller. It is off by default. Enable it from the sidebar's **Hot water**
+tab or the integration options, then select a tank temperature sensor in °C and,
+optionally, a signal that indicates hot water production. The planner uses the
+existing PumpSteer electricity price sensors. No YAML or `settings.py` edit is
+needed. Enabling or changing the module's sensors reloads the integration;
+existing house heating settings and controller behavior are retained.
+
+`binary_sensor.pumpsteer_dhw_block_requested` is **on** only when the separate
+hot water optimizer's final safety-reviewed decision requests a block. **Off**
+means normal hot water production is allowed. This is a request, never proof
+that a physical output changed. `binary_sensor.pumpsteer_dhw_extra_requested`
+is only a suggestion; extra hot water can engage an immersion heater on some
+heat pumps. PumpSteer makes no physical DHW service calls.
+
+Without a valid tank temperature, complete current-day prices, sufficient
+learning confidence or reliable safety state, blocking is not requested.
+The built-in continuous blocking limit is 12 hours, with a recovery lockout.
+Temperature thresholds guide optimization; they do not replace the heat pump's
+hygiene or safety functions. An external automation that acts on the block
+request must give legionella and manual control priority, treat missing or
+unavailable requests as **off**, and use an independent physical timeout or
+watchdog. A Home Assistant automation alone cannot release a relay during a
+Home Assistant crash. Forecasts and simulated cost comparisons are estimates,
+not verified savings or evidence of safe physical operation.
+
+The reused calculation code and its GPL-3.0 provenance are documented in
+[`hot_water/NOTICE.md`](custom_components/pumpsteer/hot_water/NOTICE.md).
+
 ---
 
 ## ⚠️ Disclaimer

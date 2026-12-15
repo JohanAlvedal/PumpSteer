@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## Optional domestic hot water integration — PR pending
+
+2026-12-14 · `feat/optional-hot-water-optimization` · PumpSteer base `bc1dcb88c89168f162837fd5c3cd928cc103788e` · WaterSteer source `001eec71e4530e17f9d9d1f297e4980188458d71`
+
+- Added an optional, default-off domestic hot water module with independent learning, storage, planning, safety supervision, and a fail-open advisory output. Reused the WaterSteer calculation modules and relevant unit tests. PumpSteer's house controller, PI state, thermal model, Ohmigo outputs, and Relay Guard algorithms were not changed.
+- Added a validated price adapter, seven advisory/diagnostic entities, native and panel configuration, a hot water panel tab, and English/Swedish translations. No DHW hardware service calls are made. A 12-hour absolute continuous block limit, restart lockout, stale sensor guard, and fail-open error handling protect the published request.
+- Baseline before changes: 908 tests passed on Python 3.14.7; Ruff lint and format passed. Latest local verification: 1,042 tests passed on Python 3.14.7; Ruff lint and format passed; Node syntax passed. The Python 3.12/3.13/3.14 CI matrix remains to be verified on the PR. No physical equipment or real forecast accuracy has been verified.
+- Remaining limitations: an external automation must have an independent hardware watchdog and allow the heat pump's hygiene cycle to proceed. Extra hot water is advisory and price-planned extra assist is disabled. Savings are simulation estimates, not measured savings. Active physical control and cross-controller coordination remain outside this PR.
+- Next decision: review the PR and CI results. Merging and physical deployment require separate owner approval.
+
 ## PR #300 — Relay Guard source selection
 
 Guarded writes track the selected outdoor sensor and every configured indoor sensor. Standby reports cannot block relay recovery. Tests cover both outdoor roles during dispatch, reconnect and verification, including transient loss of the selected source. Unknown selections retain both outdoor listeners.

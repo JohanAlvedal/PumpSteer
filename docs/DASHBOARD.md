@@ -32,8 +32,8 @@ instead of `number.pumpsteer_brake_ramp_time`).
 
 ### Guided settings and Diagnostics
 
-On the latest development branch, the built-in panel offers an admin-only
-**Sensors & connections** page for all 21 integration option fields:
+The built-in panel offers an admin-only
+**Sensors & connections** page for the existing integration options:
 
 - Temperature and weighted indoor sources (up to three), outdoor temperature
 - Current/tomorrow electricity prices, weather forecast
@@ -83,6 +83,21 @@ Home Assistant entities; arming Relay Guard requires explicit confirmation.
 For an installation with the panel disabled, enable the sidebar option in
 Home Assistant's native **Settings → Devices & services → PumpSteer →
 Configure** dialog.
+
+### Optional Hot water tab
+
+Administrators can enable the independent hot water planner and select an
+optional tank temperature sensor and production signal. Entity suggestions
+come from Home Assistant's current state; nothing is selected automatically.
+The panel saves through the same validated, concurrent-edit-aware options
+path as the Sensors & connections tab. Non-admin users see the Hot water tab
+only when the module is enabled.
+
+The tab shows the current tank reading, status, blocking request, reason,
+next planned heating, estimated remaining time, learning progress and safety
+warnings. It clearly labels requests as advisory. The extra hot water request
+is also advisory and can correspond to an immersion heater on some heat pumps.
+Price plans and capacity forecasts are estimates, not measured savings.
 
 ### Sensor configuration in the sidebar panel (administrators)
 
@@ -270,6 +285,18 @@ A dashboard view for the Nord Pool price sensors created by `nordpool.yaml`.
 | `sensor.pumpsteer_indoor_temperature` | Validated indoor temperature used for control (°C) | — |
 | `sensor.pumpsteer_outdoor_temperature` | Validated real outdoor temperature used for control (°C) | — |
 | `sensor.pumpsteer_estimated_savings` | Accumulated estimated value (currency) — beta | `reduced_kwh`, `added_kwh`, `kwh_per_c_hour`, `method`, `beta` |
+| `sensor.pumpsteer_dhw_temperature` | Validated tank temperature (°C), when enabled | — |
+| `sensor.pumpsteer_dhw_status` | Advisory hot water decision | `reason`, `explanation`, `next_charge`, `price_plan_status`, `learning_status` |
+| `sensor.pumpsteer_dhw_remaining` | Estimated minutes until comfort minimum | `basis`, `learning_status` |
+| `sensor.pumpsteer_dhw_confidence` | Internal model confidence, not measured accuracy | `meaning` |
+
+### Binary sensors
+
+| Entity | Meaning |
+|---|---|
+| `binary_sensor.pumpsteer_dhw_block_requested` | On requests blocking; off allows normal production. It does not confirm physical state. |
+| `binary_sensor.pumpsteer_dhw_extra_requested` | Advisory extra hot water request; never an automatic action. |
+| `binary_sensor.pumpsteer_dhw_safety` | On when a safety warning or input fallback is active. |
 
 ### Numbers
 
