@@ -1,5 +1,17 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 DHW diagnostics — Stage 1, items 1–3
+
+2026-12-15 · `feat/optional-hot-water-optimization` (based on 6ec2b96) · local only, not pushed
+
+- Added `price_plan_reason` to the decision data and the status sensor. It explains why the price planner chose or skipped a window. `price_reason` keeps its meaning (price source status) for existing automations.
+- Input validation now also returns a reason (`unavailable`, `restored`, `invalid_unit`, `invalid_value`, `out_of_range`, `missing_timestamp`, `invalid_timestamp`, `stale_changed`, `stale_reported`, `stale`, `invalid_domain`, `not_configured`, `ok`). The old helpers are thin wrappers; reference copies of the previous validation are compared case by case in the tests.
+- The `pumpsteer/hot_water/plan` WebSocket answer carries a `diagnostics` block (schema 1) and a `diagnostics_reason`. The block holds inputs, thermal and usage learning, margin, price planning, the 14-step decision trace in code order, `decision_stage`, `intent_stage`, safety and charge state, and the output. It is built from references the calculation already made and is bound to the published decision by generation and decision timestamp. Revoke, expiry, errors, fallback, stale (over five minutes) and mismatch never return old diagnostics. Nothing is recorded by the recorder.
+- Overlapping refreshes keep their own calculation; the existing generation check discards the superseded one, so only the published decision gets diagnostics.
+- Verification: 1,194 tests, Ruff 0.15.8 lint and format passed. A differential run of 300 random scenarios (12,078 cycles) against 6ec2b96 found no difference in published decisions, safety and charge state or chart snapshots apart from the new `price_plan_reason` key. Every finalized cycle (12,086) had matching, JSON-serializable diagnostics.
+- Not in scope yet: frontend Debug tab, export and further sensor attributes (items 4–5). Owner review is required before they start.
+- Clarifications recorded for Stage 4 (not implemented): earlier start delays mix autonomous and forced starts and must not be migrated as autonomous; the heat pump start temperature is learned from verified autonomous starts only; `force_cost_factor` must not suggest a verified FORCE cost; proactive FORCE must be economically justified and may run before the heat pump's own start temperature; a directly switched electric heater uses the same optimization engine; ON is not observed heating; a full thermostat cycle is not verified legionella protection; the physical fail-safe must work without Home Assistant, and a normally closed relay alone is not enough; a context id alone does not prove ownership of physical control; commands that restore a safe state must never be blocked by the normal command cap.
+
 ## PR #314 hot water tab: stable form and plan/history charts
 
 2026-12-15 · branch `claude/project-thread-fp2m20` (based on `feat/optional-hot-water-optimization` at 1f84211)

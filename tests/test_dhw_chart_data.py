@@ -1,6 +1,7 @@
 """Chart data for the hot water panel must be observational only."""
 
 import asyncio
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -254,7 +255,7 @@ def _state(value, attributes, reported):
     )
 
 
-def _run_coordinator(monkeypatch, *, break_snapshot):
+def _run_coordinator(monkeypatch, *, break_snapshot, break_diagnostics=False):
     states = {
         "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, NOW),
         "sensor.price": _state(
@@ -293,6 +294,12 @@ def _run_coordinator(monkeypatch, *, break_snapshot):
             raise RuntimeError("chart failure")
 
         monkeypatch.setattr(coordinator_module, "build_plan_snapshot", broken)
+    if break_diagnostics:
+
+        def broken_diagnostics(**kwargs):
+            raise RuntimeError("diagnostics failure")
+
+        monkeypatch.setattr(coordinator_module, "build_diagnostics", broken_diagnostics)
     asyncio.run(coordinator.async_initialize())
     results = [asyncio.run(coordinator._async_update_data()) for _ in range(3)]
     return coordinator, results
@@ -310,3 +317,292 @@ def test_chart_snapshot_never_changes_decisions(monkeypatch):
     assert normal.charge.as_dict() == broken.charge.as_dict()
     assert with_chart[-1]["valid_until"] == without_chart[-1]["valid_until"]
     assert with_chart[-1]["reason"] != "coordinator_error"
+
+
+# ── Diagnostics block (observational only) ──────────────────────────────────
+
+
+def test_diagnostics_never_change_decisions(monkeypatch):
+    with monkeypatch.context() as patch:
+        normal, with_diagnostics = _run_coordinator(patch, break_snapshot=False)
+    with monkeypatch.context() as patch:
+        broken, without_diagnostics = _run_coordinator(
+            patch, break_snapshot=False, break_diagnostics=True
+        )
+    assert normal.diagnostics is not None
+    assert broken.diagnostics is None
+    assert with_diagnostics == without_diagnostics
+    assert normal.safety.as_dict() == broken.safety.as_dict()
+    assert normal.charge.as_dict() == broken.charge.as_dict()
+    assert with_diagnostics[-1]["reason"] != "coordinator_error"
+
+
+def test_diagnostics_follow_the_code_order_and_bind_to_the_decision(monkeypatch):
+    coordinator, results = _run_coordinator(monkeypatch, break_snapshot=False)
+    diagnostics = coordinator.diagnostics
+    published = results[-1]
+    assert diagnostics["decision_timestamp"] == published["decision_timestamp"]
+    assert diagnostics["calculated"] is True
+    assert [step["stage"] for step in diagnostics["trace"]] == [
+        "input_validation",
+        "thermal_learning",
+        "usage_learning",
+        "autonomy_margin",
+        "price_planning",
+        "temperature_classification",
+        "confidence_guard",
+        "horizon",
+        "shadow",
+        "input_guard",
+        "safety_supervisor",
+        "charge_controller",
+        "arbitration",
+        "finalize",
+    ]
+    final = diagnostics["trace"][-1]
+    assert final["intent"] == published["control_intent"] == "hold"
+    assert diagnostics["decision_stage"] == "horizon"
+    assert diagnostics["output"]["requested"]["block"] is published["block"]
+    assert diagnostics["output"]["physical_control"] == "not_confirmed"
+    assert diagnostics["output"]["command"] is None
+    assert diagnostics["inputs"]["temperature"]["reason"] == "ok"
+    assert diagnostics["inputs"]["production"]["reason"] == "not_configured"
+    assert diagnostics["inputs"]["hygiene"]["reason"] == "not_configured"
+    assert diagnostics["price"]["planner"]["reason"] == published["price_plan_reason"]
+    assert diagnostics["price"]["source"]["reason"] == published["price_reason"]
+    assert diagnostics["equipment"]["control_mode"] == "advisory"
+    # JSON-safe without a custom encoder, with UTC timestamps.
+    text = json.dumps(diagnostics)
+    assert "+00:00" in diagnostics["generated_at"]
+    assert json.loads(text) == diagnostics
+
+
+def test_startup_guard_is_named_as_the_stage_that_changed_the_decision(monkeypatch):
+    with monkeypatch.context() as patch:
+        coordinator, _ = _run_coordinator(patch, break_snapshot=False)
+    coordinator._startup_block_until = NOW.timestamp() + 600
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: NOW)
+    monkeypatch.setattr(
+        coordinator_module,
+        "optimize_horizon",
+        lambda **kwargs: HorizonDecision(
+            "hold", "safe_to_hold_for_price_plan", 80, 0, 0, None, False
+        ),
+    )
+    monkeypatch.setattr(
+        coordinator.thermal_model,
+        "estimate",
+        lambda *_: ThermalEstimate(0.3, 5.0, None, None, 80, 80, 100, 100.0, 10, 10),
+    )
+    result = asyncio.run(coordinator._async_update_data())
+    assert result["reason"] == "startup_verification"
+    diagnostics = coordinator.diagnostics
+    assert diagnostics["decision_stage"] == diagnostics["intent_stage"] == "input_guard"
+    guard = next(s for s in diagnostics["trace"] if s["stage"] == "input_guard")
+    assert guard["changed_intent"] is True and guard["intent"] == "normal"
+    assert diagnostics["safety"]["startup_verification_active"] is True
+
+
+def test_shadow_veto_stays_visible_when_a_later_guard_rewrites_the_reason(
+    monkeypatch,
+):
+    with monkeypatch.context() as patch:
+        coordinator, _ = _run_coordinator(patch, break_snapshot=False)
+    coordinator.entry.options["hot_water_production_entity"] = "sensor.power"
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: NOW)
+    monkeypatch.setattr(
+        coordinator_module,
+        "optimize_horizon",
+        lambda **kwargs: HorizonDecision(
+            "hold", "safe_to_hold_for_price_plan", 80, 0, 0, None, False
+        ),
+    )
+    monkeypatch.setattr(
+        coordinator.thermal_model,
+        "estimate",
+        lambda *_: ThermalEstimate(0.3, 5.0, None, None, 80, 80, 100, 100.0, 10, 10),
+    )
+    breach = SimpleNamespace(
+        optimized=SimpleNamespace(min_temperature=40.0),
+        normal=SimpleNamespace(min_temperature=47.0),
+        saving_percent=None,
+        optimized_trace=(),
+        normal_trace=(),
+    )
+    monkeypatch.setattr(coordinator, "_shadow", lambda *args: breach)
+    result = asyncio.run(coordinator._async_update_data())
+    assert result["reason"] == "production_signal_unavailable"
+    trace = {step["stage"]: step for step in coordinator.diagnostics["trace"]}
+    assert trace["shadow"]["veto"] is True
+    assert trace["shadow"]["reason"] == "shadow_simulation_predicts_comfort_breach"
+    assert trace["shadow"]["changed_intent"] is True
+    assert trace["input_guard"]["reason"] == "production_signal_unavailable"
+    assert trace["input_guard"]["changed_reason"] is True
+    assert coordinator.diagnostics["intent_stage"] == "shadow"
+    assert coordinator.diagnostics["decision_stage"] == "input_guard"
+    assert coordinator.diagnostics["inputs"]["production"]["reason"] == "unavailable"
+
+
+@pytest.mark.parametrize("path", ["revoke", "expiry", "error", "withdrawn"])
+def test_withdrawn_decisions_never_keep_old_diagnostics(monkeypatch, path):
+    coordinator, _ = _run_coordinator(monkeypatch, break_snapshot=False)
+    assert coordinator.diagnostics["calculated"] is True
+    if path == "revoke":
+        coordinator.revoke("test_revoke")
+        expected = "test_revoke"
+    elif path == "expiry":
+
+        async def expire():
+            coordinator.async_set_updated_data(
+                coordinator._finalize(coordinator_module._fallback("x"))
+            )
+            coordinator._expire_request(coordinator._expiry_generation)
+
+        asyncio.run(expire())
+        expected = "decision_expired"
+    elif path == "error":
+
+        async def broken():
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(coordinator, "_calculate", broken)
+        coordinator.data = asyncio.run(coordinator._async_update_data())
+        expected = "coordinator_error"
+    else:
+
+        async def withdrawn():
+            coordinator.revoke("revoked_during_calculation")
+            return {"block": True, "status": "holding", "reason": "late"}
+
+        monkeypatch.setattr(coordinator, "_calculate", withdrawn)
+        coordinator.data = asyncio.run(coordinator._async_update_data())
+        expected = "revoked_during_calculation"
+    diagnostics = coordinator.diagnostics
+    assert coordinator.data["reason"] == expected
+    assert diagnostics["decision_timestamp"] == coordinator.data["decision_timestamp"]
+    assert diagnostics["calculated"] is False
+    assert [step["stage"] for step in diagnostics["trace"]] == ["finalize"]
+    assert diagnostics["trace"][0]["reason"] == expected
+    assert diagnostics["inputs"] is None and diagnostics["thermal"] is None
+    assert diagnostics["price"] is None and diagnostics["safety"] is None
+    assert diagnostics["output"]["requested"]["block"] is False
+
+
+def test_payload_only_returns_diagnostics_for_the_published_decision():
+    entry = _entry(hot_water_enabled=True)
+    diagnostics = {
+        "generated_at": NOW.isoformat(),
+        "decision_timestamp": NOW.isoformat(),
+    }
+    coordinator = SimpleNamespace(
+        chart_snapshot=_snapshot(80, None),
+        data={"status": "holding", "decision_timestamp": NOW.isoformat()},
+        diagnostics=diagnostics,
+    )
+    runtime = {"hot_water": coordinator}
+    current = plan_payload(runtime, entry, _THRESHOLDS, NOW)
+    assert current["diagnostics"] is diagnostics
+    assert current["diagnostics_reason"] is None
+    stale = plan_payload(runtime, entry, _THRESHOLDS, NOW + timedelta(minutes=6))
+    assert stale["diagnostics"] is None and stale["diagnostics_reason"] == "stale"
+    coordinator.data = {"status": "holding", "decision_timestamp": "other"}
+    mismatch = plan_payload(runtime, entry, _THRESHOLDS, NOW)
+    assert mismatch["diagnostics"] is None
+    assert mismatch["diagnostics_reason"] == "mismatch"
+    coordinator.data = {
+        "status": "fallback",
+        "reason": "invalid_temperature",
+        "decision_timestamp": NOW.isoformat(),
+    }
+    fallback = plan_payload(runtime, entry, _THRESHOLDS, NOW)
+    assert fallback["available"] is False
+    assert fallback["diagnostics"] is diagnostics
+    coordinator.diagnostics = None
+    missing = plan_payload(runtime, entry, _THRESHOLDS, NOW)
+    assert missing["diagnostics"] is None
+    assert missing["diagnostics_reason"] == "no_data"
+    disabled = plan_payload(runtime, _entry(hot_water_enabled=False), _THRESHOLDS, NOW)
+    assert "diagnostics" not in disabled
+
+
+def _estimate(**overrides):
+    values = dict(
+        standby_loss_c_per_hour=0.55,
+        heating_rate_c_per_hour=6.0,
+        projected_temperature_1h=None,
+        minutes_to_comfort=None,
+        loss_confidence=40,
+        heating_confidence=60,
+        observation_count=300,
+        observation_hours=40.0,
+        passive_segment_count=5,
+        heating_segment_count=3,
+        passive_hours=9.6,
+        ambient_estimate_c=19.0,
+        loss_model="newton",
+        validation_error_c=0.5,
+        loss_coefficient_per_hour=0.012,
+        passive_loss_c_per_hour=0.42,
+    )
+    values.update(overrides)
+    return ThermalEstimate(**values)
+
+
+def test_thermal_diagnostics_separate_learned_and_effective_loss():
+    from custom_components.pumpsteer.hot_water.chart import _thermal_section
+
+    section = _thermal_section(_estimate())
+    assert section["learned"]["passive_loss_c_per_hour"] == 0.42
+    assert section["effective_loss_c_per_hour"] == 0.55
+    assert section["loss_model"] == "newton"
+    assert section["limited_by"] == ["passive_hours"]
+    assert section["confidence_factors"]["hours_factor"] == 0.4
+    runs = _thermal_section(_estimate(passive_hours=30.0, passive_segment_count=2))
+    assert runs["limited_by"] == ["passive_runs"]
+    validation = _thermal_section(_estimate(passive_hours=30.0, validation_error_c=1.5))
+    assert validation["limited_by"] == ["validation_error"]
+    assert validation["confidence_factors"]["validation_factor"] < 1.0
+    empty = _thermal_section(_estimate(passive_segment_count=0, passive_hours=0.0))
+    assert empty["limited_by"] == ["no_passive_runs"]
+    ready = _thermal_section(
+        _estimate(passive_hours=30.0, loss_confidence=100, validation_error_c=None)
+    )
+    assert ready["limited_by"] == []
+
+
+def test_overlapping_updates_keep_their_own_calculation(monkeypatch):
+    coordinator, _ = _run_coordinator(monkeypatch, break_snapshot=False)
+    seen = []
+    original = coordinator._record_diagnostics
+
+    def record(calculation, published, now):
+        seen.append((calculation, published))
+        original(calculation, published, now)
+
+    async def slow_save():
+        # Yield inside the calculation so the two updates interleave.
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(coordinator, "_record_diagnostics", record)
+    monkeypatch.setattr(coordinator, "_save_safety", slow_save)
+    coordinator._safety_dirty = True
+
+    async def both():
+        return await asyncio.gather(
+            coordinator._async_update_data(), coordinator._async_update_data()
+        )
+
+    results = asyncio.run(both())
+    calculated = [item for item in seen if item[0]]
+    # The first update to finish publishes; the overlapping one sees the
+    # changed expiry generation and discards its own calculation.
+    assert len(calculated) == 1
+    calculation, published = calculated[0]
+    assert calculation["output"].intent == published["control_intent"]
+    assert results[0]["decision_timestamp"] == published["decision_timestamp"]
+    assert (
+        coordinator.diagnostics["decision_timestamp"]
+        == (published["decision_timestamp"])
+    )
+    assert coordinator._pending_calculation is None

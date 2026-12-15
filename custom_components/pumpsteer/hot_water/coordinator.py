@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .autonomy_model import estimate_autonomy
 from .capability_model import estimate_safe_margin
-from .chart import build_plan_snapshot
+from .chart import build_diagnostics, build_plan_snapshot
 from .const import (
     MAX_TEMPERATURE_C,
     MIN_TEMPERATURE_C,
@@ -98,18 +98,28 @@ def _valid_safety_state(value: Any) -> bool:
     return True
 
 
-def _temperature(state: Any, now: datetime) -> float | None:
-    """Reject restored, invalid, implausible and stale source readings."""
-    if state is None or state.attributes.get("restored"):
-        return None
+def _temperature_status(state: Any, now: datetime) -> tuple[float | None, str]:
+    """Validate a tank reading and name the first check that rejected it.
+
+    The value is exactly what the validation has always returned; the reason
+    code is diagnostic only and never used for a decision.
+    """
+    if state is None:
+        return None, "unavailable"
+    if state.attributes.get("restored"):
+        return None, "restored"
+    if state.state in ("unavailable", "unknown"):
+        return None, "unavailable"
     if state.attributes.get("unit_of_measurement") != "°C":
-        return None
+        return None, "invalid_unit"
     try:
         value = float(state.state)
     except (TypeError, ValueError):
-        return None
-    if not isfinite(value) or not MIN_TEMPERATURE_C <= value <= MAX_TEMPERATURE_C:
-        return None
+        return None, "invalid_value"
+    if not isfinite(value):
+        return None, "invalid_value"
+    if not MIN_TEMPERATURE_C <= value <= MAX_TEMPERATURE_C:
+        return None, "out_of_range"
     timestamps = (
         getattr(state, "last_changed", None),
         getattr(state, "last_updated", None),
@@ -119,69 +129,106 @@ def _temperature(state: Any, now: datetime) -> float | None:
         not isinstance(item, datetime) or item.utcoffset() is None
         for item in timestamps
     ):
-        return None
+        return None, "missing_timestamp"
     try:
         changed, updated, reported = (item.timestamp() for item in timestamps)
         age = now.timestamp() - changed
         report_age = now.timestamp() - reported
     except (TypeError, ValueError):
-        return None
-    if (
-        not changed <= updated <= reported
-        or age < 0
-        or age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS
-        or report_age < 0
-        or report_age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS
-    ):
-        return None
-    return value
+        return None, "invalid_timestamp"
+    if not changed <= updated <= reported or age < 0 or report_age < 0:
+        return None, "invalid_timestamp"
+    if age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS:
+        return None, "stale_changed"
+    if report_age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS:
+        return None, "stale_reported"
+    return value, "ok"
+
+
+def _temperature(state: Any, now: datetime) -> float | None:
+    """Reject restored, invalid, implausible and stale source readings."""
+    return _temperature_status(state, now)[0]
+
+
+def _production_status(
+    state: Any, now: datetime | None = None
+) -> tuple[bool | None, str]:
+    """Validate the production signal and name the check that rejected it.
+
+    The value is exactly what the validation has always returned; the reason
+    code is diagnostic only and never used for a decision.
+    """
+    if state is None:
+        return None, "unavailable"
+    if state.attributes.get("restored"):
+        return None, "restored"
+    now = now or dt_util.utcnow()
+    reported = getattr(state, "last_reported", None)
+    if not isinstance(reported, datetime) or reported.utcoffset() is None:
+        return None, "missing_timestamp"
+    age = now.timestamp() - reported.timestamp()
+    if age < 0:
+        return None, "invalid_timestamp"
+    if age > 2 * 3600:
+        return None, "stale"
+    entity_id = getattr(state, "entity_id", "")
+    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+    if state.state in ("on", "off"):
+        if unit:
+            return None, "invalid_unit"
+        if entity_id.startswith("sensor."):
+            return None, "invalid_domain"
+        return state.state == "on", "ok"
+    if state.state in ("unavailable", "unknown"):
+        return None, "unavailable"
+    if entity_id and not entity_id.startswith("sensor."):
+        return None, "invalid_value"
+    if unit not in {"w", "kw"}:
+        return None, "invalid_unit"
+    try:
+        value = float(state.state)
+    except (TypeError, ValueError):
+        return None, "invalid_value"
+    if not isfinite(value):
+        return None, "invalid_value"
+    return value * (1000 if unit == "kw" else 1) > PRODUCTION_ACTIVE_THRESHOLD_W, "ok"
 
 
 def _production(state: Any, now: datetime | None = None) -> bool | None:
     """Use only fresh binary states or measured power in W or kW."""
-    if state is None or state.attributes.get("restored"):
-        return None
-    now = now or dt_util.utcnow()
+    return _production_status(state, now)[0]
+
+
+def _hygiene_status_reason(
+    state: Any, now: datetime, configured: bool
+) -> tuple[str, str]:
+    """Return the hygiene status and the check that decided it (diagnostic)."""
+    if not configured:
+        return "unverified", "not_configured"
+    if state is None:
+        return "unknown", "unavailable"
+    if state.attributes.get("restored"):
+        return "unknown", "restored"
+    if state.state not in ("on", "off"):
+        return "unknown", (
+            "unavailable"
+            if state.state in ("unavailable", "unknown")
+            else "invalid_value"
+        )
     reported = getattr(state, "last_reported", None)
     if not isinstance(reported, datetime) or reported.utcoffset() is None:
-        return None
+        return "unknown", "missing_timestamp"
     age = now.timestamp() - reported.timestamp()
-    if age < 0 or age > 2 * 3600:
-        return None
-    entity_id = getattr(state, "entity_id", "")
-    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
-    if state.state == "on":
-        return True if not unit and not entity_id.startswith("sensor.") else None
-    if state.state == "off":
-        return False if not unit and not entity_id.startswith("sensor.") else None
-    if entity_id and not entity_id.startswith("sensor."):
-        return None
-    if unit not in {"w", "kw"}:
-        return None
-    try:
-        value = float(state.state)
-    except (TypeError, ValueError):
-        return None
-    if not isfinite(value):
-        return None
-    return value * (1000 if unit == "kw" else 1) > PRODUCTION_ACTIVE_THRESHOLD_W
+    if age < 0:
+        return "unknown", "invalid_timestamp"
+    if age > _MAX_HYGIENE_REPORT_AGE_SECONDS:
+        return "unknown", "stale"
+    return ("active" if state.state == "on" else "inactive"), "ok"
 
 
 def _hygiene_status(state: Any, now: datetime, configured: bool) -> str:
     """Treat an uncertain configured protection signal as a block veto."""
-    if not configured:
-        return "unverified"
-    if state is None or state.attributes.get("restored"):
-        return "unknown"
-    if state.state not in ("on", "off"):
-        return "unknown"
-    reported = getattr(state, "last_reported", None)
-    if not isinstance(reported, datetime) or reported.utcoffset() is None:
-        return "unknown"
-    age = now.timestamp() - reported.timestamp()
-    if age < 0 or age > _MAX_HYGIENE_REPORT_AGE_SECONDS:
-        return "unknown"
-    return "active" if state.state == "on" else "inactive"
+    return _hygiene_status_reason(state, now, configured)[0]
 
 
 def _fallback(reason: str) -> dict[str, Any]:
@@ -200,6 +247,7 @@ def _fallback(reason: str) -> dict[str, Any]:
         "learning_status": "unavailable",
         "price_plan_status": "unavailable",
         "price_reason": reason,
+        "price_plan_reason": None,
         "price_slots": 0,
         "estimated_saving_percent": None,
     }
@@ -247,6 +295,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_monotonic_time: float | None = None
         # Read-only copy of the latest calculation for the panel charts.
         self.chart_snapshot: dict[str, Any] | None = None
+        # Read-only diagnostics bound to the last published decision.
+        self.diagnostics: dict[str, Any] | None = None
+        self._diagnostics_generation = 0
+        self._pending_calculation: dict[str, Any] | None = None
 
     def _config(self) -> dict[str, Any]:
         return {**self.entry.data, **self.entry.options}
@@ -332,8 +384,16 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._expiry_handle.cancel()
             self._expiry_handle = None
 
-    def _finalize(self, data: dict[str, Any]) -> dict[str, Any]:
-        """Give advisory requests a bounded lifetime and arm their release."""
+    def _finalize(
+        self,
+        data: dict[str, Any],
+        calculation: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Give advisory requests a bounded lifetime and arm their release.
+
+        ``calculation`` holds the intermediate results of the cycle that
+        produced ``data``. It is only copied into diagnostics.
+        """
         self._cancel_expiry()
         now = dt_util.utcnow()
         if not self._active:
@@ -364,7 +424,32 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._expire_request,
                 generation,
             )
+        self._record_diagnostics(calculation, result, now)
         return result
+
+    def _record_diagnostics(
+        self,
+        calculation: dict[str, Any] | None,
+        published: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        """Replace diagnostics with a copy that belongs to ``published``.
+
+        Every published result passes through here, including fallback,
+        revoke and expiry, so older diagnostics can never outlive it.
+        """
+        self._diagnostics_generation += 1
+        try:
+            self.diagnostics = build_diagnostics(
+                calculation=calculation,
+                published=published,
+                generation=self._diagnostics_generation,
+                now=now,
+                control_mode=MODE_ADVISORY,
+            )
+        except Exception:
+            _LOGGER.debug("Hot water diagnostics failed", exc_info=True)
+            self.diagnostics = None
 
     def _expire_request(self, generation: int) -> None:
         """Publish an off transition even when no new calculation arrives."""
@@ -502,10 +587,17 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_monotonic_time = monotonic_time
         try:
             generation = self._expiry_generation
-            result = await self._calculate()
+            # Handed over before the calculation's first await, so a
+            # concurrent update can never receive this cycle's results.
+            calculation: dict[str, Any] = {}
+            self._pending_calculation = calculation
+            try:
+                result = await self._calculate()
+            finally:
+                self._pending_calculation = None
             if generation != self._expiry_generation:
                 return self.data or self._finalize(_fallback("decision_withdrawn"))
-            return self._finalize(result)
+            return self._finalize(result, calculation)
         except asyncio.CancelledError:
             self.revoke("calculation_cancelled")
             raise
@@ -514,7 +606,15 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.exception("Hot water update failed open")
             return self._finalize(_fallback("coordinator_error"))
 
-    async def _calculate(self) -> dict[str, Any]:
+    async def _calculate(
+        self, diagnostics: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        # ``trace`` only receives references to results computed below; it is
+        # never read by this method and never changes a decision.
+        trace: dict[str, Any] = diagnostics if diagnostics is not None else {}
+        if diagnostics is None and self._pending_calculation is not None:
+            trace = self._pending_calculation
+            self._pending_calculation = None
         config = self._config()
         now = dt_util.utcnow()
         now_local = dt_util.as_local(now)
@@ -522,17 +622,34 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         temperature_state = (
             self.hass.states.get(temperature_entity) if temperature_entity else None
         )
-        temperature = _temperature(temperature_state, now)
+        temperature, temperature_reason = _temperature_status(temperature_state, now)
         production_entity = config.get(PRODUCTION_ENTITY)
-        producing = _production(
+        producing, production_reason = _production_status(
             self.hass.states.get(production_entity) if production_entity else None,
             now,
         )
         hygiene_entity = config.get(HYGIENE_ENTITY)
-        hygiene_status = _hygiene_status(
+        hygiene_status, hygiene_reason = _hygiene_status_reason(
             self.hass.states.get(hygiene_entity) if hygiene_entity else None,
             now,
             bool(hygiene_entity),
+        )
+        trace.update(
+            now=now,
+            thresholds=_THRESHOLDS,
+            min_confidence=_MIN_CONFIDENCE,
+            temperature=temperature,
+            temperature_reason=(
+                temperature_reason if temperature_entity else "not_configured"
+            ),
+            temperature_reported=getattr(temperature_state, "last_reported", None),
+            production_configured=bool(production_entity),
+            producing=producing,
+            production_reason=(
+                production_reason if production_entity else "not_configured"
+            ),
+            hygiene_status=hygiene_status,
+            hygiene_reason=hygiene_reason,
         )
         thresholds = _THRESHOLDS
         if not thresholds.valid:
@@ -547,6 +664,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 sample_timestamp, temperature, producing
             )
         thermal = self.thermal_model.estimate(temperature, thresholds.comfort_minimum)
+        trace.update(thermal=thermal, thermal_added=thermal_added)
         if temperature is not None:
             usage_added = self.usage_model.add_observation(
                 timestamp=sample_timestamp,
@@ -563,6 +681,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             statistical_confidence=usage.confidence,
             hours=24,
         )
+        trace.update(usage=usage, usage_added=usage_added, demand=demand)
         autonomy = estimate_autonomy(
             current_temperature=temperature,
             comfort_minimum=thresholds.comfort_minimum,
@@ -577,6 +696,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             thermal_confidence=thermal.loss_confidence,
             usage_confidence=usage.confidence,
         )
+        trace.update(autonomy=autonomy, margin=margin)
         prices = read_validated_prices(self.hass, config, now_local)
         plan = plan_price_window(
             now=now,
@@ -593,11 +713,13 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             start_delay_minutes=self.charge.start_delay_minutes,
         )
         classified = classify_dhw_temperature(temperature, thresholds)
+        trace.update(prices=prices, plan=plan, classification=classified)
         classified = apply_thermal_confidence_guard(
             classified,
             thermal_confidence=thermal.loss_confidence,
             minimum_confidence=_MIN_CONFIDENCE,
         )
+        trace.update(guarded_classification=classified)
         horizon = optimize_horizon(
             now=now,
             current_temperature=temperature,
@@ -616,6 +738,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             optimization_allowed=True,
             holding=self._last_intent == "hold",
         )
+        trace.update(horizon=horizon)
         shadow = self._shadow(
             now,
             temperature,
@@ -640,6 +763,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 intent="normal",
                 reason="shadow_simulation_predicts_comfort_breach",
             )
+        trace.update(shadow=shadow, shadow_veto=self._shadow_veto, vetoed=horizon)
         if temperature is None:
             horizon = replace(horizon, intent="normal", reason="invalid_temperature")
         elif hygiene_status == "active":
@@ -662,6 +786,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             horizon = replace(horizon, intent="normal", reason="production_active")
         elif now.timestamp() < self._startup_block_until and horizon.intent == "hold":
             horizon = replace(horizon, intent="normal", reason="startup_verification")
+        trace.update(guarded=horizon, startup_block_until=self._startup_block_until)
 
         safety_before = self.safety.as_dict()
         charge_before = self.charge.as_dict()
@@ -694,7 +819,8 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "precharge": thresholds.precharge_target,
             },
         )
-        if charge.intent != supervised.intent and supervised.intent == "hold":
+        hold_reset = charge.intent != supervised.intent and supervised.intent == "hold"
+        if hold_reset:
             self.safety.hold_since = None
             self.safety.hold_counted_since = None
         output = arbitrate(
@@ -733,6 +859,20 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._save_models()
             self._last_save = now
         self._last_intent = output.intent
+        trace.update(
+            supervised=supervised, charge=charge, hold_reset=hold_reset, output=output
+        )
+        try:
+            trace.update(
+                safety_state=self.safety.as_dict(),
+                max_hold_hours=self.safety.max_hold_hours,
+                charge_state=self.charge.as_dict(),
+                start_delay_minutes=self.charge.start_delay_minutes,
+                assist_after_minutes=self.charge.assist_after_minutes,
+                assist_planned=self.charge.assist_planned,
+            )
+        except Exception:
+            _LOGGER.debug("Hot water state copy for diagnostics failed", exc_info=True)
         self._record_chart_snapshot(
             now=now,
             thresholds=thresholds,
@@ -761,6 +901,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else "learning",
             "price_plan_status": plan.status,
             "price_reason": prices.reason,
+            "price_plan_reason": plan.reason,
             "price_slots": len(prices.slots),
             "estimated_saving_percent": shadow.saving_percent if shadow else None,
             "control_intent": output.intent,

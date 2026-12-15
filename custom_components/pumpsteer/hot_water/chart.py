@@ -17,8 +17,19 @@ from .const import (
     TEMPERATURE_ENTITY,
 )
 
+from .safety import ABSOLUTE_MAX_HOLD_HOURS
+from .thermal_model import (
+    REQUIRED_PASSIVE_HOURS,
+    REQUIRED_RUNS,
+    VALIDATION_BAD_ERROR_C,
+    VALIDATION_GOOD_ERROR_C,
+    _validation_factor,
+)
+from .usage_model import WEEKDAY_CONFIDENCE_DAYS, WEEKEND_CONFIDENCE_DAYS
+
 # A snapshot older than this is not presented as a current forecast.
 SNAPSHOT_MAX_AGE_SECONDS = 5 * 60
+DIAGNOSTICS_SCHEMA_VERSION = 1
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -32,6 +43,25 @@ def _number(value: Any) -> float | None:
         return None
     number = float(value)
     return number if number == number and abs(number) != float("inf") else None
+
+
+def _rounded(value: Any, digits: int) -> float | None:
+    number = _number(value)
+    return None if number is None else round(number, digits)
+
+
+def _epoch_iso(value: Any) -> str | None:
+    number = _number(value)
+    if number is None:
+        return None
+    try:
+        return datetime.fromtimestamp(number, tz=timezone.utc).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _trace(steps: Any) -> list[dict[str, Any]]:
@@ -121,6 +151,514 @@ def build_plan_snapshot(
     }
 
 
+def _thermal_section(thermal: Any) -> dict[str, Any] | None:
+    """Explain the tank model, including what limits its confidence."""
+    if thermal is None:
+        return None
+    runs = int(thermal.passive_segment_count)
+    passive_hours = _number(thermal.passive_hours) or 0.0
+    error = _number(thermal.validation_error_c)
+    hours_factor = min(1.0, passive_hours / REQUIRED_PASSIVE_HOURS)
+    runs_factor = min(1.0, runs / REQUIRED_RUNS)
+    validation_factor = _validation_factor(error) if error is not None else 1.0
+    limited_by: list[str] = []
+    if runs == 0:
+        limited_by.append("no_passive_runs")
+    else:
+        base = min(hours_factor, runs_factor)
+        if base < 1.0 and hours_factor == base:
+            limited_by.append("passive_hours")
+        if base < 1.0 and runs_factor == base:
+            limited_by.append("passive_runs")
+        if validation_factor < 1.0:
+            limited_by.append("validation_error")
+    return {
+        "loss_model": _text(thermal.loss_model),
+        # Learned values do not depend on the current tank temperature.
+        "learned": {
+            "passive_loss_c_per_hour": _rounded(thermal.passive_loss_c_per_hour, 3),
+            "loss_coefficient_per_hour": _rounded(thermal.loss_coefficient_per_hour, 4),
+            "ambient_estimate_c": _rounded(thermal.ambient_estimate_c, 2),
+        },
+        # With the Newton model this is recalculated from the current
+        # temperature every cycle, so it is not a learned value.
+        "effective_loss_c_per_hour": _rounded(thermal.standby_loss_c_per_hour, 3),
+        "heating_rate_c_per_hour": _rounded(thermal.heating_rate_c_per_hour, 2),
+        "projected_temperature_1h": _rounded(thermal.projected_temperature_1h, 2),
+        "minutes_to_comfort": _rounded(thermal.minutes_to_comfort, 1),
+        "loss_confidence": int(thermal.loss_confidence),
+        "heating_confidence": int(thermal.heating_confidence),
+        "confidence_factors": {
+            "passive_hours": [round(passive_hours, 2), REQUIRED_PASSIVE_HOURS],
+            "passive_runs": [runs, REQUIRED_RUNS],
+            "validation_error_c": [
+                _rounded(error, 3),
+                VALIDATION_GOOD_ERROR_C,
+                VALIDATION_BAD_ERROR_C,
+            ],
+            "hours_factor": round(hours_factor, 3),
+            "runs_factor": round(runs_factor, 3),
+            "validation_factor": round(validation_factor, 3),
+        },
+        "limited_by": limited_by,
+        "observation_count": int(thermal.observation_count),
+        "observation_hours": _rounded(thermal.observation_hours, 2),
+        "passive_segment_count": runs,
+        "heating_segment_count": int(thermal.heating_segment_count),
+    }
+
+
+def _usage_section(usage: Any, demand: Any) -> dict[str, Any] | None:
+    if usage is None:
+        return None
+    return {
+        # Confidence counts observed days of this day type, not forecast skill.
+        "confidence": int(usage.confidence),
+        "confidence_basis": "observed_days",
+        "required_days": (
+            WEEKEND_CONFIDENCE_DAYS
+            if usage.profile_day_type == "weekend"
+            else WEEKDAY_CONFIDENCE_DAYS
+        ),
+        "profile_day_type": _text(usage.profile_day_type),
+        "relevant_observed_days": int(usage.relevant_observed_days),
+        "observed_days": int(usage.observed_days),
+        "event_count": int(usage.event_count),
+        "direct_event_count": int(usage.direct_event_count),
+        "recovery_event_count": int(usage.recovery_event_count),
+        "usage_detected": bool(usage.usage_detected),
+        "usage_probability_next_6h": _rounded(usage.usage_probability_next_6h, 1),
+        "expected_usage_drop_next_6h": _rounded(usage.expected_usage_drop_next_6h, 2),
+        "next_expected_usage": _iso(usage.next_expected_usage),
+        "demand_level": _text(usage.demand_level),
+        "demand": (
+            {
+                "backend": _text(demand.backend),
+                "confidence": int(demand.confidence),
+                "peak_probability": _rounded(demand.peak_probability, 3),
+                "expected_drop_c": _rounded(demand.expected_drop_c, 2),
+            }
+            if demand is not None
+            else None
+        ),
+    }
+
+
+def _margin_section(autonomy: Any, margin: Any) -> dict[str, Any] | None:
+    if margin is None:
+        return None
+    return {
+        "minutes": _rounded(margin.minutes, 1),
+        "confidence": int(margin.confidence),
+        "source": _text(margin.source),
+        "reason": _text(margin.reason),
+        "usage_adjusted": bool(margin.usage_adjusted),
+        "usage_confidence": int(margin.usage_confidence),
+        "autonomy": (
+            {
+                "basis": _text(autonomy.basis),
+                "demand_adjusted": bool(autonomy.demand_adjusted),
+                "passive_minutes": _rounded(autonomy.passive_minutes, 1),
+                "predicted_minutes": _rounded(autonomy.predicted_minutes, 1),
+                "predicted_temperature_6h": _rounded(
+                    autonomy.predicted_temperature_6h, 2
+                ),
+            }
+            if autonomy is not None
+            else None
+        ),
+    }
+
+
+def _price_section(prices: Any, plan: Any, shadow: Any) -> dict[str, Any] | None:
+    if prices is None and plan is None:
+        return None
+    source = None
+    if prices is not None:
+        source = {
+            "reason": _text(prices.reason),
+            "slot_count": len(prices.slots),
+            "current_price": _number(prices.current_price),
+        }
+    planner = None
+    if plan is not None:
+        peak_detected = plan.next_peak_start is not None
+        planner = {
+            "status": _text(plan.status),
+            "reason": _text(plan.reason),
+            "next_charge": _iso(plan.next_charge),
+            "charge_end": _iso(plan.charge_end),
+            "window_active_now": bool(plan.window_active_now),
+            "selected_price": _number(plan.selected_price),
+            "current_price": _number(plan.current_price),
+            "savings_vs_current": _number(plan.savings_vs_current),
+            "planned_target": _number(plan.planned_target),
+            "expected_charge_minutes": _rounded(plan.expected_charge_minutes, 1),
+            "planning_deadline": _iso(plan.planning_deadline),
+            "confidence": int(plan.confidence),
+            "peak": {
+                "detected": peak_detected,
+                "start": _iso(plan.next_peak_start),
+                "end": _iso(plan.next_peak_end),
+                "price": _number(plan.next_peak_price),
+                # The planner always leaves peak slots out of its window
+                # search, so a selected window never overlaps the peak.
+                "selected_window_excludes_peak": peak_detected
+                and plan.next_charge is not None,
+            },
+        }
+    return {
+        "source": source,
+        "planner": planner,
+        # Relative shadow-simulation estimate, not a measured saving.
+        "estimated_saving_percent": _rounded(
+            shadow.saving_percent if shadow is not None else None, 1
+        ),
+    }
+
+
+def _step(
+    trace: list[dict[str, Any]],
+    stage: str,
+    intent: str | None,
+    reason: str | None,
+    previous: tuple[str | None, str | None] | None,
+    **extra: Any,
+) -> tuple[str | None, str | None]:
+    """Append one decision stage and report whether it changed the decision."""
+    changed_intent = previous is not None and intent != previous[0]
+    changed_reason = previous is not None and reason != previous[1]
+    trace.append(
+        {
+            "stage": stage,
+            "intent": intent,
+            "reason": reason,
+            "changed_intent": changed_intent,
+            "changed_reason": changed_reason,
+            **extra,
+        }
+    )
+    return intent, reason
+
+
+def _decision_trace(
+    calc: dict[str, Any], published: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Order the cycle's stored results exactly as the coordinator ran them."""
+    trace: list[dict[str, Any]] = []
+    get = calc.get
+    if "temperature_reason" in calc:
+        trace.append(
+            {
+                "stage": "input_validation",
+                "reason": get("temperature_reason"),
+                "production_reason": get("production_reason"),
+                "hygiene_status": get("hygiene_status"),
+                "hygiene_reason": get("hygiene_reason"),
+            }
+        )
+    if (thermal := get("thermal")) is not None:
+        trace.append(
+            {
+                "stage": "thermal_learning",
+                "reason": "observation_added"
+                if get("thermal_added")
+                else "no_new_observation",
+                "loss_confidence": int(thermal.loss_confidence),
+            }
+        )
+    if (usage := get("usage")) is not None:
+        trace.append(
+            {
+                "stage": "usage_learning",
+                "reason": "observation_added"
+                if get("usage_added")
+                else "no_new_observation",
+                "usage_confidence": int(usage.confidence),
+            }
+        )
+    if (margin := get("margin")) is not None:
+        trace.append(
+            {
+                "stage": "autonomy_margin",
+                "reason": _text(margin.reason),
+                "minutes": _rounded(margin.minutes, 1),
+            }
+        )
+    if (plan := get("plan")) is not None:
+        trace.append(
+            {
+                "stage": "price_planning",
+                "status": _text(plan.status),
+                "reason": _text(plan.reason),
+                "source_reason": _text(getattr(get("prices"), "reason", None)),
+            }
+        )
+    if (classified := get("classification")) is not None:
+        trace.append(
+            {
+                "stage": "temperature_classification",
+                "classification": classified.classification,
+                "reason": classified.reason,
+                "request": classified.request,
+                "force_request": classified.force_request,
+                "allowed": classified.allowed,
+            }
+        )
+    if (guarded := get("guarded_classification")) is not None:
+        trace.append(
+            {
+                "stage": "confidence_guard",
+                "classification": guarded.classification,
+                "reason": guarded.reason,
+                "allowed": guarded.allowed,
+                "changed_classification": guarded != classified,
+            }
+        )
+    previous: tuple[str | None, str | None] | None = None
+    if (horizon := get("horizon")) is not None:
+        previous = _step(trace, "horizon", horizon.intent, horizon.reason, None)
+    if (vetoed := get("vetoed")) is not None:
+        shadow = get("shadow")
+        previous = _step(
+            trace,
+            "shadow",
+            vetoed.intent,
+            vetoed.reason,
+            previous,
+            simulated=shadow is not None,
+            veto=bool(get("shadow_veto")),
+            optimized_min_temperature=_rounded(
+                shadow.optimized.min_temperature if shadow else None, 2
+            ),
+            normal_min_temperature=_rounded(
+                shadow.normal.min_temperature if shadow else None, 2
+            ),
+        )
+    if (guarded_horizon := get("guarded")) is not None:
+        previous = _step(
+            trace,
+            "input_guard",
+            guarded_horizon.intent,
+            guarded_horizon.reason,
+            previous,
+        )
+    if (supervised := get("supervised")) is not None:
+        previous = _step(
+            trace,
+            "safety_supervisor",
+            supervised.intent,
+            supervised.reason,
+            previous,
+            overridden=bool(supervised.overridden),
+            force_latched=bool(supervised.force_latched),
+            warnings=list(supervised.warnings),
+        )
+    if (charge := get("charge")) is not None:
+        previous = _step(
+            trace,
+            "charge_controller",
+            charge.intent,
+            charge.reason,
+            previous,
+            assist=bool(charge.assist),
+            target=_number(charge.target),
+            hold_reset=bool(get("hold_reset")),
+        )
+    if (output := get("output")) is not None:
+        previous = _step(
+            trace,
+            "arbitration",
+            output.intent,
+            output.reason,
+            previous,
+            status=output.status,
+            block=bool(output.block),
+            extra_hot_water=bool(output.extra_hot_water),
+        )
+    # A fallback publishes no control intent; it always allows normal production.
+    final_intent = published.get("control_intent") or "normal"
+    _step(
+        trace,
+        "finalize",
+        final_intent,
+        _text(published.get("reason")),
+        previous,
+        status=_text(published.get("status")),
+        valid_until=_text(published.get("valid_until")),
+    )
+    return trace
+
+
+def build_diagnostics(
+    *,
+    calculation: dict[str, Any] | None,
+    published: dict[str, Any],
+    generation: int,
+    now: datetime,
+    control_mode: str,
+) -> dict[str, Any]:
+    """Return a JSON-safe explanation of exactly one published decision.
+
+    ``calculation`` holds references to results the coordinator already
+    computed in that cycle. Nothing here recalculates or feeds back.
+    """
+    calc = calculation or {}
+    get = calc.get
+    trace = _decision_trace(calc, published)
+    stages = [step["stage"] for step in trace]
+    origin = "horizon" if "horizon" in stages else "finalize"
+    intent_changes = [step["stage"] for step in trace if step.get("changed_intent")]
+    any_changes = [
+        step["stage"]
+        for step in trace
+        if step.get("changed_intent") or step.get("changed_reason")
+    ]
+    # The stage that last rewrote the published intent or reason.
+    decision_stage = any_changes[-1] if any_changes else origin
+    intent_stage = intent_changes[-1] if intent_changes else origin
+    reported = get("temperature_reported")
+    report_age = None
+    if isinstance(reported, datetime) and reported.utcoffset() is not None:
+        report_age = round(now.timestamp() - reported.timestamp(), 1)
+    safety_state = get("safety_state") or {}
+    charge_state = get("charge_state") or {}
+    supervised = get("supervised")
+    startup_until = get("startup_block_until")
+    thermal = get("thermal")
+    return {
+        "schema_version": DIAGNOSTICS_SCHEMA_VERSION,
+        "generation": generation,
+        "generated_at": _iso(now),
+        # Ties this block to the published decision it explains.
+        "decision_timestamp": _text(published.get("decision_timestamp")),
+        "calculated": "output" in calc,
+        "equipment": {
+            "control_mode": control_mode,
+            "levers": {},
+            "production_signal_configured": bool(get("production_configured")),
+            "hygiene_signal_configured": get("hygiene_reason")
+            not in (
+                None,
+                "not_configured",
+            ),
+        },
+        "inputs": (
+            {
+                "temperature": {
+                    "value": _number(get("temperature")),
+                    "reason": _text(get("temperature_reason")),
+                    "report_age_seconds": report_age,
+                },
+                "production": {
+                    "value": get("producing")
+                    if isinstance(get("producing"), bool)
+                    else None,
+                    "reason": _text(get("production_reason")),
+                },
+                "hygiene": {
+                    "status": _text(get("hygiene_status")),
+                    "reason": _text(get("hygiene_reason")),
+                },
+            }
+            if "temperature_reason" in calc
+            else None
+        ),
+        "thermal": _thermal_section(thermal),
+        "usage": _usage_section(get("usage"), get("demand")),
+        "margin": _margin_section(get("autonomy"), get("margin")),
+        "price": _price_section(get("prices"), get("plan"), get("shadow")),
+        "trace": trace,
+        "decision_stage": decision_stage,
+        "intent_stage": intent_stage,
+        "safety": (
+            {
+                "force_latched": bool(safety_state.get("force_latched")),
+                "hold_minutes": _rounded(supervised.hold_minutes, 1),
+                "max_hold_hours": _number(get("max_hold_hours")),
+                "absolute_max_hold_hours": ABSOLUTE_MAX_HOLD_HOURS,
+                "hold_since": _epoch_iso(safety_state.get("hold_since")),
+                "hold_counted_since": _epoch_iso(
+                    safety_state.get("hold_counted_since")
+                ),
+                "hold_released_since": _epoch_iso(
+                    safety_state.get("hold_released_since")
+                ),
+                "hold_lockout_until": _epoch_iso(
+                    safety_state.get("hold_lockout_until")
+                ),
+                "below_comfort_since": _epoch_iso(
+                    safety_state.get("below_comfort_since")
+                ),
+                "startup_verification_until": _epoch_iso(startup_until),
+                "startup_verification_active": _number(startup_until) is not None
+                and now.timestamp() < startup_until,
+                "warnings": list(supervised.warnings),
+            }
+            if supervised is not None
+            else None
+        ),
+        "charge": (
+            {
+                "active_intent": _text(charge_state.get("intent")),
+                "target": _number(charge_state.get("target")),
+                "since": _epoch_iso(charge_state.get("since")),
+                "assist": bool(charge_state.get("assist")),
+                "planned": bool(charge_state.get("planned")),
+                "warmed": bool(charge_state.get("warmed")),
+                "given_up": bool(charge_state.get("given_up")),
+                "pump_starts_on_its_own": charge_state.get("pump_starts_on_its_own"),
+                "self_start_history": list(
+                    charge_state.get("self_start_history") or []
+                ),
+                "start_delay_minutes": _rounded(get("start_delay_minutes"), 1),
+                "assist_after_minutes": _rounded(get("assist_after_minutes"), 1),
+                "assist_planned": bool(get("assist_planned")),
+            }
+            if charge_state
+            else None
+        ),
+        "output": {
+            "decision": {
+                "intent": published.get("control_intent") or "normal",
+                "status": _text(published.get("status")),
+                "reason": _text(published.get("reason")),
+            },
+            "requested": {
+                "block": bool(published.get("block")),
+                "extra_hot_water": bool(published.get("extra_hot_water")),
+                "valid_until": _text(published.get("valid_until")),
+            },
+            # No actuator exists: nothing is sent, read back or confirmed.
+            "command": None,
+            "readback": None,
+            "observed_production": published.get("production_active")
+            if isinstance(published.get("production_active"), bool)
+            else None,
+            "physical_control": "not_confirmed",
+        },
+    }
+
+
+def _current_diagnostics(
+    coordinator: Any, data: dict[str, Any], now: datetime
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Return diagnostics only if they explain the decision published now."""
+    diagnostics = getattr(coordinator, "diagnostics", None)
+    if not isinstance(diagnostics, dict):
+        return None, "no_data"
+    if diagnostics.get("decision_timestamp") != data.get("decision_timestamp"):
+        return None, "mismatch"
+    try:
+        generated = datetime.fromisoformat(diagnostics["generated_at"])
+        age = (now - generated).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return None, "no_data"
+    if age < 0 or age > SNAPSHOT_MAX_AGE_SECONDS:
+        return None, "stale"
+    return diagnostics, None
+
+
 def plan_payload(
     runtime: Any, entry: Any, thresholds: Any, now: datetime
 ) -> dict[str, Any]:
@@ -150,6 +688,12 @@ def plan_payload(
         return {**base, "available": False, "reason": "not_running"}
     snapshot = getattr(coordinator, "chart_snapshot", None)
     data = getattr(coordinator, "data", None) or {}
+    diagnostics, diagnostics_reason = _current_diagnostics(coordinator, data, now)
+    base = {
+        **base,
+        "diagnostics": diagnostics,
+        "diagnostics_reason": diagnostics_reason,
+    }
     if data.get("status") == "fallback":
         # Paused or failed open: keep prices, never show an old forecast or plan.
         return {

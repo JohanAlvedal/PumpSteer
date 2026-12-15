@@ -95,7 +95,10 @@ class HotWaterSensor(_HotWaterEntity, SensorEntity):
                 "explanation": data.get("explanation"),
                 "next_charge": data.get("next_charge"),
                 "price_plan_status": data.get("price_plan_status"),
+                # Price source status; kept unchanged for existing automations.
                 "price_reason": data.get("price_reason"),
+                # Why the price planner chose or skipped a window.
+                "price_plan_reason": data.get("price_plan_reason"),
                 "learning_status": data.get("learning_status"),
                 "hygiene_status": data.get("hygiene_status"),
                 "advisory_only": True,

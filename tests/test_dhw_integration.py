@@ -1,6 +1,7 @@
 """Exercise the advisory module with Home Assistant boundaries stubbed."""
 
 import asyncio
+import math
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -12,7 +13,12 @@ from custom_components.pumpsteer import sensor as sensor_module
 from custom_components.pumpsteer.hot_water.config import validate_hot_water_options
 from custom_components.pumpsteer.hot_water.coordinator import (
     HotWaterCoordinator,
+    _hygiene_status,
+    _hygiene_status_reason,
+    _production,
+    _production_status,
     _temperature,
+    _temperature_status,
 )
 from custom_components.pumpsteer.hot_water.horizon_optimizer import HorizonDecision
 from custom_components.pumpsteer.hot_water.thermal_model import ThermalEstimate
@@ -723,3 +729,245 @@ def test_unload_during_options_startup_prevents_late_publication(monkeypatch):
         assert coordinator._hygiene_unsub is None
 
     asyncio.run(scenario())
+
+
+# ── Input validation reasons (diagnostic only) ──────────────────────────────
+# Verbatim copies of the validation before reason codes were added. The
+# public helpers must keep returning exactly these values.
+
+_REF_MAX_AGE = 2 * 3600
+
+
+def _reference_temperature(state, now):
+    if state is None or state.attributes.get("restored"):
+        return None
+    if state.attributes.get("unit_of_measurement") != "°C":
+        return None
+    try:
+        value = float(state.state)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or not 0.0 <= value <= 95.0:
+        return None
+    timestamps = (
+        getattr(state, "last_changed", None),
+        getattr(state, "last_updated", None),
+        getattr(state, "last_reported", None),
+    )
+    if any(
+        not isinstance(item, datetime) or item.utcoffset() is None
+        for item in timestamps
+    ):
+        return None
+    try:
+        changed, updated, reported = (item.timestamp() for item in timestamps)
+        age = now.timestamp() - changed
+        report_age = now.timestamp() - reported
+    except (TypeError, ValueError):
+        return None
+    if (
+        not changed <= updated <= reported
+        or age < 0
+        or age > _REF_MAX_AGE
+        or report_age < 0
+        or report_age > _REF_MAX_AGE
+    ):
+        return None
+    return value
+
+
+def _reference_production(state, now):
+    if state is None or state.attributes.get("restored"):
+        return None
+    reported = getattr(state, "last_reported", None)
+    if not isinstance(reported, datetime) or reported.utcoffset() is None:
+        return None
+    age = now.timestamp() - reported.timestamp()
+    if age < 0 or age > 2 * 3600:
+        return None
+    entity_id = getattr(state, "entity_id", "")
+    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+    if state.state == "on":
+        return True if not unit and not entity_id.startswith("sensor.") else None
+    if state.state == "off":
+        return False if not unit and not entity_id.startswith("sensor.") else None
+    if entity_id and not entity_id.startswith("sensor."):
+        return None
+    if unit not in {"w", "kw"}:
+        return None
+    try:
+        value = float(state.state)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value):
+        return None
+    return value * (1000 if unit == "kw" else 1) > 50.0
+
+
+def _reference_hygiene(state, now, configured):
+    if not configured:
+        return "unverified"
+    if state is None or state.attributes.get("restored"):
+        return "unknown"
+    if state.state not in ("on", "off"):
+        return "unknown"
+    reported = getattr(state, "last_reported", None)
+    if not isinstance(reported, datetime) or reported.utcoffset() is None:
+        return "unknown"
+    age = now.timestamp() - reported.timestamp()
+    if age < 0 or age > _REF_MAX_AGE:
+        return "unknown"
+    return "active" if state.state == "on" else "inactive"
+
+
+_NOW = datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
+
+
+def _input(value, attributes=None, *, changed=0, updated=0, reported=0, entity=""):
+    def at(minutes):
+        if minutes is None:
+            return None
+        if minutes == "naive":
+            return datetime(2026, 12, 15, 12)
+        return _NOW - timedelta(minutes=minutes)
+
+    return SimpleNamespace(
+        entity_id=entity,
+        state=value,
+        attributes=attributes or {},
+        last_changed=at(changed),
+        last_updated=at(updated),
+        last_reported=at(reported),
+    )
+
+
+_C = {"unit_of_measurement": "°C"}
+TEMPERATURE_CASES = [
+    (None, "unavailable"),
+    (_input("50", {**_C, "restored": True}), "restored"),
+    (_input("unavailable", _C), "unavailable"),
+    (_input("unknown", {}), "unavailable"),
+    (_input("50", {"unit_of_measurement": "°F"}), "invalid_unit"),
+    (_input("50", {}), "invalid_unit"),
+    (_input("warm", _C), "invalid_value"),
+    (_input("nan", _C), "invalid_value"),
+    (_input("inf", _C), "invalid_value"),
+    (_input("96", _C), "out_of_range"),
+    (_input("-1", _C), "out_of_range"),
+    (_input("50", _C, changed=None), "missing_timestamp"),
+    (_input("50", _C, reported="naive"), "missing_timestamp"),
+    (_input("50", _C, changed=10, updated=20, reported=0), "invalid_timestamp"),
+    (_input("50", _C, changed=-5, updated=-5, reported=-5), "invalid_timestamp"),
+    (_input("50", _C, changed=121, updated=0, reported=0), "stale_changed"),
+    (_input("50", _C, changed=130, updated=125, reported=121), "stale_changed"),
+    (_input("50", _C, changed=60, updated=60, reported=60), "ok"),
+    (_input("0", _C), "ok"),
+    (_input("95", _C), "ok"),
+]
+
+
+@pytest.mark.parametrize(("state", "reason"), TEMPERATURE_CASES)
+def test_temperature_reason_never_changes_validation(state, reason):
+    value, found = _temperature_status(state, _NOW)
+    assert found == reason
+    assert value == _temperature(state, _NOW) == _reference_temperature(state, _NOW)
+    assert (value is None) is (reason != "ok")
+
+
+def test_temperature_stale_report_reason():
+    state = _input("50", _C, changed=0, updated=0, reported=0)
+    state.last_changed = state.last_updated = _NOW - timedelta(minutes=30)
+    state.last_reported = _NOW - timedelta(minutes=30)
+    assert _temperature_status(state, _NOW + timedelta(hours=1, minutes=31)) == (
+        None,
+        "stale_changed",
+    )
+    # A report that is older than its change cannot occur; the order check wins.
+    state.last_reported = _NOW - timedelta(hours=3)
+    assert _temperature_status(state, _NOW)[1] == "invalid_timestamp"
+
+
+_W = {"unit_of_measurement": "W"}
+PRODUCTION_CASES = [
+    (None, "unavailable"),
+    (_input("900", {**_W, "restored": True}, entity="sensor.p"), "restored"),
+    (_input("900", _W, reported=None, entity="sensor.p"), "missing_timestamp"),
+    (_input("900", _W, reported=-5, entity="sensor.p"), "invalid_timestamp"),
+    (_input("900", _W, reported=121, entity="sensor.p"), "stale"),
+    (_input("on", {}, entity="binary_sensor.p"), "ok"),
+    (_input("off", {}, entity="switch.p"), "ok"),
+    (_input("on", _W, entity="binary_sensor.p"), "invalid_unit"),
+    (_input("on", {}, entity="sensor.p"), "invalid_domain"),
+    (_input("unavailable", {}, entity="binary_sensor.p"), "unavailable"),
+    (_input("unknown", _W, entity="sensor.p"), "unavailable"),
+    (_input("idle", {}, entity="binary_sensor.p"), "invalid_value"),
+    (_input("900", {"unit_of_measurement": "%"}, entity="sensor.p"), "invalid_unit"),
+    (_input("lots", _W, entity="sensor.p"), "invalid_value"),
+    (_input("nan", _W, entity="sensor.p"), "invalid_value"),
+    (_input("900", _W, entity="sensor.p"), "ok"),
+    (_input("0.04", {"unit_of_measurement": "kW"}, entity="sensor.p"), "ok"),
+    (_input("900", _W), "ok"),
+]
+
+
+@pytest.mark.parametrize(("state", "reason"), PRODUCTION_CASES)
+def test_production_reason_never_changes_validation(state, reason):
+    value, found = _production_status(state, _NOW)
+    assert found == reason
+    assert value == _production(state, _NOW) == _reference_production(state, _NOW)
+    assert (value is None) is (reason != "ok")
+
+
+HYGIENE_CASES = [
+    (None, False, "unverified", "not_configured"),
+    (None, True, "unknown", "unavailable"),
+    (_input("on", {"restored": True}), True, "unknown", "restored"),
+    (_input("unavailable", {}), True, "unknown", "unavailable"),
+    (_input("busy", {}), True, "unknown", "invalid_value"),
+    (_input("on", {}, reported=None), True, "unknown", "missing_timestamp"),
+    (_input("on", {}, reported=-5), True, "unknown", "invalid_timestamp"),
+    (_input("off", {}, reported=121), True, "unknown", "stale"),
+    (_input("on", {}), True, "active", "ok"),
+    (_input("off", {}), True, "inactive", "ok"),
+]
+
+
+@pytest.mark.parametrize(("state", "configured", "status", "reason"), HYGIENE_CASES)
+def test_hygiene_reason_never_changes_status(state, configured, status, reason):
+    assert _hygiene_status_reason(state, _NOW, configured) == (status, reason)
+    assert _hygiene_status(state, _NOW, configured) == status
+    assert _reference_hygiene(state, _NOW, configured) == status
+
+
+def test_status_sensor_keeps_price_reason_and_adds_planner_reason(monkeypatch):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    states = {
+        "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, now),
+        "sensor.price": _state("1", {"today": [1.0] * 24}),
+    }
+    hass, entry, _ = _runtime(
+        states,
+        {
+            "hot_water_temperature_entity": "sensor.tank",
+            "electricity_price_entity": "sensor.price",
+        },
+    )
+    coordinator = HotWaterCoordinator(hass, entry)
+    monkeypatch.setattr(
+        "custom_components.pumpsteer.hot_water.coordinator.dt_util.utcnow",
+        lambda: now,
+    )
+    asyncio.run(coordinator.async_initialize())
+    first = asyncio.run(coordinator._async_update_data())
+    coordinator.data = first
+    status = next(e for e in sensor_entities(coordinator, entry) if e._key == "status")
+    attributes = status.extra_state_attributes
+    assert attributes["price_reason"] == first["price_reason"] == "valid"
+    assert attributes["price_plan_reason"] == first["price_plan_reason"]
+    assert attributes["price_plan_reason"] == "autonomy_confidence_below_minimum"
+    # Identical input gives identical attributes, so no extra recorder rows.
+    coordinator.data = asyncio.run(coordinator._async_update_data())
+    assert status.extra_state_attributes == attributes
+    coordinator.revoke("test")
+    assert status.extra_state_attributes["price_plan_reason"] is None
+    assert status.extra_state_attributes["price_reason"] == "test"
