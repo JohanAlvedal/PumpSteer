@@ -117,6 +117,11 @@ checks as house heating. Internal tank thresholds and confidence limits are
 not ordinary user settings; they do not replace the heat pump's legionella or
 other hygiene controls. Advisory requests require an external automation and
 an independent physical block timeout before any real blocking is considered.
+Tank sensors that report only on change are accepted without a short polling
+timeout. If no reading has been reported for 24 hours, the module releases its
+block request because it cannot confirm that the value is still current. Such
+sensors need a periodic heartbeat to keep advisory blocking available during
+long unchanged periods.
 
 {: .note }
 The notification service is configured directly here in the integration options — no
