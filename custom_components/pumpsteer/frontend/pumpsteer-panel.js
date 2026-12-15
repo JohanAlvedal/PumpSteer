@@ -50,6 +50,37 @@ const TEXT = {
     estimateNote: "Uppskattning, inte mätning. Justera kWh per °C och timme under integrationens alternativ.",
     settings: "Inställningar",
     sources: "Sensorer och anslutningar",
+    hotWater: {
+      title: "Varmvatten", enabled: "Aktivera varmvattenoptimering",
+      intro: "Separat optimering av varmvatten. Styrsignalerna är rådgivande och utför inga fysiska åtgärder.",
+      temperature: "Varmvattentemperatur", production: "Varmvattenproduktion (valfri)",
+      temperatureHelp: "Välj en givare i °C. Utan giltig givare begär PumpSteer aldrig blockering.",
+      productionHelp: "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
+      allowed: "Normal produktion tillåts", blocked: "Blockering begärs", extra: "Extra varmvatten föreslås",
+      noExtra: "Ingen extra begäran", next: "Nästa planerade uppvärmning",
+      remaining: "Beräknad återstående tid", confidence: "Modellens konfidens",
+      learning: "Inlärning", safety: "Säkerhetsvarning", price: "Prisplan",
+      unknown: "Inte tillgängligt än", noSensor: "Ingen temperaturgivare vald. Normal varmvattenproduktion tillåts.",
+      advisory: "Rådgivande läge: en ON-signal är endast en begäran, inte bekräftad fysisk blockering.",
+      reason: "Beslutsskäl", reasonFallback: "Normal produktion tillåts för säkerhets skull.",
+      simulation: "Planeringsvärden är uppskattningar, inte uppmätta besparingar.",
+      states: { off: "Av", fallback: "Säkert normalläge", protecting: "Komfortskydd", holding: "Väntar på lägre pris", preheating: "Förvärmning föreslås", heating: "Uppvärmning tillåts", learning: "Lär sig", allowing: "Normal drift" },
+      reasons: {
+        invalid_temperature: "Temperaturgivaren saknas eller ger inget tillförlitligt värde.",
+        fail_open_missing_temperature: "Temperaturgivaren saknas eller ger inget tillförlitligt värde.",
+        invalid_price_data: "Elprislistan är otillgänglig eller ogiltig.",
+        insufficient_confidence: "Tankens värmeförluster behöver mer inlärningsdata.",
+        production_active: "Värmepumpen producerar redan varmvatten.",
+        safe_to_hold_for_price_plan: "Temperaturen och prognosen tillåter väntan till ett billigare pris.",
+        selected_price_window_active: "En planerad period med lägre elpris pågår.",
+        planned_precharge_window_active: "Förvärmning föreslås inför en dyr period.",
+        absolute_hold_duration_reached: "Den absoluta tidsgränsen för blockering har nåtts.",
+        max_hold_duration_reached: "Tidsgränsen för blockering har nåtts.",
+        comfort_recovery_requires_heat: "Temperaturen är under komfortgränsen.",
+        normal_target_satisfied: "Varmvattnet ligger vid normal måltemperatur.",
+        coordinator_error: "Modulen fick ett fel och tillåter normal produktion.",
+      },
+    },
     debugTab: "Diagnostik / Debug",
     debugIntro: "Aktuella värden och beslutsunderlag direkt från PumpSteer. Informationen är skrivskyddad och påverkar inte värmepumpen.",
     debugLive: "Driftstatus",
@@ -281,6 +312,23 @@ const TEXT = {
     estimateNote: "An estimate, not a measurement. Tune kWh per °C and hour in the integration options.",
     settings: "Settings",
     sources: "Sensors & connections",
+    hotWater: {
+      title: "Hot water", enabled: "Enable hot water optimization",
+      intro: "Independent hot water optimization. Requests are advisory and never operate physical outputs.",
+      temperature: "Hot water temperature", production: "Hot water production (optional)",
+      temperatureHelp: "Select a sensor in °C. Without a valid sensor PumpSteer never requests blocking.",
+      productionHelp: "Optional signal showing whether the heat pump is already producing hot water.",
+      allowed: "Normal production allowed", blocked: "Blocking requested", extra: "Extra hot water suggested",
+      noExtra: "No extra request", next: "Next planned heating",
+      remaining: "Estimated time remaining", confidence: "Model confidence",
+      learning: "Learning", safety: "Safety warning", price: "Price plan",
+      unknown: "Not available yet", noSensor: "No temperature sensor selected. Normal hot water production is allowed.",
+      advisory: "Advisory mode: ON is only a request, not confirmed physical blocking.",
+      reason: "Decision reason", reasonFallback: "Normal production is allowed for safety.",
+      simulation: "Planning values are estimates, not measured savings.",
+      states: { off: "Off", fallback: "Safe fallback", protecting: "Comfort protection", holding: "Waiting for a lower price", preheating: "Preheating suggested", heating: "Heating allowed", learning: "Learning", allowing: "Normal operation" },
+      reasons: {},
+    },
     debugTab: "Diagnostics / Debug",
     debugIntro: "Live status and decision inputs from PumpSteer. Read-only information that does not affect the heat pump.",
     debugLive: "Operating status",
@@ -614,6 +662,9 @@ class PumpSteerPanel extends HTMLElement {
   _navigation() {
     const t = this._t;
     const tabs = [{ key: "overview", label: t.title }];
+    if (this._entries?.[this._entryIndex]?.hot_water_enabled || this._hass?.user?.is_admin) {
+      tabs.push({ key: "hot_water", label: t.hotWater.title });
+    }
     if (this._hass?.user?.is_admin) tabs.push({ key: "sources", label: t.sources });
     tabs.push({ key: "debug", label: t.debugTab });
     return `<nav class="segs nav-tabs" aria-label="${esc(t.settings)}">${tabs.map((tab) =>
@@ -673,8 +724,13 @@ class PumpSteerPanel extends HTMLElement {
         this._sourceFieldErrors = result.errors;
         this._sourceError = this._t.sourceFailed;
       } else if (result.success) {
+        const hotWaterChanged = this._sourceSnapshot.hot_water_enabled !== result.values.hot_water_enabled;
         this._sourceSnapshot = { ...result.values };
         this._sourceDraft = { ...result.values };
+        if (this._entries?.[this._entryIndex]) {
+          this._entries[this._entryIndex].hot_water_enabled = result.values.hot_water_enabled === true;
+        }
+        if (hotWaterChanged) setTimeout(() => this._loadEntities(), 1000);
         this._sourceFeedback = this._t.sourceSaved;
       }
     } catch (err) {
@@ -707,6 +763,8 @@ class PumpSteerPanel extends HTMLElement {
   }
 
   _sourceKind(key) {
+    if (key === "hot_water_temperature_entity") return "temperature";
+    if (key === "hot_water_production_entity") return "production";
     if (key === "weather_entity") return "weather";
     if (key === "ohmigo_entity") return "number";
     if (key === "ohmigo_relay_entity") return "switch";
@@ -721,9 +779,11 @@ class PumpSteerPanel extends HTMLElement {
     const entityDomain = state.entity_id.split(".")[0];
     const attrs = state.attributes || {};
     const unit = String(attrs.unit_of_measurement || "").toLowerCase();
+    if (kind === "production") return ["binary_sensor", "switch", "sensor", "input_boolean"].includes(entityDomain);
     if (kind === "weather" || kind === "number" || kind === "switch") return entityDomain === kind;
     if (entityDomain !== "sensor") return false;
     if (kind === "temperature") {
+      if (key === "hot_water_temperature_entity") return entityDomain === "sensor" && attrs.unit_of_measurement === "°C";
       if (key === "outdoor_temp_entity_2" && attrs.unit_of_measurement != null && attrs.unit_of_measurement !== "°C") return false;
       const convertible = key.startsWith("indoor_temp_entity_");
       if (["°f", "f", "k", "°k"].includes(unit)) return convertible && attrs.device_class === "temperature";
@@ -813,7 +873,7 @@ class PumpSteerPanel extends HTMLElement {
         ? { state: "valid", text: t.sourceValid }
         : { state: "invalid", text: t.sourceErrors.invalid_notification_setting };
     }
-    if (key === "show_panel") return { state: "valid", text: t.sourceValid };
+    if (key === "show_panel" || key === "hot_water_enabled") return { state: "valid", text: t.sourceValid };
     if (!value) return { state: "neutral", text: t.sourceNoEntity };
     return { state: "warning", text: t.sourceWarning };
   }
@@ -841,7 +901,7 @@ class PumpSteerPanel extends HTMLElement {
         ${selectedMissing}${options}
       </select>`;
     }
-    if (key === "show_panel") {
+    if (key === "show_panel" || key === "hot_water_enabled") {
       return `<input id="${id}" type="checkbox" data-source="${key}" ${value ? "checked" : ""} ${disabled}>`;
     }
     const choices = {
@@ -1074,6 +1134,78 @@ class PumpSteerPanel extends HTMLElement {
       menu.hass = this._hass;
       menu.narrow = this._narrow;
     }
+  }
+
+  _renderHotWater() {
+    const t = this._t.hotWater;
+    const entry = this._entries?.[this._entryIndex];
+    const enabled = this._sourceDraft?.hot_water_enabled ?? entry?.hot_water_enabled ?? false;
+    const status = this._state("dhw_status");
+    const attrs = status?.attributes || {};
+    const block = this._state("dhw_block_requested")?.state === "on";
+    const extra = this._state("dhw_extra_requested")?.state === "on";
+    const safety = this._state("dhw_safety");
+    const temperature = num(this._state("dhw_temperature")?.state);
+    const remaining = num(this._state("dhw_remaining")?.state);
+    const confidence = num(this._state("dhw_confidence")?.state);
+    const reason = attrs.reason || "";
+    const explanation = this._t === TEXT.sv
+      ? t.reasons[reason] || t.reasonFallback
+      : attrs.explanation || t.reasonFallback;
+    const next = attrs.next_charge && !Number.isNaN(Date.parse(attrs.next_charge))
+      ? this._time(attrs.next_charge) : t.unknown;
+    const warnings = safety?.attributes?.warnings || [];
+    const stateLabel = t.states[status?.state] || t.unknown;
+    const dirty = this._sourceSnapshot && this._sourceDraft &&
+      Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
+    const admin = this._hass?.user?.is_admin;
+    const rows = enabled && status ? `
+      <section class="card">
+        <h2>${esc(stateLabel)}</h2>
+        <p>${esc(explanation)}</p>
+        <p><strong>${esc(block ? t.blocked : t.allowed)}</strong> · ${esc(extra ? t.extra : t.noExtra)}</p>
+        <p class="small muted">${esc(t.advisory)}</p>
+        <div class="config-group">
+          <div>${esc(t.temperature)}: <strong>${temperature === null ? esc(t.unknown) : `${this._fmt(temperature, 1)} °C`}</strong></div>
+          <div>${esc(t.next)}: <strong>${esc(next)}</strong></div>
+          <div>${esc(t.remaining)}: <strong>${remaining === null ? esc(t.unknown) : `${this._fmt(remaining, 0)} min`}</strong></div>
+          <div>${esc(t.confidence)}: <strong>${confidence === null ? esc(t.unknown) : `${this._fmt(confidence, 0)} %`}</strong></div>
+          <div>${esc(t.learning)}: <strong>${esc(attrs.learning_status || t.unknown)}</strong></div>
+          <div>${esc(t.price)}: <strong>${esc(attrs.price_plan_status || t.unknown)}</strong></div>
+          ${safety?.state === "on" ? `<div role="alert">${esc(t.safety)}: ${esc(warnings.join(", ") || reason)}</div>` : ""}
+        </div>
+        <p class="small muted">${esc(t.simulation)}</p>
+      </section>` : enabled ? `<section class="card muted">${esc(t.unknown)}</section>` : "";
+    const fields = enabled ? [
+      ["hot_water_temperature_entity", t.temperature, t.temperatureHelp],
+      ["hot_water_production_entity", t.production, t.productionHelp],
+    ] : [];
+    const config = admin ? `<section class="card">
+      <h2>${esc(t.title)}</h2>
+      <p class="muted">${esc(t.intro)}</p>
+      ${this._sourceLoading || !this._sourceDraft ? `<p>${esc(this._t.sourceLoading)}</p>` : `
+        <div class="source-row"><label for="ps-source-hot_water_enabled"><strong>${esc(t.enabled)}</strong></label>
+          ${this._configInput("hot_water_enabled")}</div>
+        ${fields.map(([key, label, help]) => `<div class="source-row">
+          <label for="ps-source-${key}"><strong>${esc(label)}</strong></label>
+          <p class="small muted">${esc(help)}</p>${this._configInput(key)}
+          <div class="small" data-status-field="${key}">${this._sourceStatus(key)}</div>
+          ${this._sourceFieldErrors[key] ? `<div class="small source-error" role="alert">${esc(this._t.sourceErrors[this._sourceFieldErrors[key]] || this._sourceFieldErrors[key])}</div>` : ""}
+        </div>`).join("")}
+        ${enabled && !this._sourceDraft.hot_water_temperature_entity ? `<p class="small muted">${esc(t.noSensor)}</p>` : ""}
+        ${this._sourceError ? `<p class="source-error" role="alert">${esc(this._sourceError)}</p>` : ""}
+        ${this._sourceFeedback ? `<p class="source-success" role="status">${esc(this._sourceFeedback)}</p>` : ""}
+        <div class="source-actions">
+          <button class="btn" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceReset)}</button>
+          <button class="btn primary" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceSave)}</button>
+        </div>`}
+    </section>` : "";
+    this.shadowRoot.innerHTML = `${this._style()}<div class="page">
+      ${this._header(null)}${this._navigation()}${this._entryTabs()}
+      ${rows}${config}
+    </div>`;
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
   }
 
 
@@ -1465,9 +1597,9 @@ class PumpSteerPanel extends HTMLElement {
       if (a === "view") {
         const view = el.dataset.value;
         if (view === "sources" && !hass?.user?.is_admin) return;
-        this._view = view === "sources" || view === "debug" ? view : "overview";
+        this._view = ["sources", "debug", "hot_water"].includes(view) ? view : "overview";
         this._lastSig = null;
-        if (this._view === "sources" && !this._sourceDraft) this._loadSourceConfig();
+        if (["sources", "hot_water"].includes(this._view) && hass?.user?.is_admin && !this._sourceDraft) this._loadSourceConfig();
         this._scheduleRender();
       } else if (a === "download-debug") {
         await this._downloadDebugData();
@@ -1541,7 +1673,7 @@ class PumpSteerPanel extends HTMLElement {
         this._entryIndex = Number(el.dataset.value);
         this._sourceDraft = null;
         this._sourceSnapshot = null;
-        if (this._view === "sources") this._loadSourceConfig();
+        if (["sources", "hot_water"].includes(this._view) && hass?.user?.is_admin) this._loadSourceConfig();
         this._stats = null;
         this._statsKey = null;
         this._hist = null;
@@ -2211,6 +2343,10 @@ class PumpSteerPanel extends HTMLElement {
     }
     if (this._view === "sources" && this._hass?.user?.is_admin) {
       this._renderSources();
+      return;
+    }
+    if (this._view === "hot_water") {
+      this._renderHotWater();
       return;
     }
     if (this._view === "debug") {

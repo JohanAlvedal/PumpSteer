@@ -58,6 +58,9 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
     modbus_interval_minutes: 5,
     savings_kwh_per_c_hour: 0.07,
     show_panel: true,
+    hot_water_enabled: false,
+    hot_water_temperature_entity: "",
+    hot_water_production_entity: "",
   };
   const writes = [];
   panel._entries = [{ entry_id: "only-entry", title: "PumpSteer", version: "2.3.1-beta.1" }];
@@ -114,7 +117,7 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(panel._sourceDraft.weather_entity, "");
   await panel._saveSourceConfig();
   assert.equal(writes.at(-1).type, "pumpsteer/config/save");
-  assert.equal(Object.keys(writes.at(-1).values).length, 22);
+  assert.equal(Object.keys(writes.at(-1).values).length, 25);
   assert.equal(writes.at(-1).values.show_panel, true);
   assert.equal(writes.at(-1).expected.weather_entity, "weather.home");
   assert.equal(writes.at(-1).values.weather_entity, "");

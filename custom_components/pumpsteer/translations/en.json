@@ -47,7 +47,10 @@
           "indoor_temp_entity_2": "Secondary indoor temperature sensor (optional)",
           "indoor_temp_weight_2": "Secondary indoor sensor weight",
           "indoor_temp_entity_3": "Third indoor temperature sensor (optional)",
-          "indoor_temp_weight_3": "Third indoor sensor weight"
+          "indoor_temp_weight_3": "Third indoor sensor weight",
+          "hot_water_enabled": "Enable hot water optimization",
+          "hot_water_temperature_entity": "Hot water temperature sensor (optional)",
+          "hot_water_production_entity": "Hot water production signal (optional)"
         },
         "data_description": {
           "pid_kp": "How strongly PumpSteer reacts to current temperature error. Typical range: 2.0 to 5.0.",
@@ -71,7 +74,10 @@
           "indoor_temp_entity_2": "Optional second indoor sensor for a weighted average indoor temperature.",
           "indoor_temp_weight_2": "Relative weight for the secondary indoor sensor.",
           "indoor_temp_entity_3": "Optional third indoor sensor for a weighted average indoor temperature.",
-          "indoor_temp_weight_3": "Relative weight for the third indoor sensor."
+          "indoor_temp_weight_3": "Relative weight for the third indoor sensor.",
+          "hot_water_enabled": "Independent advisory hot water optimization. No physical service calls are made.",
+          "hot_water_temperature_entity": "Select a sensor in °C. Without one, blocking is never requested.",
+          "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water."
         }
       }
     },
@@ -96,7 +102,24 @@
       },
       "control_temperature": {
         "name": "Control temperature"
+      },
+      "temperature": {
+        "name": "DHW temperature"
+      },
+      "status": {
+        "name": "DHW status"
+      },
+      "remaining": {
+        "name": "DHW remaining"
+      },
+      "confidence": {
+        "name": "DHW confidence"
       }
+    },
+    "binary_sensor": {
+      "block_requested": { "name": "DHW block requested" },
+      "extra_requested": { "name": "DHW extra requested" },
+      "safety": { "name": "DHW safety" }
     }
   }
 }

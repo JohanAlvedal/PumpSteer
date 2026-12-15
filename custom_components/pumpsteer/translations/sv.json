@@ -9,6 +9,31 @@
       },
       "control_temperature": {
         "name": "Styrtemperatur"
+      },
+      "temperature": { "name": "Varmvattentemperatur" },
+      "status": { "name": "Varmvattenstatus" },
+      "remaining": { "name": "Återstående varmvattenkapacitet" },
+      "confidence": { "name": "Varmvattenmodellens konfidens" }
+    },
+    "binary_sensor": {
+      "block_requested": { "name": "Blockering av varmvatten begärs" },
+      "extra_requested": { "name": "Extra varmvatten begärs" },
+      "safety": { "name": "Varmvattensäkerhet" }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "hot_water_enabled": "Aktivera varmvattenoptimering",
+          "hot_water_temperature_entity": "Varmvattentemperaturgivare (valfri)",
+          "hot_water_production_entity": "Signal för varmvattenproduktion (valfri)"
+        },
+        "data_description": {
+          "hot_water_enabled": "Separat rådgivande varmvattenoptimering. Inga fysiska tjänsteanrop utförs.",
+          "hot_water_temperature_entity": "Välj en givare i °C. Utan givare begärs aldrig blockering.",
+          "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten."
+        }
       }
     }
   }

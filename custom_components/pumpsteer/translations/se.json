@@ -48,7 +48,10 @@
           "indoor_temp_entity_2": "Sekundär inomhustemperaturgivare (valfri)",
           "indoor_temp_weight_2": "Vikt för sekundär inomhusgivare",
           "indoor_temp_entity_3": "Tredje inomhustemperaturgivare (valfri)",
-          "indoor_temp_weight_3": "Vikt för tredje inomhusgivare"
+          "indoor_temp_weight_3": "Vikt för tredje inomhusgivare",
+          "hot_water_enabled": "Aktivera varmvattenoptimering",
+          "hot_water_temperature_entity": "Varmvattentemperaturgivare (valfri)",
+          "hot_water_production_entity": "Signal för varmvattenproduktion (valfri)"
         },
         "data_description": {
           "pid_kp": "Hur kraftigt PumpSteer reagerar på aktuell temperaturdifferens. Typiskt intervall: 2,0 till 5,0.",
@@ -72,7 +75,10 @@
           "indoor_temp_entity_2": "Valfri andra inomhusgivare för viktad medeltemperatur.",
           "indoor_temp_weight_2": "Relativ vikt för den sekundära inomhusgivaren.",
           "indoor_temp_entity_3": "Valfri tredje inomhusgivare för viktad medeltemperatur.",
-          "indoor_temp_weight_3": "Relativ vikt för den tredje inomhusgivaren."
+          "indoor_temp_weight_3": "Relativ vikt för den tredje inomhusgivaren.",
+          "hot_water_enabled": "Separat rådgivande varmvattenoptimering. Inga fysiska tjänsteanrop utförs.",
+          "hot_water_temperature_entity": "Välj en givare i °C. Utan givare begärs aldrig blockering.",
+          "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten."
         }
       }
     },
@@ -97,7 +103,24 @@
       },
       "control_temperature": {
         "name": "Styrtemperatur"
+      },
+      "temperature": {
+        "name": "Varmvattentemperatur"
+      },
+      "status": {
+        "name": "Varmvattenstatus"
+      },
+      "remaining": {
+        "name": "Återstående varmvattenkapacitet"
+      },
+      "confidence": {
+        "name": "Varmvattenmodellens konfidens"
       }
+    },
+    "binary_sensor": {
+      "block_requested": { "name": "Blockering av varmvatten begärs" },
+      "extra_requested": { "name": "Extra varmvatten begärs" },
+      "safety": { "name": "Varmvattensäkerhet" }
     }
   }
 }
