@@ -324,7 +324,7 @@ class DhwThermalModel:
         rows = data.get("observations")
         if not isinstance(rows, list):
             return
-        ceiling = time() + 60
+        ceiling = now if now is not None else time()
         for item in rows:
             if not isinstance(item, dict):
                 continue
@@ -358,11 +358,11 @@ class DhwThermalModel:
             )
 
         restored.sort(key=lambda observation: observation.timestamp)
-        self._observations = list(
-            {item.timestamp: item for item in restored}.values()
-        )
+        self._observations = list({item.timestamp: item for item in restored}.values())
         if self._observations:
-            self._purge_old(now if now is not None else self._observations[-1].timestamp)
+            self._purge_old(
+                now if now is not None else self._observations[-1].timestamp
+            )
 
 
 def _fit_run(run: list[ThermalObservation]) -> PassiveRun | None:

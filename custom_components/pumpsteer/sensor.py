@@ -147,6 +147,7 @@ class PumpSteerSensor(RestoreEntity):
 
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry):
         self.hass = hass
+        self._last_entry_options = dict(config_entry.options)
         self._config_entry = config_entry
         self._state: Optional[float] = None
         self._attributes: Dict[str, Any] = {}
@@ -463,6 +464,16 @@ class PumpSteerSensor(RestoreEntity):
         self, hass: HomeAssistant, entry: ConfigEntry
     ) -> None:
         """Handle updated options."""
+        previous = self._last_entry_options
+        current = dict(entry.options)
+        self._last_entry_options = current
+        changed = {
+            key
+            for key in previous.keys() | current.keys()
+            if previous.get(key) != current.get(key)
+        }
+        if changed and all(key.startswith("hot_water_") for key in changed):
+            return
         self._config_entry = entry
         if self._update_in_progress:
             self._options_update_pending = True

@@ -607,3 +607,29 @@ def test_incomplete_or_future_safety_state_is_rejected():
     assert not _valid_safety_state({"hold_since": now})
     assert not _valid_safety_state({**valid, "hold_since": now + 86400})
     assert not _valid_safety_state({**valid, "hold_lockout_until": now + 86400})
+
+
+def test_pending_calculation_cannot_republish_revoked_request(monkeypatch):
+    hass, entry = _runtime({})
+    coordinator = HotWaterCoordinator(hass, entry)
+
+    async def calculation():
+        coordinator.revoke("hygiene_program_active")
+        return {"block": True}
+
+    monkeypatch.setattr(coordinator, "_calculate", calculation)
+    result = asyncio.run(coordinator._async_update_data())
+    assert result["block"] is False
+    assert result["reason"] == "hygiene_program_active"
+
+
+def test_house_options_listener_skips_hot_water_only_edit(monkeypatch):
+    hass, entry = _runtime({})
+    house = PumpSteerSensor(hass, entry)
+
+    async def unexpected_update():
+        pytest.fail("DHW-only edit ran the house control cycle")
+
+    monkeypatch.setattr(house, "async_update", unexpected_update)
+    entry.options["hot_water_enabled"] = True
+    asyncio.run(house.async_options_update_listener(hass, entry))

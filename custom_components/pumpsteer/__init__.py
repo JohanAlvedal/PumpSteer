@@ -47,7 +47,7 @@ def _publish_hot_water_entities(runtime: dict[str, Any], entry: ConfigEntry) -> 
 def _register_hot_water_platform(
     hass: HomeAssistant, entry: ConfigEntry, platform: str, add_entities: Any
 ) -> None:
-    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    runtime = getattr(hass, "data", {}).get(DOMAIN, {}).get(entry.entry_id)
     if not isinstance(runtime, dict):
         return
     runtime.setdefault("hot_water_adders", {})[platform] = add_entities
@@ -88,7 +88,7 @@ async def _async_start_hot_water(
     try:
         await coordinator.async_initialize()
         coordinator.start_hygiene_listener()
-        await coordinator.async_config_entry_first_refresh()
+        await coordinator.async_refresh()
         _publish_hot_water_entities(runtime, entry)
     except Exception:
         runtime.pop("hot_water", None)

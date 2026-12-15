@@ -412,6 +412,16 @@ control state. The 12-hour absolute block-request limit complements WaterSteer's
 existing below-target limit, and persisted hold/lockout timing is treated
 conservatively after malformed storage or a sensor change.
 
+### Proposed installation profile (pending separate approval)
+
+Keep 40/45/50/55 °C as the default control profile. Offer one optional
+higher comfort reserve that raises the comfort floor and normal target by
+the same installer-confirmed offset, bounded below the precharge target.
+Confirm the chosen tank probe and its position against observed pump cycles
+before enabling this profile. An incompatible probe or heating range calls
+for observation only. Learning must never lower a floor. These parameters
+describe the probe reading and do not establish tank hygiene.
+
 ### Why advisory requests have an explicit validity lease
 
 **Decision:** A block or extra-hot-water request expires after 90 seconds,

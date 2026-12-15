@@ -617,15 +617,15 @@ class DhwUsageModel:
         if not isinstance(data, dict):
             return
 
-        ceiling = time() + 60
+        ceiling = now if now is not None else time()
+
         def valid_calendar(item: dict[str, Any]) -> bool:
             try:
                 day = date.fromisoformat(item["date_key"])
             except (KeyError, TypeError, ValueError):
                 return False
             return (
-                item.get("day_type")
-                == ("weekend" if day.weekday() >= 5 else "weekday")
+                item.get("day_type") == ("weekend" if day.weekday() >= 5 else "weekday")
                 and isinstance(item.get("hour"), int)
                 and not isinstance(item["hour"], bool)
                 and 0 <= item["hour"] <= 23
@@ -636,8 +636,10 @@ class DhwUsageModel:
         for item in raw_samples if isinstance(raw_samples, list) else []:
             if not isinstance(item, dict):
                 continue
-            if not valid_calendar(item) or isinstance(item.get("timestamp"), bool) or isinstance(
-                item.get("temperature"), bool
+            if (
+                not valid_calendar(item)
+                or isinstance(item.get("timestamp"), bool)
+                or isinstance(item.get("temperature"), bool)
             ):
                 continue
             try:

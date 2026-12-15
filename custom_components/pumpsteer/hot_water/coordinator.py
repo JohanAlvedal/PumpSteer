@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from math import isfinite
 from typing import Any
 
+from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -37,7 +38,7 @@ from .demand_predictor import DhwDemandPredictor
 from .horizon_optimizer import optimize_horizon
 from .price_planner import plan_price_window
 from .price_source import read_validated_prices
-from .safety import ChargeController, DhwSafetySupervisor
+from .safety import ABSOLUTE_MAX_HOLD_HOURS, ChargeController, DhwSafetySupervisor
 from .shadow_planner import TankModel, simulate
 from .thermal_model import DhwThermalModel
 from .usage_model import DhwUsageModel
@@ -208,11 +209,13 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: Any, entry: Any) -> None:
         super().__init__(
             hass,
+            config_entry=entry,
             logger=_LOGGER,
             name=f"pumpsteer_hot_water_{entry.entry_id}",
             update_interval=UPDATE_INTERVAL,
         )
         self.entry = entry
+        self._source_entity = self._config().get(TEMPERATURE_ENTITY)
         self.thermal_model = DhwThermalModel()
         self.usage_model = DhwUsageModel()
         self.demand_predictor = DhwDemandPredictor(enable_ml=False)
@@ -296,7 +299,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._safety_dirty = True
         await self._safety_store.async_save(
             {
-                "source_entity": self._config().get(TEMPERATURE_ENTITY),
+                "source_entity": self._source_entity,
                 "supervisor": self.safety.as_dict(),
                 "charge": self.charge.as_dict(),
             }
@@ -316,19 +319,28 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self._active:
             data = _fallback("module_stopped")
         requested = bool(data.get("block") or data.get("extra_hot_water"))
+        duration = REQUEST_VALIDITY_SECONDS
+        if data.get("block") and self.safety.hold_since is not None:
+            duration = min(
+                duration,
+                self.safety.hold_since
+                + ABSOLUTE_MAX_HOLD_HOURS * 3600
+                - now.timestamp(),
+            )
+            if duration <= 0:
+                data = _fallback("absolute_hold_duration_reached")
+                requested = False
         result = {
             **data,
             "decision_timestamp": now.isoformat(),
             "valid_until": (
-                (now + timedelta(seconds=REQUEST_VALIDITY_SECONDS)).isoformat()
-                if requested
-                else None
+                (now + timedelta(seconds=duration)).isoformat() if requested else None
             ),
         }
         if requested:
             generation = self._expiry_generation
             self._expiry_handle = asyncio.get_running_loop().call_later(
-                REQUEST_VALIDITY_SECONDS,
+                duration,
                 self._expire_request,
                 generation,
             )
@@ -354,6 +366,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not source or self._hygiene_unsub is not None:
             return
 
+        @callback
         def changed(event: Any) -> None:
             status = _hygiene_status(
                 event.data.get("new_state"), dt_util.utcnow(), True
@@ -440,7 +453,11 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_wall_time = wall_time
         self._last_monotonic_time = monotonic_time
         try:
-            return self._finalize(await self._calculate())
+            generation = self._expiry_generation
+            result = await self._calculate()
+            if generation != self._expiry_generation:
+                return self.data or self._finalize(_fallback("decision_withdrawn"))
+            return self._finalize(result)
         except asyncio.CancelledError:
             self.revoke("calculation_cancelled")
             raise
@@ -658,8 +675,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         if (
             self._safety_dirty
-            or
-            self.safety.as_dict() != safety_before
+            or self.safety.as_dict() != safety_before
             or self.charge.as_dict() != charge_before
         ):
             await self._save_safety()

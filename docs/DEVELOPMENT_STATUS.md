@@ -1,5 +1,19 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 integration with main
+
+Integrated main at 61a1f24, including #312 and #313. Only this status
+document conflicted. DHW option changes skip the house sensor update. A
+withdrawn advisory decision cannot be republished by an older calculation.
+Request expiry is capped at the absolute hold deadline. Shutdown retains the
+original tank source identity. ML defaults to disabled.
+
+Local verification on Python 3.14: 176 DHW tests and 1,106 full-suite tests
+passed, including all eleven review reproductions. Ruff lint and format,
+frontend tests, Node syntax and diff checks passed. Observation without
+physical control is the next test stage. Hardware behavior remains untested.
+
+
 ## PR #314 stabilization — Step D source evidence
 
 2026-12-15 · `feat/optional-hot-water-optimization` · local verification
