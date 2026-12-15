@@ -53,6 +53,10 @@
 - Remaining limitations: an external automation must have an independent hardware watchdog and allow the heat pump's hygiene cycle to proceed. A change-only tank sensor without a report for 24 hours causes fail-open; a periodic heartbeat is needed for longer unchanged periods. Extra hot water is advisory and price-planned extra assist is disabled. Savings are simulation estimates, not measured savings. Active physical control and cross-controller coordination remain outside this PR.
 - Next decision: owner review of [PR #314](https://github.com/JohanAlvedal/PumpSteer/pull/314). Merging and physical deployment require separate owner approval.
 
+## Relay Guard — source report clock
+
+A change confined to source_report_clock preserves an otherwise valid write after rechecking the inputs. Other changes still revoke the grant. Offline tests cover dispatch, stabilization and verification. The full suite passed on Python 3.12–3.14. Awaiting review before submission.
+
 ## PR #300 — Relay Guard source selection
 
 Guarded writes track the selected outdoor sensor and every configured indoor sensor. Standby reports cannot block relay recovery. Tests cover both outdoor roles during dispatch, reconnect and verification, including transient loss of the selected source. Unknown selections retain both outdoor listeners.
@@ -64,6 +68,10 @@ Configure and full panel settings accept a live backup during a primary outage. 
 ## PR #300 — backup outdoor sensor
 
 Updated against ad34014 with weighted indoor inputs and panel settings. Local Python 3.13 passed 891 tests including failback, interrupted writes and shadow interruption. Ruff checks passed. Await PR CI and maintainer review.
+
+## Thermal confidence — mixed validation history
+
+Measured drops now have a separate count across restarts. Earlier errors without drop data retain the sensor-resolution scale. Offline migration and refit regressions and the full suite passed on Python 3.12–3.14. Awaiting review before submission.
 
 ## Stage B — diagnostic shadow predictions
 

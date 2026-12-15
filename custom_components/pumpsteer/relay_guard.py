@@ -60,6 +60,25 @@ def create_relay_guard(
     return OhmigoRelayGuard(hass, entry, relay_entity)
 
 
+def _report_clock_only(event) -> bool:
+    """Ignore only a heartbeat from an otherwise unchanged live sensor."""
+    data = getattr(event, "data", None) or {}
+    old = data.get("old_state")
+    new = data.get("new_state")
+    if old is None or new is None or old.state != new.state:
+        return False
+    if new.attributes.get("restored") or safe_float(new.state) is None:
+        return False
+    before, after = dict(old.attributes), dict(new.attributes)
+    key = "source_report_clock"
+    return (
+        key in before
+        and key in after
+        and before.pop(key) != after.pop(key)
+        and before == after
+    )
+
+
 class OhmigoRelayGuard:
     """Keep an explicitly configured Ohmigo relay Active when it should be."""
 
@@ -96,7 +115,13 @@ class OhmigoRelayGuard:
         @callback
         def changed(event):
             nonlocal interrupted
+            if interrupted:
+                return
+            # Revoke first. A failed check or a later heartbeat cannot revive
+            # a grant lost to a transient change during this write.
             interrupted = True
+            if _report_clock_only(event) and check():
+                interrupted = False
 
         def valid():
             return not interrupted and check()

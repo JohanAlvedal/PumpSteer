@@ -561,3 +561,104 @@ def test_clock_backwards_then_reload_rejects_future_reports(rig, monkeypatch, re
         assert receiver.active
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("stage", ["number", "stabilize", "verify"])
+@pytest.mark.parametrize("entity", ["sensor.outdoor", "sensor.indoor"])
+def test_report_clock_alone_keeps_guard_valid(rig, monkeypatch, stage, entity):
+    sensor, states, _, manager, receiver = rig
+    old = states[entity]
+    old.attributes = {"unit_of_measurement": "°C", "source_report_clock": "10:00"}
+    listeners = []
+
+    def subscribe(hass, sources, callback):
+        assert entity in sources
+        listeners.append(callback)
+        return listeners.clear
+
+    def report():
+        new = SimpleNamespace(
+            state=old.state,
+            attributes={**old.attributes, "source_report_clock": "10:01"},
+        )
+        states[entity] = new
+        listeners[0](
+            SimpleNamespace(
+                data={"entity_id": entity, "old_state": old, "new_state": new}
+            )
+        )
+
+    dispatch = sensor.hass.services.async_call
+    sleep = relay_guard.asyncio.sleep
+
+    async def write(domain, *args, **kwargs):
+        await dispatch(domain, *args, **kwargs)
+        if domain == "number" and stage == "number":
+            report()
+
+    async def wait(seconds):
+        if (stage, seconds) in (
+            ("stabilize", relay_guard._STABILIZE_SECONDS),
+            ("verify", relay_guard._VERIFY_SECONDS),
+        ):
+            report()
+        await sleep(seconds)
+
+    monkeypatch.setattr(relay_guard, "async_track_state_change_event", subscribe)
+    monkeypatch.setattr(relay_guard.asyncio, "sleep", wait)
+    sensor.hass.services.async_call = write
+    asyncio.run(update(sensor, manager))
+    assert states[entity] is not old and not listeners
+    assert [call[0] for call in receiver.calls] == ["number", "switch"]
+    assert receiver.active and manager.status == "healthy"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "temperature",
+        "unit",
+        "source",
+        "lost",
+        "restored",
+        "removed",
+        "invalid_grant",
+        "missing_clock",
+    ],
+)
+def test_report_clock_cannot_hide_or_undo_interruption(rig, monkeypatch, change):
+    _, _, _, manager, _ = rig
+    listeners = []
+
+    def subscribe(hass, sources, callback):
+        listeners.append(callback)
+        return listeners.clear
+
+    monkeypatch.setattr(relay_guard, "async_track_state_change_event", subscribe)
+    old = SimpleNamespace(
+        state="0",
+        attributes={"unit_of_measurement": "°C", "source_report_clock": "10:00"},
+    )
+    attrs = {**old.attributes, "source_report_clock": "10:01"}
+    live = SimpleNamespace(state="0", attributes=attrs)
+    altered = SimpleNamespace(
+        state={"temperature": "1", "lost": "unavailable"}.get(change, "0"),
+        attributes={
+            **attrs,
+            **{
+                "unit": {"unit_of_measurement": "°F"},
+                "source": {"selected_source": "sensor.other"},
+                "restored": {"restored": True},
+            }.get(change, {}),
+        },
+    )
+    if change == "missing_clock":
+        del altered.attributes["source_report_clock"]
+    if change == "removed":
+        altered = None
+    allowed = change != "invalid_grant"
+    with manager.temperature_write(lambda: allowed) as valid:
+        listeners[0](SimpleNamespace(data={"old_state": old, "new_state": altered}))
+        allowed = True
+        listeners[0](SimpleNamespace(data={"old_state": old, "new_state": live}))
+        assert not valid()

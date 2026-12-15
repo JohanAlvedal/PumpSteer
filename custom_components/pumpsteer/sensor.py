@@ -416,6 +416,9 @@ class PumpSteerSensor(RestoreEntity):
                     "thermal_validated_sessions", 0
                 ),
                 prediction_mae=self._attributes.get("thermal_prediction_mae_c"),
+                validation_drop_count=self._attributes.get(
+                    "thermal_validation_drop_count"
+                ),
                 validation_mean_drop=self._attributes.get(
                     "thermal_validation_mean_drop_c"
                 ),
@@ -893,6 +896,7 @@ class PumpSteerSensor(RestoreEntity):
                 if self._thermal_model.prediction_mae is not None
                 else None
             ),
+            "thermal_validation_drop_count": self._thermal_model.validation_drop_count,
             "thermal_validation_mean_drop_c": (
                 round(self._thermal_model.validation_mean_drop, 3)
                 if self._thermal_model.validation_mean_drop is not None

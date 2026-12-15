@@ -226,6 +226,7 @@ class ThermalModel:
         self._prediction_mae: Optional[float] = None
         # Mean actual drop of the validated sessions; the scale MAE is judged on.
         self._validation_mean_drop: Optional[float] = None
+        self._validation_drop_count = 0
         self._last_prediction_error: Optional[float] = None
         self._last_session_duration_minutes: Optional[float] = None
         self._last_session_actual_drop: Optional[float] = None
@@ -288,6 +289,11 @@ class ThermalModel:
         return self._validation_mean_drop
 
     @property
+    def validation_drop_count(self) -> int:
+        """Number of measured drops contributing to the mean."""
+        return self._validation_drop_count
+
+    @property
     def relative_prediction_error(self) -> Optional[float]:
         """Prediction MAE relative to the size of the drops being predicted.
 
@@ -297,6 +303,13 @@ class ThermalModel:
         if self._prediction_mae is None:
             return None
         scale = max(self._validation_mean_drop or 0.0, _SENSOR_RESOLUTION_C)
+        # Legacy errors have no measured drop. Keep their resolution-scale
+        # denominator instead of applying the first new drop to every error.
+        missing = self._validated_sessions - self._validation_drop_count
+        if missing:
+            scale = (
+                self._validation_drop_count * scale + missing * _SENSOR_RESOLUTION_C
+            ) / self._validated_sessions
         return self._prediction_mae / scale
 
     def expected_drop_rate(self, indoor: float, outdoor: float) -> Optional[float]:
@@ -421,6 +434,7 @@ class ThermalModel:
         last_session_actual_drop: Optional[float] = None,
         last_session_predicted_drop: Optional[float] = None,
         validation_mean_drop: Optional[float] = None,
+        validation_drop_count: Optional[int] = None,
     ) -> None:
         """Restore compact model-quality summaries without restoring raw samples."""
         self._sample_count = max(0, int(sample_count))
@@ -429,6 +443,19 @@ class ThermalModel:
         self._validated_sessions = max(0, int(validated_sessions))
         self._prediction_mae = self._finite_or_none(prediction_mae)
         self._validation_mean_drop = self._finite_or_none(validation_mean_drop)
+        # Older snapshots with a mean have no separate count. Preserve their
+        # existing weight. Snapshots without a mean contribute no measured drops.
+        if validation_drop_count is None:
+            validation_drop_count = self._validated_sessions
+        if (
+            self._validation_mean_drop is not None
+            and type(validation_drop_count) is int
+            and 0 < validation_drop_count <= self._validated_sessions
+        ):
+            self._validation_drop_count = validation_drop_count
+        else:
+            self._validation_drop_count = 0
+            self._validation_mean_drop = None
         self._last_prediction_error = self._signed_finite_or_none(last_prediction_error)
         self._last_session_duration_minutes = self._finite_or_none(
             last_session_duration_minutes
@@ -585,6 +612,7 @@ class ThermalModel:
             self.cancel_validation_session()
             self._validated_sessions = 0
             self._prediction_mae = None
+            self._validation_drop_count = 0
             self._validation_mean_drop = None
             self._last_prediction_error = None
             self._last_session_duration_minutes = None
@@ -706,13 +734,13 @@ class ThermalModel:
             self._prediction_mae = (
                 previous_total + abs_error
             ) / self._validated_sessions
-            # Older stored state has no mean drop; start it from this session.
-            if self._validation_mean_drop is None:
-                self._validation_mean_drop = actual_drop
-            else:
-                self._validation_mean_drop = (
-                    self._validation_mean_drop * previous_count + actual_drop
-                ) / self._validated_sessions
+            measured_total = (
+                self._validation_mean_drop or 0.0
+            ) * self._validation_drop_count
+            self._validation_drop_count += 1
+            self._validation_mean_drop = (
+                measured_total + actual_drop
+            ) / self._validation_drop_count
             self._last_prediction_error = error
             _LOGGER.info(
                 "ThermalModel validation: duration=%.0fmin actual_drop=%.2f°C "
