@@ -56,6 +56,13 @@ _ENTITY_MAP: dict[str, tuple[str, str]] = {
     "holiday": ("switch", "_holiday_mode"),
     "holiday_start": ("datetime", "_holiday_start"),
     "holiday_end": ("datetime", "_holiday_end"),
+    "dhw_block_requested": ("binary_sensor", "_dhw_block_requested"),
+    "dhw_extra_requested": ("binary_sensor", "_dhw_extra_requested"),
+    "dhw_safety": ("binary_sensor", "_dhw_safety"),
+    "dhw_temperature": ("sensor", "_dhw_temperature"),
+    "dhw_status": ("sensor", "_dhw_status"),
+    "dhw_remaining": ("sensor", "_dhw_remaining"),
+    "dhw_confidence": ("sensor", "_dhw_confidence"),
 }
 
 
@@ -77,6 +84,9 @@ def _ws_entities(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
                 "entry_id": entry.entry_id,
                 "title": entry.title,
                 "version": PUMPSTEER_VERSION,
+                "hot_water_enabled": (
+                    {**entry.data, **entry.options}.get("hot_water_enabled") is True
+                ),
                 "entities": entities,
             }
         )

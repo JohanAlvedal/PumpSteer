@@ -1,0 +1,13 @@
+"""Configuration keys and conservative defaults for hot water optimization."""
+
+from datetime import timedelta
+
+ENABLED = "hot_water_enabled"
+TEMPERATURE_ENTITY = "hot_water_temperature_entity"
+PRODUCTION_ENTITY = "hot_water_production_entity"
+
+UPDATE_INTERVAL = timedelta(seconds=30)
+STORAGE_VERSION = 1
+STORAGE_SAVE_INTERVAL = timedelta(minutes=15)
+MIN_TEMPERATURE_C = 0.0
+MAX_TEMPERATURE_C = 95.0

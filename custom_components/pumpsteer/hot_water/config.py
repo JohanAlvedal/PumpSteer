@@ -1,0 +1,37 @@
+"""Validate the optional hot water sensor selections."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .const import ENABLED, PRODUCTION_ENTITY, TEMPERATURE_ENTITY
+
+
+def validate_hot_water_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
+    """Keep disabled installations untouched and reject unsafe sensor choices."""
+    if values.get(ENABLED) is not True:
+        return {}
+    errors: dict[str, str] = {}
+    temperature_id = values.get(TEMPERATURE_ENTITY)
+    if temperature_id:
+        if not isinstance(temperature_id, str) or not temperature_id.startswith(
+            "sensor."
+        ):
+            errors[TEMPERATURE_ENTITY] = "invalid_domain"
+        elif (state := hass.states.get(temperature_id)) is None:
+            errors[TEMPERATURE_ENTITY] = "entity_not_found"
+        elif state.attributes.get("unit_of_measurement") != "°C":
+            errors[TEMPERATURE_ENTITY] = "unsupported_unit"
+
+    production_id = values.get(PRODUCTION_ENTITY)
+    if production_id:
+        if not isinstance(production_id, str) or production_id.split(".", 1)[0] not in {
+            "binary_sensor",
+            "switch",
+            "sensor",
+            "input_boolean",
+        }:
+            errors[PRODUCTION_ENTITY] = "invalid_domain"
+        elif hass.states.get(production_id) is None:
+            errors[PRODUCTION_ENTITY] = "entity_not_found"
+    return errors

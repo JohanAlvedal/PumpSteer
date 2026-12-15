@@ -14,7 +14,16 @@ from .relay_guard import configured_relay_entity, create_relay_guard
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["sensor", "number", "switch", "datetime"]
+PLATFORMS = ["sensor", "number", "switch", "datetime", "binary_sensor"]
+
+
+def _hot_water_options(entry: ConfigEntry) -> tuple[bool, str, str]:
+    cfg = {**entry.data, **entry.options}
+    return (
+        cfg.get("hot_water_enabled") is True,
+        cfg.get("hot_water_temperature_entity") or "",
+        cfg.get("hot_water_production_entity") or "",
+    )
 
 
 async def _async_sync_panel(
@@ -40,7 +49,9 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
     old_relay = runtime.get("relay_entity", "")
     new_relay = configured_relay_entity(entry)
-    if old_relay != new_relay:
+    if old_relay != new_relay or runtime.get("hot_water_options") != _hot_water_options(
+        entry
+    ):
         await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -52,6 +63,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     runtime["notification_unsub"] = async_setup_notifications(hass, entry)
     runtime["relay_entity"] = configured_relay_entity(entry)
     runtime["relay_guard"] = create_relay_guard(hass, entry)
+    runtime["hot_water_options"] = _hot_water_options(entry)
+
+    if runtime["hot_water_options"][0]:
+        try:
+            from .hot_water.coordinator import HotWaterCoordinator
+
+            coordinator = HotWaterCoordinator(hass, entry)
+            runtime["hot_water"] = coordinator
+            await coordinator.async_initialize()
+            await coordinator.async_config_entry_first_refresh()
+        except Exception:
+            _LOGGER.exception("PumpSteer hot water module could not start")
+            coordinator = runtime.pop("hot_water", None)
+            if coordinator is not None:
+                with suppress(Exception):
+                    await coordinator.async_shutdown()
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -60,6 +87,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if relay_guard is not None:
             relay_guard.async_start()
     except Exception:
+        coordinator = runtime.get("hot_water")
+        if coordinator is not None:
+            with suppress(Exception):
+                await coordinator.async_shutdown()
         for key in ("options_unsub", "notification_unsub"):
             callback = runtime.get(key)
             if callable(callback):
@@ -83,6 +114,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     runtime = hass.data.get(DOMAIN, {}).pop(entry.entry_id, {})
     if isinstance(runtime, dict):
+        coordinator = runtime.get("hot_water")
+        if coordinator is not None:
+            with suppress(Exception):
+                await coordinator.async_shutdown()
         relay_guard = runtime.get("relay_guard")
         if relay_guard is not None:
             await relay_guard.async_stop()

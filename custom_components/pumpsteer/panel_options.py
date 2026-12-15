@@ -24,6 +24,8 @@ from .savings import (
     MIN_KWH_PER_C_HOUR,
 )
 from .sensor_config import SENSOR_FIELDS, validate_sensor_fields
+from .hot_water.config import validate_hot_water_options
+from .hot_water.const import ENABLED, PRODUCTION_ENTITY, TEMPERATURE_ENTITY
 
 DEFAULTS: dict[str, Any] = {
     "indoor_temp_entity": "",
@@ -48,6 +50,9 @@ DEFAULTS: dict[str, Any] = {
     "modbus_interval_minutes": 5,
     SAVINGS_KWH_OPTION: DEFAULT_KWH_PER_C_HOUR,
     SHOW_PANEL_OPTION: False,
+    ENABLED: False,
+    TEMPERATURE_ENTITY: "",
+    PRODUCTION_ENTITY: "",
 }
 
 OPTION_FIELDS = tuple(DEFAULTS)
@@ -65,6 +70,8 @@ TEXT_FIELDS = frozenset(
         OHMIGO_RELAY_ENTITY,
         "modbus_service",
         "modbus_payload_template",
+        TEMPERATURE_ENTITY,
+        PRODUCTION_ENTITY,
     )
 )
 FLOAT_FIELDS = frozenset(
@@ -134,7 +141,7 @@ def normalize_options(values: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
                 errors[key] = "invalid_interval"
                 continue
             result[key] = int(number)
-        elif key == SHOW_PANEL_OPTION:
+        elif key in (SHOW_PANEL_OPTION, ENABLED):
             if not isinstance(value, bool):
                 errors[key] = "invalid_boolean"
                 continue
@@ -179,6 +186,7 @@ def validate_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
         return errors
 
     errors.update(validate_sensor_fields(hass, normalized))
+    errors.update(validate_hot_water_options(hass, normalized))
     for key in TEMPERATURE_FIELDS.intersection(SENSOR_FIELDS):
         if key in errors:
             continue

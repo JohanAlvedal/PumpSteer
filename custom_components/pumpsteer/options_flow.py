@@ -18,6 +18,8 @@ from .outdoor_temperature import OUTDOOR_BACKUP_KEY
 from .indoor_temperature import INDOOR_KEYS, INDOOR_WEIGHT_KEYS
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
 from .sensor_config import validate_sensor_fields
+from .hot_water.config import validate_hot_water_options
+from .hot_water.const import ENABLED, PRODUCTION_ENTITY, TEMPERATURE_ENTITY
 from .utils import safe_float
 
 _LOGGER = logging.getLogger(__name__)
@@ -267,6 +269,51 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                         SHOW_PANEL_OPTION,
                         default=current_data.get(SHOW_PANEL_OPTION, False),
                     ): selector({"boolean": {}}),
+                    vol.Optional(
+                        ENABLED,
+                        default=current_data.get(ENABLED, False),
+                    ): selector({"boolean": {}}),
+                    **(
+                        {
+                            vol.Optional(
+                                TEMPERATURE_ENTITY,
+                                description={
+                                    "suggested_value": current_data.get(
+                                        TEMPERATURE_ENTITY
+                                    )
+                                },
+                            ): selector(
+                                {
+                                    "entity": {
+                                        "domain": "sensor",
+                                        "device_class": "temperature",
+                                    }
+                                }
+                            ),
+                            vol.Optional(
+                                PRODUCTION_ENTITY,
+                                description={
+                                    "suggested_value": current_data.get(
+                                        PRODUCTION_ENTITY
+                                    )
+                                },
+                            ): selector(
+                                {
+                                    "entity": {
+                                        "domain": [
+                                            "binary_sensor",
+                                            "switch",
+                                            "sensor",
+                                            "input_boolean",
+                                        ]
+                                    }
+                                }
+                            ),
+                        }
+                        if current_data.get(ENABLED)
+                        or (user_input and user_input.get(ENABLED))
+                        else {}
+                    ),
                 }
             ),
             errors=errors,
@@ -275,6 +322,7 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
     def _validate_entities(self, user_input):
         """Validate that entities exist and are available."""
         errors = validate_sensor_fields(self.hass, user_input)
+        errors.update(validate_hot_water_options(self.hass, user_input))
 
         # Restrict notification preferences to recognized selection values.
         level = user_input.get(NOTIFICATION_LEVEL_OPTION, "all")

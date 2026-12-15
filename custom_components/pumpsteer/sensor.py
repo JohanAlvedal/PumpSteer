@@ -2633,3 +2633,13 @@ async def async_setup_entry(
         ],
         update_before_add=False,
     )
+    coordinator = (
+        getattr(hass, "data", {})
+        .get(DOMAIN, {})
+        .get(config_entry.entry_id, {})
+        .get("hot_water")
+    )
+    if coordinator is not None:
+        from .hot_water.entities import sensor_entities
+
+        async_add_entities(sensor_entities(coordinator, config_entry))
