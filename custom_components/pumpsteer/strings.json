@@ -57,6 +57,7 @@
           "hot_water_enabled": "Enable hot water optimization",
           "hot_water_temperature_entity": "Hot water temperature sensor (optional)",
           "hot_water_production_entity": "Hot water production signal (optional)",
+          "hot_water_production_change_driven": "Production signal reports only on change",
           "hot_water_hygiene_entity": "Heat pump hygiene program signal (optional)"
         },
         "data_description": {
@@ -85,6 +86,7 @@
           "hot_water_enabled": "Independent advisory hot water optimization. No physical service calls are made.",
           "hot_water_temperature_entity": "Select a sensor in °C. Without one, blocking is never requested.",
           "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water.",
+          "hot_water_production_change_driven": "Off (default): the signal must report at least every two hours, otherwise it is treated as unavailable. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck 'not producing' value can then allow a hold while the heat pump heats.",
           "hot_water_hygiene_entity": "Optional on/off signal that is on during the heat pump's hygiene program. An unknown signal prevents blocking."
         }
       }

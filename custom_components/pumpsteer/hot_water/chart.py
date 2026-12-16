@@ -645,6 +645,7 @@ def build_diagnostics(
                     else None,
                     "reason": _text(get("production_reason")),
                     "report_age_seconds": _age_seconds(get("production_reported"), now),
+                    "reporting_mode": _text(get("production_reporting_mode")),
                 },
                 "hygiene": {
                     "status": _text(get("hygiene_status")),

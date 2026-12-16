@@ -28,6 +28,7 @@ from .hot_water.config import validate_hot_water_options
 from .hot_water.const import (
     ENABLED,
     HYGIENE_ENTITY,
+    PRODUCTION_CHANGE_DRIVEN,
     PRODUCTION_ENTITY,
     TEMPERATURE_ENTITY,
 )
@@ -58,6 +59,7 @@ DEFAULTS: dict[str, Any] = {
     ENABLED: False,
     TEMPERATURE_ENTITY: "",
     PRODUCTION_ENTITY: "",
+    PRODUCTION_CHANGE_DRIVEN: False,
     HYGIENE_ENTITY: "",
 }
 
@@ -148,7 +150,7 @@ def normalize_options(values: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
                 errors[key] = "invalid_interval"
                 continue
             result[key] = int(number)
-        elif key in (SHOW_PANEL_OPTION, ENABLED):
+        elif key in (SHOW_PANEL_OPTION, ENABLED, PRODUCTION_CHANGE_DRIVEN):
             if not isinstance(value, bool):
                 errors[key] = "invalid_boolean"
                 continue

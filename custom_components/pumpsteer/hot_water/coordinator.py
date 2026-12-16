@@ -25,6 +25,7 @@ from .const import (
     MIN_TEMPERATURE_C,
     HYGIENE_ENTITY,
     PRODUCTION_ACTIVE_THRESHOLD_W,
+    PRODUCTION_CHANGE_DRIVEN,
     PRODUCTION_ENTITY,
     STORAGE_SAVE_INTERVAL,
     STORAGE_VERSION,
@@ -156,7 +157,7 @@ def _temperature(state: Any, now: datetime) -> float | None:
 
 
 def _production_status(
-    state: Any, now: datetime | None = None
+    state: Any, now: datetime | None = None, change_driven: bool = False
 ) -> tuple[bool | None, str]:
     """Validate the production signal and name the check that rejected it.
 
@@ -174,7 +175,9 @@ def _production_status(
     age = now.timestamp() - reported.timestamp()
     if age < 0:
         return None, "invalid_timestamp"
-    if age > _MAX_PRODUCTION_REPORT_AGE_SECONDS:
+    # A change-driven source only reports when its value changes, so the age
+    # limit is skipped; the source must turn unavailable on communication loss.
+    if not change_driven and age > _MAX_PRODUCTION_REPORT_AGE_SECONDS:
         return None, "stale"
     entity_id = getattr(state, "entity_id", "")
     unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
@@ -659,7 +662,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         production_state = (
             self.hass.states.get(production_entity) if production_entity else None
         )
-        producing, production_reason = _production_status(production_state, now)
+        change_driven = config.get(PRODUCTION_CHANGE_DRIVEN) is True
+        producing, production_reason = _production_status(
+            production_state, now, change_driven
+        )
         hygiene_entity = config.get(HYGIENE_ENTITY)
         hygiene_state = self.hass.states.get(hygiene_entity) if hygiene_entity else None
         hygiene_status, hygiene_reason = _hygiene_status_reason(
@@ -677,6 +683,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             temperature_changed=getattr(temperature_state, "last_changed", None),
             production_configured=bool(production_entity),
             production_reported=getattr(production_state, "last_reported", None),
+            production_reporting_mode="change_driven" if change_driven else "periodic",
             producing=producing,
             production_reason=(
                 production_reason if production_entity else "not_configured"
@@ -689,7 +696,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _MAX_TEMPERATURE_CHANGE_AGE_SECONDS
                 ),
                 "production_report_max_age_seconds": (
-                    _MAX_PRODUCTION_REPORT_AGE_SECONDS
+                    None if change_driven else _MAX_PRODUCTION_REPORT_AGE_SECONDS
                 ),
                 "hygiene_report_max_age_seconds": _MAX_HYGIENE_REPORT_AGE_SECONDS,
             },

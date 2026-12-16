@@ -22,6 +22,7 @@ from .hot_water.config import validate_hot_water_options
 from .hot_water.const import (
     ENABLED,
     HYGIENE_ENTITY,
+    PRODUCTION_CHANGE_DRIVEN,
     PRODUCTION_ENTITY,
     TEMPERATURE_ENTITY,
 )
@@ -314,6 +315,12 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                                     }
                                 }
                             ),
+                            vol.Optional(
+                                PRODUCTION_CHANGE_DRIVEN,
+                                default=current_data.get(
+                                    PRODUCTION_CHANGE_DRIVEN, False
+                                ),
+                            ): selector({"boolean": {}}),
                             vol.Optional(
                                 HYGIENE_ENTITY,
                                 description={

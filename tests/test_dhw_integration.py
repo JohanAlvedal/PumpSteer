@@ -1139,3 +1139,90 @@ def test_entity_rounding_keeps_unknown_values_as_none():
     assert _count(None) is None and _count(True) is None and _count(0) == 0
     assert _tristate(None) is None and _tristate(0) is None
     assert _tristate(False) is False
+
+
+@pytest.mark.parametrize(("state", "reason"), PRODUCTION_CASES)
+def test_change_driven_production_only_skips_the_report_age_limit(state, reason):
+    found = _production_status(state, _NOW, change_driven=True)
+    if reason == "stale":
+        assert found == (True, "ok")
+    else:
+        assert found == _production_status(state, _NOW)
+
+
+def test_unchanged_production_state_is_accepted_only_in_change_driven_mode():
+    idle = _input("off", {}, reported=5 * 60, entity="binary_sensor.p")
+    assert _production_status(idle, _NOW) == (None, "stale")
+    assert _production_status(idle, _NOW, change_driven=True) == (False, "ok")
+    for state, reason in (
+        (_input("off", {"restored": True}, reported=300), "restored"),
+        (_input("unavailable", {}, reported=300, entity="binary_sensor.p"), None),
+        (_input("unknown", _W, reported=300, entity="sensor.p"), None),
+    ):
+        expected = reason or "unavailable"
+        assert _production_status(state, _NOW, change_driven=True) == (None, expected)
+
+
+def test_switching_production_reporting_mode(monkeypatch):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    idle = _state("0", {"unit_of_measurement": "W"}, now - timedelta(hours=5))
+    idle.entity_id = "sensor.dhw_power"
+    states = {
+        "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, now),
+        "sensor.price": _state("1", {"today": [1.0] * 24}),
+        "sensor.dhw_power": idle,
+    }
+    options = {
+        "hot_water_temperature_entity": "sensor.tank",
+        "hot_water_production_entity": "sensor.dhw_power",
+        "electricity_price_entity": "sensor.price",
+    }
+    hass, entry, _ = _runtime(states, options)
+    coordinator = HotWaterCoordinator(hass, entry)
+    coordinator._startup_block_until = now.timestamp() - 1
+    monkeypatch.setattr(
+        coordinator.thermal_model,
+        "estimate",
+        lambda *_: ThermalEstimate(0.3, 5.0, None, None, 80, 80, 100, 100.0, 10, 10),
+    )
+    monkeypatch.setattr(
+        coordinator_module,
+        "optimize_horizon",
+        lambda **kwargs: HorizonDecision(
+            "hold", "safe_to_hold_for_price_plan", 80, 0, 0, None, False
+        ),
+    )
+    monkeypatch.setattr(coordinator, "_shadow", lambda *args: None)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+
+    def run():
+        data = asyncio.run(coordinator._async_update_data())
+        diagnostics = coordinator.diagnostics
+        return (
+            data["reason"],
+            diagnostics["inputs"]["production"]["reporting_mode"],
+            diagnostics["limits"]["production_report_max_age_seconds"],
+        )
+
+    periodic = ("production_signal_unavailable", "periodic", 7200.0)
+    assert run() == periodic
+    entry.options = {**options, "hot_water_production_change_driven": True}
+    reason, mode, limit = run()
+    assert reason != "production_signal_unavailable"
+    assert (mode, limit) == ("change_driven", None)
+    entry.options = {**options, "hot_water_production_change_driven": False}
+    assert run() == periodic
+
+
+def test_production_reporting_mode_defaults_to_periodic():
+    from custom_components.pumpsteer.panel_options import (
+        configured_options,
+        normalize_options,
+    )
+
+    key = "hot_water_production_change_driven"
+    old_entry = SimpleNamespace(data={}, options={"hot_water_enabled": True})
+    values = configured_options(old_entry)
+    assert values[key] is False
+    assert normalize_options(values)[0][key] is False
+    assert normalize_options({**values, key: "on"})[1] == {key: "invalid_boolean"}

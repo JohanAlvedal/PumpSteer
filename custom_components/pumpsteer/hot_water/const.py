@@ -6,6 +6,9 @@ ENABLED = "hot_water_enabled"
 TEMPERATURE_ENTITY = "hot_water_temperature_entity"
 PRODUCTION_ENTITY = "hot_water_production_entity"
 HYGIENE_ENTITY = "hot_water_hygiene_entity"
+# Off (default): the production source must report every two hours.
+# On: the source reports only on change and is trusted to turn unavailable.
+PRODUCTION_CHANGE_DRIVEN = "hot_water_production_change_driven"
 
 UPDATE_INTERVAL = timedelta(seconds=30)
 STORAGE_VERSION = 1

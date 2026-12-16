@@ -568,7 +568,7 @@ function diagnosticsFixture({ intent = "normal", planValid = true, optimization 
     optimization: optimization || { active: false, kind: null },
     inputs: {
       temperature: { value: 52, reason: "ok", report_age_seconds: 12, changed_age_seconds: 5400 },
-      production: { value: null, reason: "invalid_unit", report_age_seconds: 30 },
+      production: { value: null, reason: "invalid_unit", report_age_seconds: 30, reporting_mode: "periodic" },
       hygiene: { status: "unverified", reason: "not_configured", report_age_seconds: null },
     },
     thermal: {
@@ -645,7 +645,7 @@ scenarios.debug_hot_water_section = async () => {
   // Both temperature ages: a recent report does not hide an old value.
   assert.match(html, /last_changed\)<\/span><strong>5400 s \/ 7200 s/);
   assert.match(html, /last_reported\)<\/span><strong>12 s/);
-  assert.match(html, /Produktion<\/span><strong>saknas · invalid_unit · 30 s \/ 7200 s/);
+  assert.match(html, /Produktion<\/span><strong>saknas · invalid_unit · periodic · 30 s \/ 7200 s/);
   // Grouped, expandable sections.
   assert.ok(count(html, /<details/g) >= 8, "sections are expandable");
   assert.match(html, /<details data-debug-section="hw_chain" open><summary><strong>Beslutskedja/);

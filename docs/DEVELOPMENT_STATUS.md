@@ -1,5 +1,13 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 DHW production signal reporting mode
+
+2026-12-16 · `feat/optional-hot-water-optimization`
+
+- New option `hot_water_production_change_driven` (default off, also for existing entries without the key). Off keeps the two-hour production report-age limit. On skips only that limit for sources that report on change; restored, unknown, unavailable, invalid-unit and invalid-value states are still rejected. The diagnostics show `reporting_mode` and a null age limit in change-driven mode.
+- Limitation, stated in the UI: change-driven mode relies on the source integration turning the entity unavailable on communication loss. Availability alone does not guarantee communication health; a silently disconnected source keeps its last value, and a stuck "not producing" value can allow a block while the heat pump heats. Learning, price planning, PI and other safeguards are unchanged.
+- Next decision: Johan verifies the option with the IVT production sensor in Home Assistant.
+
 ## PR #314 DHW diagnostics — Stage 1 pre-push presentation checks
 
 2026-12-16 · `feat/optional-hot-water-optimization`

@@ -57,6 +57,8 @@ const TEXT = {
       temperature: "Varmvattentemperatur", production: "Varmvattenproduktion (valfri)", hygiene: "Hygienprogram (valfri skyddssignal)",
       temperatureHelp: "Välj en givare i °C. Utan giltig givare begär PumpSteer aldrig blockering.",
       productionHelp: "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
+      productionChangeDriven: "Produktionssignalen rapporterar bara vid ändring",
+      productionChangeDrivenHelp: "Av (standard): signalen måste rapportera minst varannan timme. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat ”ingen produktion” kan då tillåta blockering medan värmepumpen värmer.",
       hygieneHelp: "Välj en signal som är på när värmepumpens hygienprogram körs. Okänd signal stoppar blockeringsbegäran.",
       hygieneStates: { active: "Aktivt – blockering stoppad", inactive: "Inaktivt", unknown: "Okänt – blockering stoppad", unverified: "Ingen signal vald – hygienstatus kan inte verifieras" },
       allowed: "Normal produktion tillåts", blocked: "Blockering begärs", extra: "Extra varmvatten föreslås",
@@ -437,6 +439,8 @@ const TEXT = {
       temperature: "Hot water temperature", production: "Hot water production (optional)", hygiene: "Hygiene program (optional protection signal)",
       temperatureHelp: "Select a sensor in °C. Without a valid sensor PumpSteer never requests blocking.",
       productionHelp: "Optional signal showing whether the heat pump is already producing hot water.",
+      productionChangeDriven: "Production signal reports only on change",
+      productionChangeDrivenHelp: "Off (default): the signal must report at least every two hours. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck “not producing” value can then allow a block while the heat pump heats.",
       hygieneHelp: "Select a signal that is on while the heat pump's hygiene program runs. An unknown signal prevents a block request.",
       hygieneStates: { active: "Active – blocking stopped", inactive: "Inactive", unknown: "Unknown – blocking stopped", unverified: "No signal selected – hygiene status cannot be verified" },
       allowed: "Normal production allowed", blocked: "Blocking requested", extra: "Extra hot water suggested",
@@ -1157,7 +1161,7 @@ class PumpSteerPanel extends HTMLElement {
         ? { state: "valid", text: t.sourceValid }
         : { state: "invalid", text: t.sourceErrors.invalid_notification_setting };
     }
-    if (key === "show_panel" || key === "hot_water_enabled") return { state: "valid", text: t.sourceValid };
+    if (key === "show_panel" || key === "hot_water_enabled" || key === "hot_water_production_change_driven") return { state: "valid", text: t.sourceValid };
     if (!value) return { state: "neutral", text: t.sourceNoEntity };
     return { state: "warning", text: t.sourceWarning };
   }
@@ -1185,7 +1189,7 @@ class PumpSteerPanel extends HTMLElement {
         ${selectedMissing}${options}
       </select>`;
     }
-    if (key === "show_panel" || key === "hot_water_enabled") {
+    if (key === "show_panel" || key === "hot_water_enabled" || key === "hot_water_production_change_driven") {
       return `<input id="${id}" type="checkbox" data-source="${key}" ${value ? "checked" : ""} ${disabled}>`;
     }
     const choices = {
@@ -1577,6 +1581,7 @@ class PumpSteerPanel extends HTMLElement {
     const fields = enabled ? [
       ["hot_water_temperature_entity", t.temperature, t.temperatureHelp],
       ["hot_water_production_entity", t.production, t.productionHelp],
+      ["hot_water_production_change_driven", t.productionChangeDriven, t.productionChangeDrivenHelp],
       ["hot_water_hygiene_entity", t.hygiene, t.hygieneHelp],
     ] : [];
     const config = admin ? `<section class="card">
@@ -2809,7 +2814,7 @@ class PumpSteerPanel extends HTMLElement {
       temp ? row(t.tank, `${shown(temp.value)} · ${shown(temp.reason)}`) : "",
       temp ? row(t.changedAge, age(temp.changed_age_seconds, limits.temperature_change_max_age_seconds)) : "",
       temp ? row(t.reportedAge, age(temp.report_age_seconds)) : "",
-      inputs.production ? row(t.production, `${shown(inputs.production.value)} · ${shown(inputs.production.reason)} · ${age(inputs.production.report_age_seconds, limits.production_report_max_age_seconds)}`) : "",
+      inputs.production ? row(t.production, `${shown(inputs.production.value)} · ${shown(inputs.production.reason)} · ${shown(inputs.production.reporting_mode)} · ${age(inputs.production.report_age_seconds, limits.production_report_max_age_seconds)}`) : "",
       inputs.hygiene ? row(t.hygiene, `${shown(inputs.hygiene.status)} · ${shown(inputs.hygiene.reason)} · ${age(inputs.hygiene.report_age_seconds, limits.hygiene_report_max_age_seconds)}`) : "",
     ].join("");
     const limitRows = ["absolute_minimum", "comfort_minimum", "normal_target", "precharge_target"]
