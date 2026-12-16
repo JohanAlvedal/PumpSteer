@@ -556,6 +556,103 @@ scenarios.history_entry_change = async () => {
   assert.equal(calls.length, 2, "entry change invalidates the history cache");
 };
 
+
+function diagnosticsFixture({ intent = "normal", planValid = true } = {}) {
+  return {
+    schema_version: 1, generation: 4, generated_at: new Date(NOW).toISOString(),
+    decision_timestamp: new Date(NOW).toISOString(), calculated: planValid, plan_valid: planValid,
+    discarded_by_finalize: null,
+    validity: { diagnostics_max_age_seconds: 300, request_validity_seconds: 90, request_valid_until: null },
+    limits: { absolute_minimum: 40, comfort_minimum: 45, normal_target: 50, precharge_target: 55, minimum_confidence: 50, temperature_change_max_age_seconds: 7200, production_report_max_age_seconds: 7200, hygiene_report_max_age_seconds: 7200 },
+    demand_risk: 0.125,
+    inputs: {
+      temperature: { value: 52, reason: "ok", report_age_seconds: 12 },
+      production: { value: null, reason: "invalid_unit", report_age_seconds: 30 },
+      hygiene: { status: "unverified", reason: "not_configured", report_age_seconds: null },
+    },
+    thermal: { loss_confidence: 40, heating_confidence: 60, limited_by: ["passive_hours"], confidence_factors: { hours_factor: 0.4 }, effective_loss_c_per_hour: 0.55, learned: { passive_loss_c_per_hour: 0.42 } },
+    usage: { confidence: 30, relevant_observed_days: 2, required_days: 7, profile_day_type: "weekday", demand_level: "low" },
+    price: { planner: { status: "learning", reason: "autonomy_confidence_below_minimum" } },
+    trace: [
+      { stage: "input_validation", intent: null, reason: "ok" },
+      { stage: "horizon", intent: "hold", reason: "safe_to_hold_for_price_plan", changed_intent: false, changed_reason: false },
+      { stage: "input_guard", intent: intent, reason: "insufficient_confidence", changed_intent: intent !== "hold", changed_reason: true },
+      { stage: "finalize", intent: intent, reason: "insufficient_confidence", changed_intent: false, changed_reason: false },
+    ],
+    decision_stage: "input_guard", intent_stage: "input_guard",
+    safety: { force_latched: false, hold_minutes: 0, max_hold_hours: 6, warnings: [] },
+    charge: { active_intent: null, assist_after_minutes: 45, start_delay_minutes: 20 },
+    output: {
+      decision: { intent, status: intent === "hold" ? "holding" : "learning", reason: "insufficient_confidence" },
+      requested: { kind: intent === "hold" ? "block" : "none", block: intent === "hold", extra_hot_water: false, valid_until: null },
+      command: null, readback: null, observed_production: false, physical_control: "not_confirmed",
+    },
+  };
+}
+
+async function debugPanel({ enabled = true, payload } = {}) {
+  const panel = makePanel({ enabled, ws: { "pumpsteer/hot_water/plan": () => payload } });
+  panel._view = "debug";
+  for (let i = 0; i < 3; i += 1) { panel._render(); await settle(); }
+  return panel;
+}
+
+scenarios.debug_hot_water_section = async () => {
+  const payload = { ...planPayload(), diagnostics: diagnosticsFixture(), diagnostics_reason: null };
+  const panel = await debugPanel({ payload });
+  const html = panel.shadowRoot.innerHTML;
+  assert.match(html, /Varmvatten – beslutsunderlag/);
+  assert.match(html, /Varför optimering inte sker/);
+  assert.match(html, /Prisplanerare: learning – autonomy_confidence_below_minimum/);
+  assert.match(html, /Confidence begränsas av: passive_hours/);
+  assert.match(html, /Indata production: invalid_unit/);
+  assert.doesNotMatch(html, /Indata hygiene/, "an unconfigured signal is not an obstacle");
+  assert.match(html, /Steg som avgjorde beslutet: input_guard – insufficient_confidence/);
+  assert.equal(count(html, /class="hw-debug-changed"/), 1, "only the stage that changed is marked");
+  for (const stage of ["input_validation", "horizon", "input_guard", "finalize"]) assert.ok(html.includes(`<td>${stage}</td>`));
+  assert.match(html, /inget \(endast rådgivande\)/);
+  assert.match(html, /ej bekräftad/);
+  assert.match(html, /Styrbegäran gäller.*90 s/s);
+  assert.match(html, /Diagnostik visas högst.*300 s/s);
+  assert.match(html, /30 s \/ 7200 s/);
+  assert.match(html, /2\/7 weekday/);
+  assert.doesNotMatch(html, /undefined|NaN/);
+  assert.equal(panel._calls.filter((c) => c.type === "pumpsteer/hot_water/plan").length, 1, "existing plan call, fetched once");
+
+  // A hold decision is shown as optimisation, not as a list of obstacles.
+  const holding = await debugPanel({ payload: { ...planPayload(), diagnostics: diagnosticsFixture({ intent: "hold" }), diagnostics_reason: null } });
+  assert.match(holding.shadowRoot.innerHTML, /data-hw-debug-summary="optimizing"/);
+  assert.doesNotMatch(holding.shadowRoot.innerHTML, /Varför optimering inte sker/);
+};
+
+scenarios.debug_hot_water_missing_and_disabled = async () => {
+  const stale = await debugPanel({ payload: { ...planPayload(), diagnostics: null, diagnostics_reason: "stale" } });
+  assert.match(stale.shadowRoot.innerHTML, /Ingen diagnostik för det aktuella beslutet: diagnostiken är äldre än fem minuter/);
+  const fallback = await debugPanel({ payload: { ...planPayload(), diagnostics: diagnosticsFixture({ planValid: false }), diagnostics_reason: null } });
+  assert.match(fallback.shadowRoot.innerHTML, /Ingen giltig plan: reservläge/);
+  const disabled = await debugPanel({ enabled: false, payload: planPayload() });
+  assert.doesNotMatch(disabled.shadowRoot.innerHTML, /Varmvatten – beslutsunderlag/);
+  assert.equal(disabled._calls.filter((c) => c.type === "pumpsteer/hot_water/plan").length, 0, "no plan call when the module is off");
+};
+
+scenarios.debug_export_hot_water = async () => {
+  const diagnostics = diagnosticsFixture();
+  diagnostics.inputs.temperature.reason = "sensor.secret_tank";
+  const payload = { ...planPayload(), diagnostics, diagnostics_reason: null };
+  const panel = await debugPanel({ payload });
+  const snapshot = panel._buildDebugSnapshot(null, payload);
+  assert.equal(snapshot.hot_water.enabled, true);
+  assert.equal(snapshot.hot_water.diagnostics.decision_stage, "input_guard");
+  assert.equal(snapshot.hot_water.diagnostics.trace.length, 4);
+  assert.equal(snapshot.hot_water.diagnostics.inputs.temperature.reason, "[entity]");
+  const text = JSON.stringify(snapshot.hot_water);
+  assert.doesNotMatch(text, /sensor\.(tank|dhw_power|price)/, "no source entity IDs");
+  const other = panel._buildDebugSnapshot(null, { ...payload, entry_id: "two" });
+  assert.equal(other.hot_water.diagnostics, null, "never another installation's diagnostics");
+  const off = await debugPanel({ enabled: false, payload });
+  assert.equal(off._buildDebugSnapshot(null, payload).hot_water, undefined);
+};
+
 const name = process.argv[2];
 const selected = name ? [name] : Object.keys(scenarios);
 for (const key of selected) {

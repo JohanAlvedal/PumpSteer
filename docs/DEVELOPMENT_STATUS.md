@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 DHW diagnostics — Stage 1, item 4 (Debug view and JSON export)
+
+2026-12-16 · `feat/optional-hot-water-optimization` · local only, not pushed
+
+- The Debug tab has a separate hot water section, shown only when the module is enabled in the saved configuration. It reuses the hot water tab's `pumpsteer/hot_water/plan` call and refresh limits; no new WebSocket command or entity.
+- It shows the published decision, the stage that decided it and the stage that set the intent, the full decision chain with the changing stage marked, why optimisation is not happening (planner status and reason, confidence limits, rejected inputs, deciding stage), learning and what limits confidence, inputs with report age against their limits, temperature limits and minimum confidence, requested control against command, read-back, observed production and physical control, and the 90-second request validity next to the five-minute diagnostics limit. Every value comes from the backend diagnostics block; the panel derives no decision.
+- When there are no diagnostics for the current decision, the panel says why (no data, mismatch, stale). A fallback is shown as "no valid plan".
+- The JSON export adds a `hot_water` block with a fresh read of the same command: the diagnostics block, its reason and availability. Source entity IDs are left out, strings pass the existing sanitiser, and another installation's answer is never used.
+- Verification: three new Node scenarios, the full suite and Ruff passed. Layout was checked in headless Chromium with mocked data, not in a real Home Assistant installation.
+
 ## PR #314 DHW diagnostics — Stage 1, final check of items 1–3
 
 2026-12-16 · `feat/optional-hot-water-optimization` · local only, not pushed

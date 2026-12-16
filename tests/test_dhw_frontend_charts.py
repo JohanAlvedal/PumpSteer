@@ -24,6 +24,9 @@ SCENARIOS = [
     "history_auto_refresh",
     "history_no_overlap_and_late_response",
     "history_entry_change",
+    "debug_hot_water_section",
+    "debug_hot_water_missing_and_disabled",
+    "debug_export_hot_water",
 ]
 
 

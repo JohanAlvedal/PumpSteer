@@ -126,6 +126,47 @@ const TEXT = {
     debugDownload: "Download debug data",
     debugDownloadHelp: "Laddar ner en JSON-fil för felsökning eller GitHub-issues. Filen innehåller endast utvald diagnostik; sensornamn, tjänstemallar och hemligheter utelämnas. Granska filen innan du delar den.",
     debugDownloadError: "Kunde inte skapa felsökningsfilen.",
+    hwDebug: {
+      title: "Varmvatten – beslutsunderlag",
+      intro: "Visar hur det senast publicerade varmvattenbeslutet togs. Endast avläsning; påverkar inte styrningen.",
+      loading: "Hämtar varmvattendiagnostik …",
+      error: "Varmvattendiagnostiken kunde inte hämtas.",
+      missing: "Ingen diagnostik för det aktuella beslutet",
+      reasons: { no_data: "inget beslut har publicerats ännu", mismatch: "diagnostiken hör till ett annat beslut", stale: "diagnostiken är äldre än fem minuter" },
+      decision: "Publicerat beslut",
+      decisionStage: "Steg som avgjorde beslutet",
+      intentStage: "Steg som satte avsikten",
+      optimizing: "Optimering pågår: varmvattnet hålls tillbaka i väntan på billigare el.",
+      whyNot: "Varför optimering inte sker",
+      noLimits: "Inga hinder rapporterades.",
+      invalidPlan: "Ingen giltig plan: reservläge",
+      discarded: "Beräkningen ersattes i sista steget",
+      planner: "Prisplanerare",
+      limitedBy: "Confidence begränsas av",
+      inputProblem: "Indata",
+      chain: "Beslutskedja",
+      changed: "ändrade",
+      stage: "Steg", intent: "Avsikt", reason: "Orsak",
+      learning: "Inlärning",
+      thermal: "Termisk modell",
+      usage: "Förbrukningsmönster",
+      inputs: "Indata och signalålder",
+      limits: "Gränser",
+      control: "Begärd styrning och utfall",
+      requested: "Begärd styrning",
+      command: "Skickat kommando",
+      readback: "Återläst läge",
+      observed: "Observerad produktion",
+      physical: "Fysisk styrning",
+      none: "inget (endast rådgivande)",
+      notConfirmed: "ej bekräftad",
+      validity: "Giltighet",
+      requestValidity: "Styrbegäran gäller",
+      diagnosticsAge: "Diagnostik visas högst",
+      seconds: "s",
+      safety: "Säkerhet och laddning",
+      raw: "Rå varmvattendiagnostik (JSON)",
+    },
     sourceIntro: "Här finns samtliga inställningar från PumpSteers integrationsdialog, samlade i tydliga grupper. Sensorlistorna visar bara kompatibla källor. Ändringar sker först när du sparar.",
     sourceHint: "Alla inställningar sparas i PumpSteers befintliga integrationsalternativ. Byte av sensorer kan tillfälligt aktivera säkert läge. GOS och Ohmigo påverkar fysiska utgångar; kontrollera dem noggrant.",
     sourceSave: "Spara inställningar",
@@ -410,6 +451,47 @@ const TEXT = {
     debugDownload: "Download debug data",
     debugDownloadHelp: "Download a JSON file for troubleshooting or GitHub issues. Only selected diagnostics are included; entity names, service templates and secrets are excluded. Review the file before sharing.",
     debugDownloadError: "Could not create the debug file.",
+    hwDebug: {
+      title: "Hot water – decision details",
+      intro: "Shows how the latest published hot water decision was made. Read-only; it does not affect control.",
+      loading: "Loading hot water diagnostics …",
+      error: "Hot water diagnostics could not be loaded.",
+      missing: "No diagnostics for the current decision",
+      reasons: { no_data: "no decision has been published yet", mismatch: "the diagnostics belong to another decision", stale: "the diagnostics are older than five minutes" },
+      decision: "Published decision",
+      decisionStage: "Stage that decided",
+      intentStage: "Stage that set the intent",
+      optimizing: "Optimising: hot water is held back while waiting for cheaper electricity.",
+      whyNot: "Why optimisation is not happening",
+      noLimits: "No obstacles were reported.",
+      invalidPlan: "No valid plan: fallback",
+      discarded: "The calculation was replaced in the last step",
+      planner: "Price planner",
+      limitedBy: "Confidence is limited by",
+      inputProblem: "Inputs",
+      chain: "Decision chain",
+      changed: "changed",
+      stage: "Stage", intent: "Intent", reason: "Reason",
+      learning: "Learning",
+      thermal: "Thermal model",
+      usage: "Usage pattern",
+      inputs: "Inputs and signal age",
+      limits: "Limits",
+      control: "Requested control and outcome",
+      requested: "Requested control",
+      command: "Command sent",
+      readback: "Read-back state",
+      observed: "Observed production",
+      physical: "Physical control",
+      none: "none (advisory only)",
+      notConfirmed: "not confirmed",
+      validity: "Validity",
+      requestValidity: "Control request valid for",
+      diagnosticsAge: "Diagnostics shown for at most",
+      seconds: "s",
+      safety: "Safety and charging",
+      raw: "Raw hot water diagnostics (JSON)",
+    },
     sourceIntro: "All settings from PumpSteers integration options are grouped here. Sensor lists only show compatible sources. Changes take effect only after saving.",
     sourceHint: "Settings use the existing integration options. Changing sensors may temporarily enter safe mode. GOS and Ohmigo can affect physical outputs; verify them carefully.",
     sourceSave: "Save settings",
@@ -2117,7 +2199,7 @@ class PumpSteerPanel extends HTMLElement {
   }
 
 
-  _buildDebugSnapshot(config = null) {
+  _buildDebugSnapshot(config = null, hotWaterPlan = null) {
     // Public issue export: use allowlists instead of dumping Home Assistant state.
     // Avoid entity IDs, device identifiers, names, secrets and service templates.
     const all = this._hass?.states || {};
@@ -2247,6 +2329,30 @@ class PumpSteerPanel extends HTMLElement {
         holiday: snapshotEntity("holiday"),
       },
     };
+    if (this._hotWaterChartsOn()) {
+      // Only the backend diagnostics block and its binding; source entity
+      // IDs from the plan answer are left out.
+      const plan = hotWaterPlan || this._hwPlan;
+      const own = plan && plan.entry_id === entry?.entry_id ? plan : null;
+      const clean = (value, depth = 0) => {
+        if (depth > 8) return null;
+        if (Array.isArray(value)) return value.slice(0, 200).map((item) => clean(item, depth + 1));
+        if (value && typeof value === "object") {
+          const outObj = {};
+          for (const [key, item] of Object.entries(value)) outObj[safeText(key) || "?"] = clean(item, depth + 1);
+          return outObj;
+        }
+        return safeScalar(value ?? null);
+      };
+      result.hot_water = {
+        enabled: true,
+        available: own ? own.available === true : false,
+        reason: safeScalar(own?.reason ?? null),
+        fallback_reason: safeScalar(own?.fallback_reason ?? null),
+        diagnostics_reason: own ? safeScalar(own.diagnostics_reason ?? null) : "not_loaded",
+        diagnostics: own?.diagnostics ? clean(own.diagnostics) : null,
+      };
+    }
     if (config && typeof config === "object") {
       const roles = [
         "indoor_temp_entity", "indoor_temp_entity_2", "indoor_temp_entity_3",
@@ -2345,12 +2451,24 @@ class PumpSteerPanel extends HTMLElement {
         // The basic read-only snapshot still works if config access is denied.
       }
     }
+    // A fresh read of the existing hot water plan command, so the export holds
+    // the diagnostics of the decision published right now.
+    let hotWaterPlan = null;
+    if (entryId && this._hotWaterChartsOn() && typeof this._hass?.callWS === "function") {
+      try {
+        hotWaterPlan = await this._hass.callWS({
+          type: "pumpsteer/hot_water/plan", entry_id: entryId,
+        });
+      } catch (_err) {
+        // Fall back to the last answer the panel already has.
+      }
+    }
     // Never mix config for one installation with another installation's state.
     if (
       this._entryIndex !== selectedIndex ||
       this._entries?.[selectedIndex]?.entry_id !== entryId
     ) return;
-    const snapshot = this._buildDebugSnapshot(config);
+    const snapshot = this._buildDebugSnapshot(config, hotWaterPlan);
     const blob = new Blob([JSON.stringify(snapshot, null, 2) + "\n"], {
       type: "application/json;charset=utf-8",
     });
@@ -2373,7 +2491,10 @@ class PumpSteerPanel extends HTMLElement {
     const t = this._t;
     const ctrl = this._state("control");
     const attrs = ctrl?.attributes || {};
-    const signature = ["debug", this._entryIndex, this._narrow, ctrl?.last_updated || "", JSON.stringify(attrs)].join("#");
+    const hotWaterOn = this._hotWaterChartsOn();
+    // Reuses the hot water tab's WebSocket call and its refresh limits.
+    if (hotWaterOn) this._loadHotWaterPlan();
+    const signature = ["debug", this._entryIndex, this._narrow, ctrl?.last_updated || "", JSON.stringify(attrs), hotWaterOn, this._hwPlanSeq, this._hwPlanLoading, this._hwPlanError].join("#");
     if (signature === this._lastSig) return;
     this._lastSig = signature;
     const entries = [
@@ -2405,10 +2526,128 @@ class PumpSteerPanel extends HTMLElement {
         <div class="debug-row"><span class="muted">State</span><strong>${esc(ctrl?.state || "—")}</strong></div>
       </section>
       ${cards}
+      ${hotWaterOn ? this._hwDebugHtml() : ""}
       <section class="card"><details><summary>${esc(t.debugAll)}</summary><pre class="debug-raw">${esc(raw)}</pre></details></section>
     </div>`;
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
+  }
+
+
+  _hwDebugHtml() {
+    // Presentation only: every value comes from the backend diagnostics block
+    // of the published decision. Nothing here re-derives a decision.
+    const t = this._t.hwDebug;
+    const plan = this._hwPlan;
+    const current = plan && plan.entry_id === this._entries?.[this._entryIndex]?.entry_id ? plan : null;
+    const row = (label, value) =>
+      `<div class="debug-row"><span class="muted">${esc(label)}</span><strong>${esc(value === undefined || value === null || value === "" ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value))}</strong></div>`;
+    const card = (title, body) => `<section class="card" data-hw-debug="${esc(title)}"><h2>${esc(title)}</h2>${body}</section>`;
+    const head = `<p class="muted">${esc(t.intro)}</p>`;
+    if (!current) {
+      const text = this._hwPlanError ? t.error : t.loading;
+      return card(t.title, `${head}<p class="muted">${esc(text)}</p>`);
+    }
+    const d = current.diagnostics;
+    if (!d) {
+      const reason = current.diagnostics_reason;
+      const why = t.reasons[reason] || reason || "—";
+      return card(t.title, `${head}<p class="muted">${esc(t.missing)}: ${esc(why)}.</p>`);
+    }
+    const out = d.output || {};
+    const decision = out.decision || {};
+    const steps = Array.isArray(d.trace) ? d.trace : [];
+    const stageReason = steps.find((step) => step.stage === d.decision_stage)?.reason;
+    const planner = d.price?.planner || null;
+    const thermal = d.thermal || null;
+    const usage = d.usage || null;
+    const inputs = d.inputs || {};
+
+    const obstacles = [];
+    if (!d.plan_valid) obstacles.push(`${t.invalidPlan} (${decision.reason || "—"})`);
+    if (d.discarded_by_finalize) obstacles.push(`${t.discarded}: ${d.discarded_by_finalize}`);
+    if (planner) obstacles.push(`${t.planner}: ${planner.status} – ${planner.reason}`);
+    if (thermal?.limited_by?.length) obstacles.push(`${t.limitedBy}: ${thermal.limited_by.join(", ")}`);
+    for (const [name, value] of Object.entries(inputs)) {
+      const reason = value?.reason;
+      if (reason && reason !== "ok" && reason !== "not_configured") obstacles.push(`${t.inputProblem} ${name}: ${reason}`);
+    }
+    if (d.decision_stage && stageReason) obstacles.push(`${t.decisionStage}: ${d.decision_stage} – ${stageReason}`);
+    const holding = decision.intent === "hold";
+    const summary = holding
+      ? `<p data-hw-debug-summary="optimizing">${esc(t.optimizing)}</p>`
+      : `<p data-hw-debug-summary="not-optimizing"><strong>${esc(t.whyNot)}</strong></p>${obstacles.length ? `<ul>${obstacles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted">${esc(t.noLimits)}</p>`}`;
+    const decisionCard = card(t.title, `${head}${summary}
+      ${row(t.decision, `${decision.intent || "—"} · ${decision.status || "—"} · ${decision.reason || "—"}`)}
+      ${row(t.decisionStage, d.decision_stage)}
+      ${row(t.intentStage, d.intent_stage)}
+      ${row("decision_timestamp", d.decision_timestamp)}
+      ${row("generation", d.generation)}`);
+
+    const chainRows = steps.map((step) => {
+      const changed = step.changed_intent || step.changed_reason;
+      return `<tr${changed ? ' class="hw-debug-changed"' : ""}><td>${esc(step.stage)}</td><td>${esc(step.intent ?? "—")}</td><td>${esc(step.reason ?? "—")}</td><td>${changed ? esc(t.changed) : ""}</td></tr>`;
+    }).join("");
+    const chainCard = card(t.chain, `<div class="hw-debug-table"><table><thead><tr><th>${esc(t.stage)}</th><th>${esc(t.intent)}</th><th>${esc(t.reason)}</th><th></th></tr></thead><tbody>${chainRows}</tbody></table></div>`);
+
+    const learning = [];
+    if (thermal) {
+      learning.push(`<h3>${esc(t.thermal)}</h3>`);
+      learning.push(row("loss_confidence", thermal.loss_confidence));
+      learning.push(row("heating_confidence", thermal.heating_confidence));
+      learning.push(row(t.limitedBy, (thermal.limited_by || []).join(", ") || "—"));
+      learning.push(row("confidence_factors", thermal.confidence_factors));
+      learning.push(row("effective_loss_c_per_hour", thermal.effective_loss_c_per_hour));
+      learning.push(row("learned", thermal.learned));
+    }
+    if (usage) {
+      learning.push(`<h3>${esc(t.usage)}</h3>`);
+      learning.push(row("confidence", `${usage.confidence} (${usage.relevant_observed_days}/${usage.required_days} ${usage.profile_day_type})`));
+      learning.push(row("demand_level", usage.demand_level));
+      learning.push(row("demand_risk", d.demand_risk));
+    }
+    const learningCard = card(t.learning, learning.join("") || `<p class="muted">—</p>`);
+
+    const limits = d.limits || {};
+    const inputRows = Object.entries(inputs).map(([name, value]) => {
+      const age = value?.report_age_seconds;
+      const limitKey = { temperature: "temperature_change_max_age_seconds", production: "production_report_max_age_seconds", hygiene: "hygiene_report_max_age_seconds" }[name];
+      const limit = limits[limitKey];
+      const shown = value?.value ?? value?.status;
+      const ageText = age === null || age === undefined ? "—" : `${age} ${t.seconds}${limit ? ` / ${limit} ${t.seconds}` : ""}`;
+      return row(name, `${shown ?? "—"} · ${value?.reason ?? "—"} · ${ageText}`);
+    }).join("");
+    const limitRows = ["absolute_minimum", "comfort_minimum", "normal_target", "precharge_target", "minimum_confidence"]
+      .map((key) => row(key, limits[key])).join("");
+    const inputsCard = card(t.inputs, `${inputRows || `<p class="muted">—</p>`}<h3>${esc(t.limits)}</h3>${limitRows}`);
+
+    const requested = out.requested || {};
+    const validity = d.validity || {};
+    const controlCard = card(t.control, `
+      ${row(t.requested, `${requested.kind || "—"}${requested.valid_until ? ` · ${requested.valid_until}` : ""}`)}
+      ${row(t.command, out.command ?? t.none)}
+      ${row(t.readback, out.readback ?? "—")}
+      ${row(t.observed, out.observed_production)}
+      ${row(t.physical, out.physical_control === "not_confirmed" ? t.notConfirmed : out.physical_control)}
+      <h3>${esc(t.validity)}</h3>
+      ${row(t.requestValidity, validity.request_validity_seconds == null ? null : `${validity.request_validity_seconds} ${t.seconds}`)}
+      ${row(t.diagnosticsAge, validity.diagnostics_max_age_seconds == null ? null : `${validity.diagnostics_max_age_seconds} ${t.seconds}`)}`);
+
+    const safety = d.safety || {};
+    const charge = d.charge || {};
+    const safetyCard = card(t.safety, `
+      ${row("force_latched", safety.force_latched)}
+      ${row("hold_minutes", safety.hold_minutes)}
+      ${row("max_hold_hours", safety.max_hold_hours)}
+      ${row("hold_lockout_until", safety.hold_lockout_until)}
+      ${row("startup_verification_active", safety.startup_verification_active)}
+      ${row("warnings", safety.warnings)}
+      ${row("charge", charge.active_intent)}
+      ${row("assist_after_minutes", charge.assist_after_minutes)}
+      ${row("start_delay_minutes", charge.start_delay_minutes)}`);
+
+    const raw = `<section class="card"><details><summary>${esc(t.raw)}</summary><pre class="debug-raw">${esc(JSON.stringify(d, null, 2))}</pre></details></section>`;
+    return decisionCard + chainCard + learningCard + inputsCard + controlCard + safetyCard + raw;
   }
 
   _state(key) {
@@ -3496,6 +3735,11 @@ class PumpSteerPanel extends HTMLElement {
       @keyframes ps-live-spin { to { transform: rotate(360deg); } }
       .debug-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
       .debug-row strong { text-align: right; max-width: 100%; }
+      .hw-debug-table { overflow-x: auto; }
+      .hw-debug-table table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--primary-text-color); }
+      [data-hw-debug] h3 { font-size: 14px; margin: 16px 0 4px; }
+      .hw-debug-table th, .hw-debug-table td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
+      .hw-debug-changed td { font-weight: 600; background: var(--secondary-background-color); }
       .debug-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; font-size: 12px; line-height: 1.5; }
       details summary { cursor: pointer; }
       .seg-btn { border: none; background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; font-weight: 600; min-width: 52px; height: 36px; border-radius: 7px; cursor: pointer; padding: 0 10px; }
