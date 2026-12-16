@@ -29,6 +29,10 @@ from .usage_model import WEEKDAY_CONFIDENCE_DAYS, WEEKEND_CONFIDENCE_DAYS
 
 # A snapshot older than this is not presented as a current forecast.
 SNAPSHOT_MAX_AGE_SECONDS = 5 * 60
+# Display limit for the diagnostics block only. It is unrelated to the
+# 90-second validity of an advisory request, which the coordinator owns and
+# which is reported separately as ``request_validity_seconds``.
+DIAGNOSTICS_MAX_AGE_SECONDS = SNAPSHOT_MAX_AGE_SECONDS
 DIAGNOSTICS_SCHEMA_VERSION = 1
 
 
@@ -301,10 +305,9 @@ def _price_section(prices: Any, plan: Any, shadow: Any) -> dict[str, Any] | None
                 "start": _iso(plan.next_peak_start),
                 "end": _iso(plan.next_peak_end),
                 "price": _number(plan.next_peak_price),
-                # The planner always leaves peak slots out of its window
-                # search, so a selected window never overlaps the peak.
-                "selected_window_excludes_peak": peak_detected
-                and plan.next_charge is not None,
+                # Checked against the selected window itself; None when
+                # there is no peak or no window to compare.
+                "selected_window_excludes_peak": _window_excludes_peak(plan),
             },
         }
     return {
@@ -315,6 +318,32 @@ def _price_section(prices: Any, plan: Any, shadow: Any) -> dict[str, Any] | None
             shadow.saving_percent if shadow is not None else None, 1
         ),
     }
+
+
+def _window_excludes_peak(plan: Any) -> bool | None:
+    start, end = plan.next_charge, plan.charge_end
+    peak_start, peak_end = plan.next_peak_start, plan.next_peak_end
+    if None in (start, end, peak_start, peak_end):
+        return None
+    return end <= peak_start or start >= peak_end
+
+
+def _age_seconds(reported: Any, now: datetime) -> float | None:
+    if not isinstance(reported, datetime) or reported.utcoffset() is None:
+        return None
+    return round(now.timestamp() - reported.timestamp(), 1)
+
+
+def _request_kind(published: dict[str, Any]) -> str:
+    block = bool(published.get("block"))
+    extra = bool(published.get("extra_hot_water"))
+    if block and extra:
+        return "conflict"
+    if block:
+        return "block"
+    if extra:
+        return "extra_hot_water"
+    return "none"
 
 
 def _step(
@@ -417,7 +446,14 @@ def _decision_trace(
         )
     previous: tuple[str | None, str | None] | None = None
     if (horizon := get("horizon")) is not None:
-        previous = _step(trace, "horizon", horizon.intent, horizon.reason, None)
+        previous = _step(
+            trace,
+            "horizon",
+            horizon.intent,
+            horizon.reason,
+            None,
+            demand_risk=_rounded(getattr(horizon, "demand_risk", None), 3),
+        )
     if (vetoed := get("vetoed")) is not None:
         shadow = get("shadow")
         previous = _step(
@@ -517,10 +553,9 @@ def build_diagnostics(
     # The stage that last rewrote the published intent or reason.
     decision_stage = any_changes[-1] if any_changes else origin
     intent_stage = intent_changes[-1] if intent_changes else origin
-    reported = get("temperature_reported")
-    report_age = None
-    if isinstance(reported, datetime) and reported.utcoffset() is not None:
-        report_age = round(now.timestamp() - reported.timestamp(), 1)
+    report_age = _age_seconds(get("temperature_reported"), now)
+    thresholds = get("thresholds")
+    horizon = get("horizon")
     safety_state = get("safety_state") or {}
     charge_state = get("charge_state") or {}
     supervised = get("supervised")
@@ -533,6 +568,31 @@ def build_diagnostics(
         # Ties this block to the published decision it explains.
         "decision_timestamp": _text(published.get("decision_timestamp")),
         "calculated": "output" in calc,
+        # False for every fallback, so an earlier or replaced calculation is
+        # never presented as the current plan.
+        "plan_valid": "output" in calc and published.get("status") != "fallback",
+        "discarded_by_finalize": _text(get("discarded_by_finalize")),
+        "validity": {
+            "diagnostics_max_age_seconds": DIAGNOSTICS_MAX_AGE_SECONDS,
+            "request_validity_seconds": _number(get("request_validity_seconds")),
+            "request_valid_until": _text(published.get("valid_until")),
+        },
+        "limits": (
+            {
+                "absolute_minimum": _number(thresholds.absolute_minimum),
+                "comfort_minimum": _number(thresholds.comfort_minimum),
+                "normal_target": _number(thresholds.normal_target),
+                "precharge_target": _number(thresholds.precharge_target),
+                "minimum_confidence": _number(get("min_confidence")),
+                **{
+                    key: _number(value)
+                    for key, value in (get("input_limits") or {}).items()
+                },
+            }
+            if thresholds is not None
+            else None
+        ),
+        "demand_risk": _rounded(getattr(horizon, "demand_risk", None), 3),
         "equipment": {
             "control_mode": control_mode,
             "levers": {},
@@ -555,10 +615,12 @@ def build_diagnostics(
                     if isinstance(get("producing"), bool)
                     else None,
                     "reason": _text(get("production_reason")),
+                    "report_age_seconds": _age_seconds(get("production_reported"), now),
                 },
                 "hygiene": {
                     "status": _text(get("hygiene_status")),
                     "reason": _text(get("hygiene_reason")),
+                    "report_age_seconds": _age_seconds(get("hygiene_reported"), now),
                 },
             }
             if "temperature_reason" in calc
@@ -625,6 +687,7 @@ def build_diagnostics(
                 "reason": _text(published.get("reason")),
             },
             "requested": {
+                "kind": _request_kind(published),
                 "block": bool(published.get("block")),
                 "extra_hot_water": bool(published.get("extra_hot_water")),
                 "valid_until": _text(published.get("valid_until")),
@@ -647,6 +710,13 @@ def _current_diagnostics(
     diagnostics = getattr(coordinator, "diagnostics", None)
     if not isinstance(diagnostics, dict):
         return None, "no_data"
+    # Identity, not the timestamp: two results can share a timestamp.
+    if getattr(coordinator, "diagnostics_published", None) is not data:
+        return None, "mismatch"
+    if diagnostics.get("generation") != getattr(
+        coordinator, "_diagnostics_generation", None
+    ):
+        return None, "mismatch"
     if diagnostics.get("decision_timestamp") != data.get("decision_timestamp"):
         return None, "mismatch"
     try:
@@ -654,7 +724,7 @@ def _current_diagnostics(
         age = (now - generated).total_seconds()
     except (KeyError, TypeError, ValueError):
         return None, "no_data"
-    if age < 0 or age > SNAPSHOT_MAX_AGE_SECONDS:
+    if age < 0 or age > DIAGNOSTICS_MAX_AGE_SECONDS:
         return None, "stale"
     return diagnostics, None
 

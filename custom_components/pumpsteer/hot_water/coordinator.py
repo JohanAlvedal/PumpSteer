@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from time import monotonic
 from dataclasses import replace
@@ -52,6 +53,7 @@ _MAX_TEMPERATURE_CHANGE_AGE_SECONDS = 2 * 3600
 _SHADOW_VETO_RELEASE_C = 1.0
 REQUEST_VALIDITY_SECONDS = 90
 _MAX_HYGIENE_REPORT_AGE_SECONDS = 2 * 3600
+_MAX_PRODUCTION_REPORT_AGE_SECONDS = 2 * 3600
 _MAX_CLOCK_DRIFT_SECONDS = 10 * 60
 
 
@@ -140,6 +142,9 @@ def _temperature_status(state: Any, now: datetime) -> tuple[float | None, str]:
         return None, "invalid_timestamp"
     if age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS:
         return None, "stale_changed"
+    # Unreachable with the current rules: the order check above requires
+    # changed <= reported, so the report is never older than the change.
+    # Kept so the reason list mirrors the validation exactly.
     if report_age > _MAX_TEMPERATURE_CHANGE_AGE_SECONDS:
         return None, "stale_reported"
     return value, "ok"
@@ -169,7 +174,7 @@ def _production_status(
     age = now.timestamp() - reported.timestamp()
     if age < 0:
         return None, "invalid_timestamp"
-    if age > 2 * 3600:
+    if age > _MAX_PRODUCTION_REPORT_AGE_SECONDS:
         return None, "stale"
     entity_id = getattr(state, "entity_id", "")
     unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
@@ -298,6 +303,9 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Read-only diagnostics bound to the last published decision.
         self.diagnostics: dict[str, Any] | None = None
         self._diagnostics_generation = 0
+        # The published result object ``diagnostics`` explains. Compared by
+        # identity, so two results with the same timestamp never mix.
+        self.diagnostics_published: dict[str, Any] | None = None
         self._pending_calculation: dict[str, Any] | None = None
 
     def _config(self) -> dict[str, Any]:
@@ -396,8 +404,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         self._cancel_expiry()
         now = dt_util.utcnow()
+        discarded = None
         if not self._active:
             data = _fallback("module_stopped")
+            discarded = "module_stopped"
         requested = bool(data.get("block") or data.get("extra_hot_water"))
         duration = REQUEST_VALIDITY_SECONDS
         if data.get("block") and self.safety.hold_since is not None:
@@ -410,6 +420,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if duration <= 0:
                 data = _fallback("absolute_hold_duration_reached")
                 requested = False
+                discarded = "absolute_hold_duration_reached"
         result = {
             **data,
             "decision_timestamp": now.isoformat(),
@@ -424,6 +435,9 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._expire_request,
                 generation,
             )
+        if discarded is not None and calculation:
+            # The calculation was replaced here; never show it as the plan.
+            calculation = {"discarded_by_finalize": discarded}
         self._record_diagnostics(calculation, result, now)
         return result
 
@@ -439,6 +453,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         revoke and expiry, so older diagnostics can never outlive it.
         """
         self._diagnostics_generation += 1
+        self.diagnostics_published = published
         try:
             self.diagnostics = build_diagnostics(
                 calculation=calculation,
@@ -624,15 +639,14 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         temperature, temperature_reason = _temperature_status(temperature_state, now)
         production_entity = config.get(PRODUCTION_ENTITY)
-        producing, production_reason = _production_status(
-            self.hass.states.get(production_entity) if production_entity else None,
-            now,
+        production_state = (
+            self.hass.states.get(production_entity) if production_entity else None
         )
+        producing, production_reason = _production_status(production_state, now)
         hygiene_entity = config.get(HYGIENE_ENTITY)
+        hygiene_state = self.hass.states.get(hygiene_entity) if hygiene_entity else None
         hygiene_status, hygiene_reason = _hygiene_status_reason(
-            self.hass.states.get(hygiene_entity) if hygiene_entity else None,
-            now,
-            bool(hygiene_entity),
+            hygiene_state, now, bool(hygiene_entity)
         )
         trace.update(
             now=now,
@@ -644,12 +658,24 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
             temperature_reported=getattr(temperature_state, "last_reported", None),
             production_configured=bool(production_entity),
+            production_reported=getattr(production_state, "last_reported", None),
             producing=producing,
             production_reason=(
                 production_reason if production_entity else "not_configured"
             ),
             hygiene_status=hygiene_status,
             hygiene_reason=hygiene_reason,
+            hygiene_reported=getattr(hygiene_state, "last_reported", None),
+            input_limits={
+                "temperature_change_max_age_seconds": (
+                    _MAX_TEMPERATURE_CHANGE_AGE_SECONDS
+                ),
+                "production_report_max_age_seconds": (
+                    _MAX_PRODUCTION_REPORT_AGE_SECONDS
+                ),
+                "hygiene_report_max_age_seconds": _MAX_HYGIENE_REPORT_AGE_SECONDS,
+            },
+            request_validity_seconds=REQUEST_VALIDITY_SECONDS,
         )
         thresholds = _THRESHOLDS
         if not thresholds.valid:
@@ -847,6 +873,19 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 minimum_confidence=_MIN_CONFIDENCE,
             ),
         )
+        try:
+            # Deep copies taken before the storage awaits below, so a
+            # concurrent revoke or update cannot change this cycle's state.
+            trace.update(
+                safety_state=copy.deepcopy(self.safety.as_dict()),
+                max_hold_hours=self.safety.max_hold_hours,
+                charge_state=copy.deepcopy(self.charge.as_dict()),
+                start_delay_minutes=self.charge.start_delay_minutes,
+                assist_after_minutes=self.charge.assist_after_minutes,
+                assist_planned=self.charge.assist_planned,
+            )
+        except Exception:
+            _LOGGER.debug("Hot water state copy for diagnostics failed", exc_info=True)
         if (
             self._safety_dirty
             or self.safety.as_dict() != safety_before
@@ -862,17 +901,6 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         trace.update(
             supervised=supervised, charge=charge, hold_reset=hold_reset, output=output
         )
-        try:
-            trace.update(
-                safety_state=self.safety.as_dict(),
-                max_hold_hours=self.safety.max_hold_hours,
-                charge_state=self.charge.as_dict(),
-                start_delay_minutes=self.charge.start_delay_minutes,
-                assist_after_minutes=self.charge.assist_after_minutes,
-                assist_planned=self.charge.assist_planned,
-            )
-        except Exception:
-            _LOGGER.debug("Hot water state copy for diagnostics failed", exc_info=True)
         self._record_chart_snapshot(
             now=now,
             thresholds=thresholds,

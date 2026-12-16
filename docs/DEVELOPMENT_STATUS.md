@@ -1,5 +1,16 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 DHW diagnostics — Stage 1, final check of items 1–3
+
+2026-12-16 · `feat/optional-hot-water-optimization` · local only, not pushed
+
+- Two diagnostics faults were reproduced and fixed. A fallback chosen inside `_finalize` (module stopped, absolute hold reached) still showed the replaced calculation as the plan; it is now dropped and named in `discarded_by_finalize`, and `plan_valid` is false for every fallback. Safety and charge state were copied after the storage awaits, so a concurrent change could leak in; they are now deep-copied before the awaits.
+- The WebSocket answer binds diagnostics to the published result by object identity and generation, so two results with the same timestamp never mix.
+- `selected_window_excludes_peak` is now computed from the selected window and the peak times (None when either is missing). Real planner output for normal and pre-peak windows is covered.
+- `stale_reported` is unreachable with the current rules: the order check requires `changed <= reported`. The validation is unchanged; a test documents it.
+- `validity` separates the five-minute diagnostics display limit from the 90-second request validity. `limits` (temperature limits, minimum confidence, input report age limits), production and hygiene report ages, `demand_risk` and `output.requested.kind` come straight from the calculation for the Debug view.
+- Verification: 1,213 tests, Ruff 0.15.8 lint and format passed. The new regression tests for the two faults fail on c79664d. The differential run against 6ec2b96 still shows no decision difference.
+
 ## PR #314 DHW diagnostics — Stage 1, items 1–3
 
 2026-12-15 · `feat/optional-hot-water-optimization` (based on 6ec2b96) · local only, not pushed

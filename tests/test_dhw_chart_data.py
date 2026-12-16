@@ -491,21 +491,39 @@ def test_withdrawn_decisions_never_keep_old_diagnostics(monkeypatch, path):
 def test_payload_only_returns_diagnostics_for_the_published_decision():
     entry = _entry(hot_water_enabled=True)
     diagnostics = {
+        "generation": 7,
         "generated_at": NOW.isoformat(),
         "decision_timestamp": NOW.isoformat(),
     }
+    published = {"status": "holding", "decision_timestamp": NOW.isoformat()}
     coordinator = SimpleNamespace(
         chart_snapshot=_snapshot(80, None),
-        data={"status": "holding", "decision_timestamp": NOW.isoformat()},
+        data=published,
         diagnostics=diagnostics,
+        diagnostics_published=published,
+        _diagnostics_generation=7,
     )
     runtime = {"hot_water": coordinator}
     current = plan_payload(runtime, entry, _THRESHOLDS, NOW)
     assert current["diagnostics"] is diagnostics
     assert current["diagnostics_reason"] is None
+    # The five-minute display limit, not the 90-second request validity.
+    still_shown = plan_payload(runtime, entry, _THRESHOLDS, NOW + timedelta(minutes=4))
+    assert still_shown["diagnostics"] is diagnostics
     stale = plan_payload(runtime, entry, _THRESHOLDS, NOW + timedelta(minutes=6))
     assert stale["diagnostics"] is None and stale["diagnostics_reason"] == "stale"
+    # A different result with the same timestamp is still a different decision.
+    coordinator.data = dict(published)
+    same_time = plan_payload(runtime, entry, _THRESHOLDS, NOW)
+    assert same_time["diagnostics"] is None
+    assert same_time["diagnostics_reason"] == "mismatch"
+    coordinator.data = published
+    coordinator._diagnostics_generation = 8
+    newer = plan_payload(runtime, entry, _THRESHOLDS, NOW)
+    assert newer["diagnostics_reason"] == "mismatch"
+    coordinator._diagnostics_generation = 7
     coordinator.data = {"status": "holding", "decision_timestamp": "other"}
+    coordinator.diagnostics_published = coordinator.data
     mismatch = plan_payload(runtime, entry, _THRESHOLDS, NOW)
     assert mismatch["diagnostics"] is None
     assert mismatch["diagnostics_reason"] == "mismatch"
@@ -514,6 +532,7 @@ def test_payload_only_returns_diagnostics_for_the_published_decision():
         "reason": "invalid_temperature",
         "decision_timestamp": NOW.isoformat(),
     }
+    coordinator.diagnostics_published = coordinator.data
     fallback = plan_payload(runtime, entry, _THRESHOLDS, NOW)
     assert fallback["available"] is False
     assert fallback["diagnostics"] is diagnostics
@@ -606,3 +625,172 @@ def test_overlapping_updates_keep_their_own_calculation(monkeypatch):
         == (published["decision_timestamp"])
     )
     assert coordinator._pending_calculation is None
+
+
+# ── Final check of items 1–3 ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("cause", ["module_stopped", "absolute_hold_duration_reached"])
+def test_finalize_fallback_never_presents_the_replaced_calculation(monkeypatch, cause):
+    coordinator, results = _run_coordinator(monkeypatch, break_snapshot=False)
+    assert results[-1]["block"] is True
+    original = coordinator._calculate
+
+    async def calculate_then_replace():
+        result = await original()
+        if cause == "module_stopped":
+            coordinator._active = False
+        else:
+            coordinator.safety.hold_since = (
+                NOW.timestamp() - coordinator_module.ABSOLUTE_MAX_HOLD_HOURS * 3600
+            )
+        return result
+
+    monkeypatch.setattr(coordinator, "_calculate", calculate_then_replace)
+    coordinator._active = True
+    published = asyncio.run(coordinator._async_update_data())
+    diagnostics = coordinator.diagnostics
+    assert published["status"] == "fallback" and published["reason"] == cause
+    assert diagnostics["calculated"] is False
+    assert diagnostics["plan_valid"] is False
+    assert diagnostics["discarded_by_finalize"] == cause
+    assert [step["stage"] for step in diagnostics["trace"]] == ["finalize"]
+    assert diagnostics["price"] is None and diagnostics["thermal"] is None
+    assert diagnostics["safety"] is None and diagnostics["charge"] is None
+    assert diagnostics["output"]["requested"]["kind"] == "none"
+
+
+def test_state_copies_are_taken_before_storage_awaits(monkeypatch):
+    coordinator, _ = _run_coordinator(monkeypatch, break_snapshot=False)
+    history_before = list(coordinator.charge.self_start_history)
+    lockout_before = coordinator.safety.hold_lockout_until
+
+    async def concurrent_change_during_save():
+        # Stands in for a revoke or overlapping update during the await.
+        await asyncio.sleep(0)
+        coordinator.safety.hold_lockout_until = NOW.timestamp() + 3600
+        coordinator.charge.self_start_history.append(True)
+
+    monkeypatch.setattr(coordinator, "_save_safety", concurrent_change_during_save)
+    coordinator._safety_dirty = True
+    asyncio.run(coordinator._async_update_data())
+    diagnostics = coordinator.diagnostics
+    assert diagnostics["calculated"] is True
+    assert diagnostics["safety"]["hold_lockout_until"] == (
+        None
+        if lockout_before is None
+        else datetime.fromtimestamp(lockout_before, UTC).isoformat()
+    )
+    assert diagnostics["charge"]["self_start_history"] == history_before
+    assert coordinator.charge.self_start_history == [*history_before, True]
+
+
+def test_diagnostics_expose_debug_fields_without_deciding(monkeypatch):
+    coordinator, results = _run_coordinator(monkeypatch, break_snapshot=False)
+    diagnostics = coordinator.diagnostics
+    assert diagnostics["plan_valid"] is True
+    assert diagnostics["discarded_by_finalize"] is None
+    assert diagnostics["limits"] == {
+        "absolute_minimum": _THRESHOLDS.absolute_minimum,
+        "comfort_minimum": _THRESHOLDS.comfort_minimum,
+        "normal_target": _THRESHOLDS.normal_target,
+        "precharge_target": _THRESHOLDS.precharge_target,
+        "minimum_confidence": coordinator_module._MIN_CONFIDENCE,
+        "temperature_change_max_age_seconds": 7200,
+        "production_report_max_age_seconds": 7200,
+        "hygiene_report_max_age_seconds": 7200,
+    }
+    assert diagnostics["validity"] == {
+        "diagnostics_max_age_seconds": 300,
+        "request_validity_seconds": 90,
+        "request_valid_until": results[-1]["valid_until"],
+    }
+    assert diagnostics["demand_risk"] == 0
+    assert diagnostics["trace"][7]["stage"] == "horizon"
+    assert diagnostics["trace"][7]["demand_risk"] == 0
+    assert diagnostics["output"]["requested"]["kind"] == "block"
+    assert diagnostics["inputs"]["temperature"]["report_age_seconds"] == 0
+    # Not configured in this setup, so there is no report to age.
+    assert diagnostics["inputs"]["production"]["report_age_seconds"] is None
+    assert diagnostics["inputs"]["hygiene"]["report_age_seconds"] is None
+
+
+def test_debug_fields_report_signal_ages(monkeypatch):
+    from custom_components.pumpsteer.hot_water.chart import build_diagnostics
+
+    diagnostics = build_diagnostics(
+        calculation={
+            "temperature_reason": "ok",
+            "production_reason": "ok",
+            "production_reported": NOW - timedelta(minutes=3),
+            "hygiene_reason": "ok",
+            "hygiene_reported": NOW - timedelta(minutes=40),
+        },
+        published={"extra_hot_water": True},
+        generation=1,
+        now=NOW,
+        control_mode="advisory",
+    )
+    assert diagnostics["inputs"]["production"]["report_age_seconds"] == 180
+    assert diagnostics["inputs"]["hygiene"]["report_age_seconds"] == 2400
+    assert diagnostics["output"]["requested"]["kind"] == "extra_hot_water"
+    assert diagnostics["plan_valid"] is False
+
+
+def _peak_plan(start, end, peak_start, peak_end):
+    from dataclasses import replace
+
+    return replace(
+        _plan(start, end),
+        next_peak_start=peak_start,
+        next_peak_end=peak_end,
+    )
+
+
+def test_selected_window_excludes_peak_is_checked_against_the_window():
+    from custom_components.pumpsteer.hot_water.chart import _window_excludes_peak
+
+    hour = timedelta(hours=1)
+    peak = (NOW + 4 * hour, NOW + 6 * hour)
+    assert _window_excludes_peak(_peak_plan(NOW, NOW + 2 * hour, *peak)) is True
+    assert _window_excludes_peak(_peak_plan(NOW + 6 * hour, NOW + 7 * hour, *peak))
+    assert _window_excludes_peak(_peak_plan(NOW + 3 * hour, NOW + 5 * hour, *peak)) is (
+        False
+    )
+    assert _window_excludes_peak(_peak_plan(NOW, NOW + 2 * hour, None, None)) is None
+    assert _window_excludes_peak(_peak_plan(None, None, *peak)) is None
+
+
+@pytest.mark.parametrize("temperature", [46.0, 48.0, 51.0, 54.0])
+@pytest.mark.parametrize("autonomy_hours", [4, 8, 20])
+def test_real_planner_windows_never_overlap_the_detected_peak(
+    temperature, autonomy_hours
+):
+    from custom_components.pumpsteer.hot_water.chart import _price_section
+    from custom_components.pumpsteer.hot_water.price_planner import plan_price_window
+
+    prices = [1.0, 0.8, 0.6, 3.0, 3.5, 3.2, 0.4, 0.3, 0.5, 1.0, 1.2, 0.9] * 2
+    plan = plan_price_window(
+        now=NOW,
+        current_temperature=temperature,
+        comfort_minimum=45.0,
+        normal_target=50.0,
+        precharge_target=55.0,
+        predicted_autonomy_minutes=autonomy_hours * 60,
+        autonomy_confidence=90,
+        heating_rate_c_per_hour=6.0,
+        current_price=1.0,
+        price_slots=_slots(prices),
+    )
+    assert plan.next_peak_start is not None
+    excludes = _price_section(None, plan, None)["planner"]["peak"][
+        "selected_window_excludes_peak"
+    ]
+    if plan.next_charge is None:
+        assert excludes is None
+    else:
+        overlaps = (
+            plan.next_charge < plan.next_peak_end
+            and plan.charge_end > plan.next_peak_start
+        )
+        assert excludes is (not overlaps) is True

@@ -971,3 +971,22 @@ def test_status_sensor_keeps_price_reason_and_adds_planner_reason(monkeypatch):
     coordinator.revoke("test")
     assert status.extra_state_attributes["price_plan_reason"] is None
     assert status.extra_state_attributes["price_reason"] == "test"
+
+
+def test_stale_reported_is_unreachable_with_the_current_rules():
+    # The order check requires changed <= reported, so a report can never be
+    # older than the change. Documented, not changed.
+    limit = timedelta(hours=2)
+    offsets = [timedelta(0), timedelta(minutes=1), limit, limit + timedelta(seconds=1)]
+    offsets += [timedelta(hours=3), -timedelta(minutes=1)]
+    seen = set()
+    for changed in offsets:
+        for updated in offsets:
+            for reported in offsets:
+                state = _input("50", _C, changed=0, updated=0, reported=0)
+                state.last_changed = _NOW - changed
+                state.last_updated = _NOW - updated
+                state.last_reported = _NOW - reported
+                seen.add(_temperature_status(state, _NOW)[1])
+    assert "stale_reported" not in seen
+    assert {"ok", "stale_changed", "invalid_timestamp"} <= seen
