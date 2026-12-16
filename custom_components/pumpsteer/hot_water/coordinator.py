@@ -255,6 +255,19 @@ def _fallback(reason: str) -> dict[str, Any]:
         "price_plan_reason": None,
         "price_slots": 0,
         "estimated_saving_percent": None,
+        # Learning and margin details: unknown in a fallback, never zero.
+        "production_active": None,
+        "heating_rate_c_per_hour": None,
+        "passive_loss_c_per_hour": None,
+        "loss_model": None,
+        "passive_hours": None,
+        "passive_segment_count": None,
+        "heating_segment_count": None,
+        "validation_error_c": None,
+        "usage_confidence": None,
+        "margin_source": None,
+        "margin_reason": None,
+        "usage_adjusted": None,
     }
 
 
@@ -439,6 +452,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # The calculation was replaced here; never show it as the plan.
             calculation = {"discarded_by_finalize": discarded}
         self._record_diagnostics(calculation, result, now)
+        # Sensor attribute; taken from the diagnostics of this same result.
+        result["decision_stage"] = (
+            self.diagnostics.get("decision_stage") if self.diagnostics else None
+        )
         return result
 
     def _record_diagnostics(
@@ -657,6 +674,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 temperature_reason if temperature_entity else "not_configured"
             ),
             temperature_reported=getattr(temperature_state, "last_reported", None),
+            temperature_changed=getattr(temperature_state, "last_changed", None),
             production_configured=bool(production_entity),
             production_reported=getattr(production_state, "last_reported", None),
             producing=producing,
@@ -936,4 +954,19 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "production_active": producing,
             "hygiene_status": hygiene_status,
             "heat_pump_starts_on_its_own": self.charge.pump_starts_on_its_own,
+            # Values this cycle already computed, published for the sensors.
+            "heating_rate_c_per_hour": thermal.heating_rate_c_per_hour,
+            # The learned passive loss, not the temperature-dependent
+            # effective loss behind ``standby_loss_c_per_hour``.
+            "passive_loss_c_per_hour": thermal.passive_loss_c_per_hour,
+            "loss_model": thermal.loss_model,
+            "passive_hours": thermal.passive_hours,
+            "passive_segment_count": thermal.passive_segment_count,
+            "heating_segment_count": thermal.heating_segment_count,
+            "validation_error_c": thermal.validation_error_c,
+            # Data coverage (observed days), not verified forecast accuracy.
+            "usage_confidence": usage.confidence,
+            "margin_source": margin.source,
+            "margin_reason": margin.reason,
+            "usage_adjusted": margin.usage_adjusted,
         }

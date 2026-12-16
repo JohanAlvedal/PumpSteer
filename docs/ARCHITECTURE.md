@@ -399,6 +399,19 @@ require a temperature change and report within two hours.
 No DHW actuator is installed. Physical control and coordination between house
 and hot water optimization remain separate future decisions.
 
+Every published decision carries a diagnostics block in the read-only
+`pumpsteer/hot_water/plan` WebSocket answer, never in the recorder. It is
+built from objects the same calculation already made and bound to the
+published result by identity and generation; fallback, revoke and expiry
+replace it, and a calculation replaced in `_finalize` is never shown as a
+plan. The five-minute diagnostics display limit is separate from the
+90-second request validity. The sensors add only a few stable attributes:
+`decision_stage`, `production_active` (true, false or null) and
+`price_plan_reason` on the status sensor, learned model figures on the
+confidence sensor, and the margin source on the remaining sensor.
+`price_reason` keeps its meaning as the price source status, while
+`price_plan_reason` explains the planner's window choice.
+
 ---
 
 ## Future guided onboarding boundary

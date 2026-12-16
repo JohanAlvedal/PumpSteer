@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+
+def _round(value: Any, digits: int) -> float | None:
+    """Round a finite number; anything unknown stays None, never zero."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not isfinite(value):
+        return None
+    return round(float(value), digits)
+
+
+def _count(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _tristate(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
 
 
 class _HotWaterEntity(CoordinatorEntity):
@@ -102,14 +122,37 @@ class HotWaterSensor(_HotWaterEntity, SensorEntity):
                 "learning_status": data.get("learning_status"),
                 "hygiene_status": data.get("hygiene_status"),
                 "advisory_only": True,
+                # Last stage in the decision chain that changed the result.
+                "decision_stage": data.get("decision_stage"),
+                # True, False or None; unknown production is never False.
+                "production_active": _tristate(data.get("production_active")),
             }
         if self._key == "remaining":
             return {
                 "basis": "estimated",
                 "learning_status": data.get("learning_status"),
+                "margin_source": data.get("margin_source"),
+                "margin_reason": data.get("margin_reason"),
+                "usage_adjusted": _tristate(data.get("usage_adjusted")),
             }
         if self._key == "confidence":
-            return {"meaning": "model confidence, not measured forecast accuracy"}
+            return {
+                "meaning": "model confidence, not measured forecast accuracy",
+                "heating_rate_c_per_hour": _round(
+                    data.get("heating_rate_c_per_hour"), 1
+                ),
+                # Learned passive loss, not the effective loss at this temperature.
+                "passive_loss_c_per_hour": _round(
+                    data.get("passive_loss_c_per_hour"), 2
+                ),
+                "loss_model": data.get("loss_model"),
+                "passive_hours": _round(data.get("passive_hours"), 1),
+                "passive_segment_count": _count(data.get("passive_segment_count")),
+                "heating_segment_count": _count(data.get("heating_segment_count")),
+                "validation_error_c": _round(data.get("validation_error_c"), 2),
+                # Share of required observed days, not forecast accuracy.
+                "usage_confidence": _count(data.get("usage_confidence")),
+            }
         return None
 
 

@@ -286,9 +286,9 @@ A dashboard view for the Nord Pool price sensors created by `nordpool.yaml`.
 | `sensor.pumpsteer_outdoor_temperature` | Validated real outdoor temperature used for control (°C) | — |
 | `sensor.pumpsteer_estimated_savings` | Accumulated estimated value (currency) — beta | `reduced_kwh`, `added_kwh`, `kwh_per_c_hour`, `method`, `beta` |
 | `sensor.pumpsteer_dhw_temperature` | Validated tank temperature (°C), when enabled | — |
-| `sensor.pumpsteer_dhw_status` | Advisory hot water decision | `reason`, `explanation`, `next_charge`, `price_plan_status`, `learning_status` |
-| `sensor.pumpsteer_dhw_remaining` | Estimated minutes until comfort minimum | `basis`, `learning_status` |
-| `sensor.pumpsteer_dhw_confidence` | Internal model confidence, not measured accuracy | `meaning` |
+| `sensor.pumpsteer_dhw_status` | Advisory hot water decision | `reason`, `explanation`, `next_charge`, `price_plan_status`, `price_reason` (price source status), `price_plan_reason` (planner window choice), `learning_status`, `hygiene_status`, `decision_stage`, `production_active` (true, false or null) |
+| `sensor.pumpsteer_dhw_remaining` | Estimated minutes until comfort minimum | `basis`, `learning_status`, `margin_source`, `margin_reason`, `usage_adjusted` |
+| `sensor.pumpsteer_dhw_confidence` | Internal model confidence, not measured accuracy | `meaning`, `heating_rate_c_per_hour`, `passive_loss_c_per_hour` (learned loss), `loss_model`, `passive_hours`, `passive_segment_count`, `heating_segment_count`, `validation_error_c`, `usage_confidence` (data coverage, not forecast accuracy) |
 
 ### Binary sensors
 

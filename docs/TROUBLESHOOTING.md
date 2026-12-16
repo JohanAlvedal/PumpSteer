@@ -284,6 +284,28 @@ fresh install shows no savings bars during the first hour.
 
 ---
 
+## Hot water is not optimising
+
+Open **Diagnostics / Debug** in the PumpSteer sidebar. With hot water enabled,
+the hot water section shows the published decision, the stage that decided
+it, the full decision chain and why optimisation is not happening. Check
+these first:
+
+- **Price source** (`price_reason` on the status sensor) is the price input
+  status. **Price planner** (`price_plan_reason`) is why a window was chosen
+  or skipped. They are different questions.
+- **Confidence is limited by** names what the tank model still needs
+  (passive hours, passive runs or validation error).
+- **Age since the value changed** can pass its two-hour limit while the sensor
+  still reports often. A tank that never changes is rejected as
+  `stale_changed`.
+- **Control request** says when a request expired. Requested control is only a
+  request; the section shows separately that no command is sent and that
+  physical control is not confirmed.
+
+The section never shows diagnostics older than five minutes or after a failed
+refresh. **Download debug data** includes the same block without entity IDs.
+
 ## Useful Developer Tools queries
 
 In **Developer Tools → Template**, you can inspect PumpSteer state directly:

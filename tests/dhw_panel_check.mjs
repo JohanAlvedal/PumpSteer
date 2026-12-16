@@ -557,26 +557,37 @@ scenarios.history_entry_change = async () => {
 };
 
 
-function diagnosticsFixture({ intent = "normal", planValid = true } = {}) {
+function diagnosticsFixture({ intent = "normal", planValid = true, optimization = null, validUntil = null, generatedAt = NOW } = {}) {
   return {
-    schema_version: 1, generation: 4, generated_at: new Date(NOW).toISOString(),
-    decision_timestamp: new Date(NOW).toISOString(), calculated: planValid, plan_valid: planValid,
+    schema_version: 1, generation: 4, generated_at: new Date(generatedAt).toISOString(),
+    decision_timestamp: new Date(generatedAt).toISOString(), calculated: planValid, plan_valid: planValid,
     discarded_by_finalize: null,
-    validity: { diagnostics_max_age_seconds: 300, request_validity_seconds: 90, request_valid_until: null },
+    validity: { diagnostics_max_age_seconds: 300, request_validity_seconds: 90, request_valid_until: validUntil },
     limits: { absolute_minimum: 40, comfort_minimum: 45, normal_target: 50, precharge_target: 55, minimum_confidence: 50, temperature_change_max_age_seconds: 7200, production_report_max_age_seconds: 7200, hygiene_report_max_age_seconds: 7200 },
     demand_risk: 0.125,
+    optimization: optimization || { active: false, kind: null },
     inputs: {
-      temperature: { value: 52, reason: "ok", report_age_seconds: 12 },
+      temperature: { value: 52, reason: "ok", report_age_seconds: 12, changed_age_seconds: 5400 },
       production: { value: null, reason: "invalid_unit", report_age_seconds: 30 },
       hygiene: { status: "unverified", reason: "not_configured", report_age_seconds: null },
     },
-    thermal: { loss_confidence: 40, heating_confidence: 60, limited_by: ["passive_hours"], confidence_factors: { hours_factor: 0.4 }, effective_loss_c_per_hour: 0.55, learned: { passive_loss_c_per_hour: 0.42 } },
+    thermal: {
+      loss_confidence: 40, heating_confidence: 60, limited_by: ["passive_hours"],
+      confidence_factors: { passive_hours: [9.6, 24], passive_runs: [5, 3], hours_factor: 0.4 },
+      effective_loss_c_per_hour: 0.55, learned: { passive_loss_c_per_hour: 0.42 }, heating_rate_c_per_hour: 6.04,
+      observation_count: 300, observation_hours: 40, passive_segment_count: 5, heating_segment_count: 3, loss_model: "newton",
+    },
     usage: { confidence: 30, relevant_observed_days: 2, required_days: 7, profile_day_type: "weekday", demand_level: "low" },
-    price: { planner: { status: "learning", reason: "autonomy_confidence_below_minimum" } },
+    margin: { minutes: 310.5, confidence: 40, source: "passive", reason: "usage_confidence_low", usage_adjusted: false },
+    price: {
+      source: { reason: "tomorrow_prices_unavailable", slot_count: 12, current_price: 1.2 },
+      planner: { status: "learning", reason: "autonomy_confidence_below_minimum", next_charge: null, charge_end: null, peak: { detected: false } },
+    },
     trace: [
       { stage: "input_validation", intent: null, reason: "ok" },
       { stage: "horizon", intent: "hold", reason: "safe_to_hold_for_price_plan", changed_intent: false, changed_reason: false },
       { stage: "input_guard", intent: intent, reason: "insufficient_confidence", changed_intent: intent !== "hold", changed_reason: true },
+      { stage: "arbitration", intent: intent, reason: "insufficient_confidence", changed_intent: false, changed_reason: false },
       { stage: "finalize", intent: intent, reason: "insufficient_confidence", changed_intent: false, changed_reason: false },
     ],
     decision_stage: "input_guard", intent_stage: "input_guard",
@@ -584,52 +595,117 @@ function diagnosticsFixture({ intent = "normal", planValid = true } = {}) {
     charge: { active_intent: null, assist_after_minutes: 45, start_delay_minutes: 20 },
     output: {
       decision: { intent, status: intent === "hold" ? "holding" : "learning", reason: "insufficient_confidence" },
-      requested: { kind: intent === "hold" ? "block" : "none", block: intent === "hold", extra_hot_water: false, valid_until: null },
+      requested: { kind: intent === "hold" ? "block" : "none", block: intent === "hold", extra_hot_water: false, valid_until: validUntil },
       command: null, readback: null, observed_production: false, physical_control: "not_confirmed",
     },
   };
 }
 
-async function debugPanel({ enabled = true, payload } = {}) {
-  const panel = makePanel({ enabled, ws: { "pumpsteer/hot_water/plan": () => payload } });
+async function debugPanel({ enabled = true, payload, ws = {} } = {}) {
+  const panel = makePanel({ enabled, ws: { "pumpsteer/hot_water/plan": () => payload, ...ws } });
   panel._view = "debug";
   for (let i = 0; i < 3; i += 1) { panel._render(); await settle(); }
   return panel;
 }
 
+const withDiagnostics = (diagnostics, extra = {}) => ({ ...planPayload(), diagnostics, diagnostics_reason: null, ...extra });
+
 scenarios.debug_hot_water_section = async () => {
-  const payload = { ...planPayload(), diagnostics: diagnosticsFixture(), diagnostics_reason: null };
-  const panel = await debugPanel({ payload });
+  const panel = await debugPanel({ payload: withDiagnostics(diagnosticsFixture()) });
   const html = panel.shadowRoot.innerHTML;
   assert.match(html, /Varmvatten – beslutsunderlag/);
   assert.match(html, /Varför optimering inte sker/);
+  assert.match(html, /Priskälla: tomorrow_prices_unavailable/);
   assert.match(html, /Prisplanerare: learning – autonomy_confidence_below_minimum/);
   assert.match(html, /Confidence begränsas av: passive_hours/);
   assert.match(html, /Indata production: invalid_unit/);
   assert.doesNotMatch(html, /Indata hygiene/, "an unconfigured signal is not an obstacle");
   assert.match(html, /Steg som avgjorde beslutet: input_guard – insufficient_confidence/);
   assert.equal(count(html, /class="hw-debug-changed"/), 1, "only the stage that changed is marked");
-  for (const stage of ["input_validation", "horizon", "input_guard", "finalize"]) assert.ok(html.includes(`<td>${stage}</td>`));
+  for (const stage of ["input_validation", "horizon", "input_guard", "arbitration", "finalize"]) assert.ok(html.includes(`<td>${stage}</td>`));
+  // Every step from calculation to confirmed physical control, side by side.
+  for (const label of ["Beräknat beslut", "Publicerat beslut", "Begärd styrning", "Skickat kommando", "Återläst läge", "Observerad produktion", "Fysisk styrning"]) {
+    assert.ok(html.includes(label), label);
+  }
   assert.match(html, /inget \(endast rådgivande\)/);
   assert.match(html, /ej bekräftad/);
+  assert.match(html, /Återläst läge<\/span><strong>saknas/, "missing values are named, not blank");
   assert.match(html, /Styrbegäran gäller.*90 s/s);
-  assert.match(html, /Diagnostik visas högst.*300 s/s);
-  assert.match(html, /30 s \/ 7200 s/);
-  assert.match(html, /2\/7 weekday/);
-  assert.doesNotMatch(html, /undefined|NaN/);
+  assert.match(html, /Diagnostikens ålder.*0 s \/ 300 s/s);
+  // Price source and planner are separate rows.
+  assert.match(html, /Priskälla<\/span><strong>tomorrow_prices_unavailable · 12 prisintervall/);
+  assert.match(html, /Prisplanerare<\/span><strong>learning · autonomy_confidence_below_minimum/);
+  // Learning and margin readable without the raw JSON.
+  assert.match(html, /Uppvärmningshastighet<\/span><strong>6.04 °C\/h/);
+  assert.match(html, /Observationer<\/span><strong>300 · 40 h/);
+  assert.match(html, /Passiva timmar<\/span><strong>9.6 \/ 24 h/);
+  assert.match(html, /Uppvärmningscykler<\/span><strong>3/);
+  assert.match(html, /Marginal<\/span><strong>310.5 min/);
+  assert.match(html, /Datatäckning förbrukning<\/span><strong>30 % \(2\/7 weekday\)/);
+  // Both temperature ages: a recent report does not hide an old value.
+  assert.match(html, /last_changed\)<\/span><strong>5400 s \/ 7200 s/);
+  assert.match(html, /last_reported\)<\/span><strong>12 s/);
+  assert.match(html, /Produktion<\/span><strong>saknas · invalid_unit · 30 s \/ 7200 s/);
+  // Grouped, expandable sections.
+  assert.ok(count(html, /<details/g) >= 8, "sections are expandable");
+  assert.match(html, /<details open><summary><strong>Beslutskedja/);
+  assert.doesNotMatch(html, /undefined|NaN|\[object Object\]/);
   assert.equal(panel._calls.filter((c) => c.type === "pumpsteer/hot_water/plan").length, 1, "existing plan call, fetched once");
-
-  // A hold decision is shown as optimisation, not as a list of obstacles.
-  const holding = await debugPanel({ payload: { ...planPayload(), diagnostics: diagnosticsFixture({ intent: "hold" }), diagnostics_reason: null } });
-  assert.match(holding.shadowRoot.innerHTML, /data-hw-debug-summary="optimizing"/);
-  assert.doesNotMatch(holding.shadowRoot.innerHTML, /Varför optimering inte sker/);
 };
 
-scenarios.debug_hot_water_missing_and_disabled = async () => {
+scenarios.debug_hot_water_optimisation_kinds = async () => {
+  const cases = [
+    ["hold", "price_wait", /hålls tillbaka i väntan på billigare el/],
+    ["heat", "economic_charge", /laddas nu i ett valt billigt prisfönster/],
+    ["precharge", "economic_preheat", /förvärms inför en pristopp/],
+  ];
+  for (const [intent, kind, text] of cases) {
+    const panel = await debugPanel({ payload: withDiagnostics(diagnosticsFixture({ intent, optimization: { active: true, kind } })) });
+    const html = panel.shadowRoot.innerHTML;
+    assert.match(html, new RegExp(`data-hw-debug-kind="${kind}"`));
+    assert.match(html, text);
+    assert.doesNotMatch(html, /Varför optimering inte sker/);
+  }
+};
+
+scenarios.debug_hot_water_missing_stale_and_disabled = async () => {
   const stale = await debugPanel({ payload: { ...planPayload(), diagnostics: null, diagnostics_reason: "stale" } });
   assert.match(stale.shadowRoot.innerHTML, /Ingen diagnostik för det aktuella beslutet: diagnostiken är äldre än fem minuter/);
-  const fallback = await debugPanel({ payload: { ...planPayload(), diagnostics: diagnosticsFixture({ planValid: false }), diagnostics_reason: null } });
+  const fallback = await debugPanel({ payload: withDiagnostics(diagnosticsFixture({ planValid: false })) });
   assert.match(fallback.shadowRoot.innerHTML, /Ingen giltig plan: reservläge/);
+
+  // A cached answer that passes its age limit is no longer shown as current.
+  const aging = await debugPanel({ payload: withDiagnostics(diagnosticsFixture()) });
+  assert.match(aging.shadowRoot.innerHTML, /Beslutskedja/);
+  const saved = NOW;
+  NOW += 6 * 60000;
+  aging._render();
+  assert.doesNotMatch(aging.shadowRoot.innerHTML, /Beslutskedja/);
+  assert.match(aging.shadowRoot.innerHTML, /data-hw-debug-state="stale"/);
+  NOW = saved;
+
+  // An expired control request is named as such.
+  const expired = await debugPanel({ payload: withDiagnostics(diagnosticsFixture({ intent: "hold", optimization: { active: true, kind: "price_wait" }, validUntil: new Date(NOW - 1000).toISOString() })) });
+  assert.match(expired.shadowRoot.innerHTML, /har gått ut – gäller inte längre/);
+  const valid = await debugPanel({ payload: withDiagnostics(diagnosticsFixture({ intent: "hold", optimization: { active: true, kind: "price_wait" }, validUntil: new Date(NOW + 60000).toISOString() })) });
+  assert.match(valid.shadowRoot.innerHTML, /giltig till/);
+
+  // A failed refresh never leaves the previous answer on screen.
+  let fail = false;
+  const failing = await debugPanel({ ws: { "pumpsteer/hot_water/plan": () => { if (fail) throw new Error("ws down"); return withDiagnostics(diagnosticsFixture()); } } });
+  assert.match(failing.shadowRoot.innerHTML, /Beslutskedja/);
+  fail = true;
+  const savedError = console.error;
+  console.error = () => {};
+  NOW += 61000;
+  update(failing, 7); // A new published decision triggers a refresh.
+  for (let i = 0; i < 3; i += 1) { failing._render(); await settle(); }
+  console.error = savedError;
+  NOW = saved;
+  assert.equal(failing._hwPlanError, true);
+  assert.doesNotMatch(failing.shadowRoot.innerHTML, /Beslutskedja/);
+  assert.match(failing.shadowRoot.innerHTML, /data-hw-debug-state="error"/);
+
   const disabled = await debugPanel({ enabled: false, payload: planPayload() });
   assert.doesNotMatch(disabled.shadowRoot.innerHTML, /Varmvatten – beslutsunderlag/);
   assert.equal(disabled._calls.filter((c) => c.type === "pumpsteer/hot_water/plan").length, 0, "no plan call when the module is off");
@@ -638,17 +714,24 @@ scenarios.debug_hot_water_missing_and_disabled = async () => {
 scenarios.debug_export_hot_water = async () => {
   const diagnostics = diagnosticsFixture();
   diagnostics.inputs.temperature.reason = "sensor.secret_tank";
-  const payload = { ...planPayload(), diagnostics, diagnostics_reason: null };
+  const payload = withDiagnostics(diagnostics);
   const panel = await debugPanel({ payload });
   const snapshot = panel._buildDebugSnapshot(null, payload);
   assert.equal(snapshot.hot_water.enabled, true);
   assert.equal(snapshot.hot_water.diagnostics.decision_stage, "input_guard");
-  assert.equal(snapshot.hot_water.diagnostics.trace.length, 4);
+  assert.equal(snapshot.hot_water.diagnostics.trace.length, 5);
   assert.equal(snapshot.hot_water.diagnostics.inputs.temperature.reason, "[entity]");
   const text = JSON.stringify(snapshot.hot_water);
   assert.doesNotMatch(text, /sensor\.(tank|dhw_power|price)/, "no source entity IDs");
   const other = panel._buildDebugSnapshot(null, { ...payload, entry_id: "two" });
   assert.equal(other.hot_water.diagnostics, null, "never another installation's diagnostics");
+  // A failed fresh read is reported, and the cached answer is not exported.
+  const failed = panel._buildDebugSnapshot(null, "request_failed");
+  assert.equal(failed.hot_water.diagnostics, null);
+  assert.equal(failed.hot_water.diagnostics_reason, "request_failed");
+  const old = panel._buildDebugSnapshot(null, withDiagnostics(diagnosticsFixture({ generatedAt: NOW - 6 * 60000 })));
+  assert.equal(old.hot_water.diagnostics, null);
+  assert.equal(old.hot_water.diagnostics_reason, "stale");
   const off = await debugPanel({ enabled: false, payload });
   assert.equal(off._buildDebugSnapshot(null, payload).hot_water, undefined);
 };

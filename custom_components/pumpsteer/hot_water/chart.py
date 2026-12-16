@@ -346,6 +346,30 @@ def _request_kind(published: dict[str, Any]) -> str:
     return "none"
 
 
+# Published intents that are price optimisation, read from the decision the
+# backend already made. ``heat`` counts only when the price window chose it.
+_PRICE_WAIT_INTENTS = frozenset({"hold"})
+_PREHEAT_INTENTS = frozenset({"precharge", "boost"})
+_ECONOMIC_HEAT_REASON = "selected_price_window_active"
+
+
+def _optimization(published: dict[str, Any], guarded: Any) -> dict[str, Any]:
+    intent = published.get("control_intent")
+    kind = None
+    if published.get("status") != "fallback":
+        if intent in _PRICE_WAIT_INTENTS:
+            kind = "price_wait"
+        elif intent in _PREHEAT_INTENTS:
+            kind = "economic_preheat"
+        elif (
+            intent == "heat"
+            and getattr(guarded, "intent", None) == "heat"
+            and getattr(guarded, "reason", None) == _ECONOMIC_HEAT_REASON
+        ):
+            kind = "economic_charge"
+    return {"active": kind is not None, "kind": kind}
+
+
 def _step(
     trace: list[dict[str, Any]],
     stage: str,
@@ -608,7 +632,12 @@ def build_diagnostics(
                 "temperature": {
                     "value": _number(get("temperature")),
                     "reason": _text(get("temperature_reason")),
+                    # last_reported age; a sensor can report often while its
+                    # value has not changed (stale_changed).
                     "report_age_seconds": report_age,
+                    "changed_age_seconds": _age_seconds(
+                        get("temperature_changed"), now
+                    ),
                 },
                 "production": {
                     "value": get("producing")
@@ -680,6 +709,7 @@ def build_diagnostics(
             if charge_state
             else None
         ),
+        "optimization": _optimization(published, get("guarded")),
         "output": {
             "decision": {
                 "intent": published.get("control_intent") or "normal",

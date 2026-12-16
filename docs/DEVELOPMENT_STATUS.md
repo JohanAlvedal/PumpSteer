@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 DHW diagnostics — Stage 1 complete (item 4 additions, item 5, final check)
+
+2026-12-16 · `feat/optional-hot-water-optimization` · local only, not pushed
+
+- Debug section: calculated decision (arbitration), published decision, requested control, command, read-back, observed production and physical control side by side; missing values say "missing"; an expired request is named; sections are expandable. Price waiting, economic charging in a selected window and preheating before a peak are all shown as optimisation, read from the backend `optimization` field (published intent; `heat` counts only when the guarded horizon chose the price window). A failed refresh or an answer past its five-minute limit is never shown or exported as current.
+- The section shows the tank sensor's `last_changed` and `last_reported` ages, heating rate, observations, passive hours and runs, heating cycles and the safety margin as plain rows, and the price source and planner status separately. `requested.kind` only names the requested signal.
+- Item 5 attributes: status sensor `decision_stage` and `production_active` (true, false or null); confidence sensor `heating_rate_c_per_hour` (1 dp), `passive_loss_c_per_hour` (learned, 2 dp), `loss_model`, `passive_hours` (1 dp), `passive_segment_count`, `heating_segment_count`, `validation_error_c` (2 dp), `usage_confidence` (data coverage); remaining sensor `margin_source`, `margin_reason`, `usage_adjusted`. All come from the same cycle, are null in a fallback, and are identical for identical inputs. Timestamps, ages, generation and the trace stay in the WebSocket answer. `hold_lockout_reason` is left for Stage 2.
+- Verification: 1,232 tests, Ruff 0.15.8 lint and format passed. Differential run against 6ec2b96 (300 scenarios): no difference in decisions, safety or charge state or chart data; only new keys, plus `production_active: null` now written explicitly in fallbacks (it read as null before). The screenshot used real backend diagnostics from the coordinator test harness in headless Chromium, not a live Home Assistant.
+- Next: owner review of Stage 1 before any push. Stages 2–4 are not started.
+
 ## PR #314 DHW diagnostics — Stage 1, item 4 (Debug view and JSON export)
 
 2026-12-16 · `feat/optional-hot-water-optimization` · local only, not pushed

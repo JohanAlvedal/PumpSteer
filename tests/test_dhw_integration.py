@@ -10,6 +10,7 @@ import pytest
 
 from custom_components import pumpsteer
 from custom_components.pumpsteer import sensor as sensor_module
+from custom_components.pumpsteer.hot_water import coordinator as coordinator_module
 from custom_components.pumpsteer.hot_water.config import validate_hot_water_options
 from custom_components.pumpsteer.hot_water.coordinator import (
     HotWaterCoordinator,
@@ -990,3 +991,151 @@ def test_stale_reported_is_unreachable_with_the_current_rules():
                 seen.add(_temperature_status(state, _NOW)[1])
     assert "stale_reported" not in seen
     assert {"ok", "stale_changed", "invalid_timestamp"} <= seen
+
+
+_STAGE5_ATTRIBUTES = {
+    "status": ("decision_stage", "production_active"),
+    "confidence": (
+        "heating_rate_c_per_hour",
+        "passive_loss_c_per_hour",
+        "loss_model",
+        "passive_hours",
+        "passive_segment_count",
+        "heating_segment_count",
+        "validation_error_c",
+        "usage_confidence",
+    ),
+    "remaining": ("margin_source", "margin_reason", "usage_adjusted"),
+}
+
+
+def _sensors(coordinator, entry):
+    return {e._key: e for e in sensor_entities(coordinator, entry)}
+
+
+def _attribute_coordinator(monkeypatch, states, options):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    hass, entry, _ = _runtime(states, options)
+    coordinator = HotWaterCoordinator(hass, entry)
+    monkeypatch.setattr(
+        "custom_components.pumpsteer.hot_water.coordinator.dt_util.utcnow",
+        lambda: now,
+    )
+    asyncio.run(coordinator.async_initialize())
+    return coordinator, entry
+
+
+def test_stage1_sensor_attributes_reuse_this_cycle_and_clear_on_fallback(
+    monkeypatch,
+):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    states = {
+        "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, now),
+        "sensor.price": _state("1", {"today": [1.0] * 24}),
+    }
+    coordinator, entry = _attribute_coordinator(
+        monkeypatch,
+        states,
+        {
+            "hot_water_temperature_entity": "sensor.tank",
+            "electricity_price_entity": "sensor.price",
+        },
+    )
+    estimate = ThermalEstimate(
+        0.5512, 6.04, None, None, 40, 60, 300, 40.0, 5, 3,
+        passive_hours=9.64, loss_model="newton", validation_error_c=0.4567,
+        passive_loss_c_per_hour=0.4234,
+    )  # fmt: skip
+    monkeypatch.setattr(coordinator.thermal_model, "estimate", lambda *_: estimate)
+    coordinator.data = asyncio.run(coordinator._async_update_data())
+    sensors = _sensors(coordinator, entry)
+    status = sensors["status"].extra_state_attributes
+    confidence = sensors["confidence"].extra_state_attributes
+    remaining = sensors["remaining"].extra_state_attributes
+    assert status["decision_stage"] == coordinator.diagnostics["decision_stage"]
+    # No production source: unknown stays None, never False.
+    assert status["production_active"] is None
+    assert confidence["heating_rate_c_per_hour"] == 6.0
+    # The learned passive loss, not the effective standby loss (0.5512).
+    assert confidence["passive_loss_c_per_hour"] == 0.42
+    assert confidence["loss_model"] == "newton"
+    assert confidence["passive_hours"] == 9.6
+    assert confidence["passive_segment_count"] == 5
+    assert confidence["heating_segment_count"] == 3
+    assert confidence["validation_error_c"] == 0.46
+    assert (
+        confidence["usage_confidence"] == coordinator.diagnostics["usage"]["confidence"]
+    )
+    margin = coordinator.diagnostics["margin"]
+    assert remaining["margin_source"] == margin["source"]
+    assert remaining["margin_reason"] == margin["reason"]
+    assert remaining["usage_adjusted"] is margin["usage_adjusted"]
+    # Existing attributes are kept unchanged.
+    assert confidence["meaning"] == "model confidence, not measured forecast accuracy"
+    assert remaining["basis"] == "estimated"
+    for key in ("reason", "price_reason", "price_plan_reason", "advisory_only"):
+        assert key in status
+    # Timestamps, ages, generation and the trace stay in the WebSocket answer.
+    every = {**status, **confidence, **remaining}
+    for key in ("generation", "trace", "report_age_seconds", "decision_timestamp"):
+        assert key not in every
+    # Identical inputs give identical attributes.
+    before = {key: entity.extra_state_attributes for key, entity in sensors.items()}
+    coordinator.data = asyncio.run(coordinator._async_update_data())
+    after = {key: entity.extra_state_attributes for key, entity in sensors.items()}
+    assert before == after
+    for path in ("revoke", "expiry"):
+        if path == "revoke":
+            coordinator.revoke("test")
+        else:
+            coordinator.data = coordinator._finalize(
+                coordinator_module._fallback("decision_expired")
+            )
+        for key, names in _STAGE5_ATTRIBUTES.items():
+            attributes = sensors[key].extra_state_attributes
+            for name in names:
+                if name == "decision_stage":
+                    assert attributes[name] == "finalize"
+                else:
+                    assert attributes[name] is None, (path, name)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("on", True), ("off", False), ("unavailable", None), ("idle", None)],
+)
+def test_production_active_attribute_keeps_unknown_as_none(
+    monkeypatch, value, expected
+):
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    states = {
+        "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, now),
+        "sensor.price": _state("1", {"today": [1.0] * 24}),
+        "binary_sensor.dhw": _state(value, {}, now),
+    }
+    coordinator, entry = _attribute_coordinator(
+        monkeypatch,
+        states,
+        {
+            "hot_water_temperature_entity": "sensor.tank",
+            "electricity_price_entity": "sensor.price",
+            "hot_water_production_entity": "binary_sensor.dhw",
+        },
+    )
+    coordinator.data = asyncio.run(coordinator._async_update_data())
+    status = _sensors(coordinator, entry)["status"].extra_state_attributes
+    assert status["production_active"] is expected
+
+
+def test_entity_rounding_keeps_unknown_values_as_none():
+    from custom_components.pumpsteer.hot_water.entities import (
+        _count,
+        _round,
+        _tristate,
+    )
+
+    assert _round(None, 1) is None and _round(float("nan"), 2) is None
+    assert _round(True, 1) is None and _round(0, 1) == 0.0
+    assert _count(None) is None and _count(True) is None and _count(0) == 0
+    assert _tristate(None) is None and _tristate(0) is None
+    assert _tristate(False) is False

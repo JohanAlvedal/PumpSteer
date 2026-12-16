@@ -331,7 +331,17 @@ def test_diagnostics_never_change_decisions(monkeypatch):
         )
     assert normal.diagnostics is not None
     assert broken.diagnostics is None
-    assert with_diagnostics == without_diagnostics
+    # Only the observational stage name may differ; it is None when the
+    # diagnostics fail.
+    assert all(item["decision_stage"] is None for item in without_diagnostics)
+    assert all(item["decision_stage"] for item in with_diagnostics)
+
+    def strip(results):
+        return [
+            {k: v for k, v in item.items() if k != "decision_stage"} for item in results
+        ]
+
+    assert strip(with_diagnostics) == strip(without_diagnostics)
     assert normal.safety.as_dict() == broken.safety.as_dict()
     assert normal.charge.as_dict() == broken.charge.as_dict()
     assert with_diagnostics[-1]["reason"] != "coordinator_error"
@@ -794,3 +804,50 @@ def test_real_planner_windows_never_overlap_the_detected_peak(
             and plan.charge_end > plan.next_peak_start
         )
         assert excludes is (not overlaps) is True
+
+
+@pytest.mark.parametrize(
+    ("intent", "guarded", "status", "kind"),
+    [
+        ("hold", None, "holding", "price_wait"),
+        ("precharge", None, "precharging", "economic_preheat"),
+        ("boost", None, "precharging", "economic_preheat"),
+        (
+            "heat",
+            ("heat", "selected_price_window_active"),
+            "heating",
+            "economic_charge",
+        ),
+        ("heat", ("heat", "comfort_recovery_requires_heat"), "heating", None),
+        ("force_heat", None, "heating", None),
+        ("normal", None, "learning", None),
+        ("hold", None, "fallback", None),
+    ],
+)
+def test_optimization_kind_reads_the_published_decision(intent, guarded, status, kind):
+    from custom_components.pumpsteer.hot_water.chart import build_diagnostics
+
+    calculation = {}
+    if guarded:
+        calculation["guarded"] = HorizonDecision(
+            guarded[0], guarded[1], 80, 0, 0, None, False
+        )
+    diagnostics = build_diagnostics(
+        calculation=calculation,
+        published={"control_intent": intent, "status": status},
+        generation=1,
+        now=NOW,
+        control_mode="advisory",
+    )
+    assert diagnostics["optimization"] == {"active": kind is not None, "kind": kind}
+
+
+def test_temperature_ages_cover_change_and_report(monkeypatch):
+    coordinator, _ = _run_coordinator(monkeypatch, break_snapshot=False)
+    temperature = coordinator.diagnostics["inputs"]["temperature"]
+    assert temperature["changed_age_seconds"] == 0
+    assert temperature["report_age_seconds"] == 0
+    assert coordinator.diagnostics["optimization"] == {
+        "active": True,
+        "kind": "price_wait",
+    }

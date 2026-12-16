@@ -136,7 +136,46 @@ const TEXT = {
       decision: "Publicerat beslut",
       decisionStage: "Steg som avgjorde beslutet",
       intentStage: "Steg som satte avsikten",
-      optimizing: "Optimering pågår: varmvattnet hålls tillbaka i väntan på billigare el.",
+      optimizing: {
+        price_wait: "Optimering pågår: varmvattnet hålls tillbaka i väntan på billigare el.",
+        economic_charge: "Optimering pågår: varmvatten laddas nu i ett valt billigt prisfönster.",
+        economic_preheat: "Optimering pågår: tanken förvärms inför en pristopp.",
+      },
+      missingValue: "saknas",
+      yes: "ja",
+      no: "nej",
+      diagnosticsAgeNow: "Diagnostikens ålder",
+      requestState: "Styrbegäran",
+      requestNone: "ingen begäran",
+      requestValid: "giltig till",
+      requestExpired: "har gått ut – gäller inte längre",
+      calculated: "Beräknat beslut",
+      published: "Publicerat beslut",
+      price: "Pris",
+      priceSource: "Priskälla",
+      currentPrice: "Aktuellt pris",
+      slots: "prisintervall",
+      nextCharge: "Valt fönster",
+      peak: "Pristopp",
+      excludesPeak: "fönstret undviker toppen",
+      heatingRate: "Uppvärmningshastighet",
+      observations: "Observationer",
+      passiveHours: "Passiva timmar",
+      passiveRuns: "Passiva perioder",
+      heatingCycles: "Uppvärmningscykler",
+      lossConfidence: "Termisk confidence",
+      minimum: "krav",
+      learnedLoss: "Inlärd värmeförlust (°C/h)",
+      effectiveLoss: "Effektiv värmeförlust nu (°C/h)",
+      usageCoverage: "Datatäckning förbrukning",
+      margin: "Säkerhetsmarginal",
+      marginMinutes: "Marginal",
+      marginConfidence: "Marginalens confidence",
+      tank: "Tanktemperatur",
+      changedAge: "Ålder sedan värdet ändrades (last_changed)",
+      reportedAge: "Ålder sedan senaste rapport (last_reported)",
+      production: "Produktion",
+      hygiene: "Hygien",
       whyNot: "Varför optimering inte sker",
       noLimits: "Inga hinder rapporterades.",
       invalidPlan: "Ingen giltig plan: reservläge",
@@ -461,7 +500,46 @@ const TEXT = {
       decision: "Published decision",
       decisionStage: "Stage that decided",
       intentStage: "Stage that set the intent",
-      optimizing: "Optimising: hot water is held back while waiting for cheaper electricity.",
+      optimizing: {
+        price_wait: "Optimising: hot water is held back while waiting for cheaper electricity.",
+        economic_charge: "Optimising: hot water is charging now in a selected cheap price window.",
+        economic_preheat: "Optimising: the tank is preheating ahead of a price peak.",
+      },
+      missingValue: "missing",
+      yes: "yes",
+      no: "no",
+      diagnosticsAgeNow: "Diagnostics age",
+      requestState: "Control request",
+      requestNone: "no request",
+      requestValid: "valid until",
+      requestExpired: "expired – no longer valid",
+      calculated: "Calculated decision",
+      published: "Published decision",
+      price: "Price",
+      priceSource: "Price source",
+      currentPrice: "Current price",
+      slots: "price slots",
+      nextCharge: "Selected window",
+      peak: "Price peak",
+      excludesPeak: "window avoids the peak",
+      heatingRate: "Heating rate",
+      observations: "Observations",
+      passiveHours: "Passive hours",
+      passiveRuns: "Passive periods",
+      heatingCycles: "Heating cycles",
+      lossConfidence: "Thermal confidence",
+      minimum: "required",
+      learnedLoss: "Learned heat loss (°C/h)",
+      effectiveLoss: "Effective heat loss now (°C/h)",
+      usageCoverage: "Usage data coverage",
+      margin: "Safety margin",
+      marginMinutes: "Margin",
+      marginConfidence: "Margin confidence",
+      tank: "Tank temperature",
+      changedAge: "Age since the value changed (last_changed)",
+      reportedAge: "Age since the last report (last_reported)",
+      production: "Production",
+      hygiene: "Hygiene",
       whyNot: "Why optimisation is not happening",
       noLimits: "No obstacles were reported.",
       invalidPlan: "No valid plan: fallback",
@@ -2332,8 +2410,15 @@ class PumpSteerPanel extends HTMLElement {
     if (this._hotWaterChartsOn()) {
       // Only the backend diagnostics block and its binding; source entity
       // IDs from the plan answer are left out.
-      const plan = hotWaterPlan || this._hwPlan;
+      // ``hotWaterPlan`` is a fresh read; "request_failed" means it failed and
+      // the cached answer must not stand in for the current decision.
+      const failed = hotWaterPlan === "request_failed";
+      const plan = failed ? null : (hotWaterPlan || this._hwPlan);
       const own = plan && plan.entry_id === entry?.entry_id ? plan : null;
+      const generatedAt = Date.parse(own?.diagnostics?.generated_at);
+      const maxAge = Number(own?.diagnostics?.validity?.diagnostics_max_age_seconds);
+      const expired = !Number.isFinite(generatedAt) ||
+        (Number.isFinite(maxAge) && Date.now() - generatedAt > maxAge * 1000);
       const clean = (value, depth = 0) => {
         if (depth > 8) return null;
         if (Array.isArray(value)) return value.slice(0, 200).map((item) => clean(item, depth + 1));
@@ -2349,8 +2434,12 @@ class PumpSteerPanel extends HTMLElement {
         available: own ? own.available === true : false,
         reason: safeScalar(own?.reason ?? null),
         fallback_reason: safeScalar(own?.fallback_reason ?? null),
-        diagnostics_reason: own ? safeScalar(own.diagnostics_reason ?? null) : "not_loaded",
-        diagnostics: own?.diagnostics ? clean(own.diagnostics) : null,
+        diagnostics_reason: failed
+          ? "request_failed"
+          : !own
+            ? "not_loaded"
+            : own.diagnostics && expired ? "stale" : safeScalar(own.diagnostics_reason ?? null),
+        diagnostics: own?.diagnostics && !expired ? clean(own.diagnostics) : null,
       };
     }
     if (config && typeof config === "object") {
@@ -2460,7 +2549,8 @@ class PumpSteerPanel extends HTMLElement {
           type: "pumpsteer/hot_water/plan", entry_id: entryId,
         });
       } catch (_err) {
-        // Fall back to the last answer the panel already has.
+        // Never export an older answer as the current decision.
+        hotWaterPlan = "request_failed";
       }
     }
     // Never mix config for one installation with another installation's state.
@@ -2494,7 +2584,9 @@ class PumpSteerPanel extends HTMLElement {
     const hotWaterOn = this._hotWaterChartsOn();
     // Reuses the hot water tab's WebSocket call and its refresh limits.
     if (hotWaterOn) this._loadHotWaterPlan();
-    const signature = ["debug", this._entryIndex, this._narrow, ctrl?.last_updated || "", JSON.stringify(attrs), hotWaterOn, this._hwPlanSeq, this._hwPlanLoading, this._hwPlanError].join("#");
+    const signature = ["debug", this._entryIndex, this._narrow, ctrl?.last_updated || "", JSON.stringify(attrs), hotWaterOn, this._hwPlanSeq, this._hwPlanLoading, this._hwPlanError,
+      // Re-check ages and request validity every 15 s even without new states.
+      hotWaterOn ? Math.floor(Date.now() / 15000) : 0].join("#");
     if (signature === this._lastSig) return;
     this._lastSig = signature;
     const entries = [
@@ -2540,32 +2632,62 @@ class PumpSteerPanel extends HTMLElement {
     const t = this._t.hwDebug;
     const plan = this._hwPlan;
     const current = plan && plan.entry_id === this._entries?.[this._entryIndex]?.entry_id ? plan : null;
-    const row = (label, value) =>
-      `<div class="debug-row"><span class="muted">${esc(label)}</span><strong>${esc(value === undefined || value === null || value === "" ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value))}</strong></div>`;
-    const card = (title, body) => `<section class="card" data-hw-debug="${esc(title)}"><h2>${esc(title)}</h2>${body}</section>`;
+    const missing = t.missingValue;
+    const shown = (value) => {
+      if (value === undefined || value === null || value === "") return missing;
+      if (typeof value === "boolean") return value ? t.yes : t.no;
+      return typeof value === "object" ? JSON.stringify(value) : String(value);
+    };
+    const row = (label, value, attrs = "") =>
+      `<div class="debug-row"${attrs}><span class="muted">${esc(label)}</span><strong>${esc(shown(value))}</strong></div>`;
+    const section = (title, body, open = false) =>
+      `<section class="card" data-hw-debug="${esc(title)}"><details${open ? " open" : ""}><summary><strong>${esc(title)}</strong></summary>${body}</details></section>`;
     const head = `<p class="muted">${esc(t.intro)}</p>`;
-    if (!current) {
-      const text = this._hwPlanError ? t.error : t.loading;
-      return card(t.title, `${head}<p class="muted">${esc(text)}</p>`);
-    }
+    const notice = (text, kind) =>
+      `<section class="card" data-hw-debug="${esc(t.title)}"><h2>${esc(t.title)}</h2>${head}<p class="hw-debug-notice" data-hw-debug-state="${esc(kind)}">${esc(text)}</p></section>`;
+    // A failed request never falls back to an older answer.
+    if (this._hwPlanError) return notice(t.error, "error");
+    if (!current) return notice(t.loading, "loading");
     const d = current.diagnostics;
     if (!d) {
       const reason = current.diagnostics_reason;
-      const why = t.reasons[reason] || reason || "—";
-      return card(t.title, `${head}<p class="muted">${esc(t.missing)}: ${esc(why)}.</p>`);
+      return notice(`${t.missing}: ${t.reasons[reason] || reason || missing}.`, reason || "missing");
+    }
+    const validity = d.validity || {};
+    const generated = Date.parse(d.generated_at);
+    const maxAge = Number(validity.diagnostics_max_age_seconds);
+    const ageSeconds = Number.isFinite(generated) ? Math.round((Date.now() - generated) / 1000) : null;
+    // The cached answer passed its own limit since it was fetched.
+    if (ageSeconds === null || ageSeconds < 0 || (Number.isFinite(maxAge) && ageSeconds > maxAge)) {
+      return notice(`${t.missing}: ${t.reasons.stale}.`, "stale");
     }
     const out = d.output || {};
     const decision = out.decision || {};
+    const requested = out.requested || {};
     const steps = Array.isArray(d.trace) ? d.trace : [];
     const stageReason = steps.find((step) => step.stage === d.decision_stage)?.reason;
+    const arbitration = steps.find((step) => step.stage === "arbitration");
+    const source = d.price?.source || null;
     const planner = d.price?.planner || null;
     const thermal = d.thermal || null;
     const usage = d.usage || null;
+    const margin = d.margin || null;
     const inputs = d.inputs || {};
+    const limits = d.limits || {};
+    const optimization = d.optimization || {};
+
+    const validUntil = Date.parse(requested.valid_until);
+    let requestState = t.requestNone;
+    if (requested.kind && requested.kind !== "none") {
+      requestState = Number.isFinite(validUntil) && Date.now() > validUntil
+        ? t.requestExpired
+        : `${t.requestValid} ${requested.valid_until}`;
+    }
 
     const obstacles = [];
-    if (!d.plan_valid) obstacles.push(`${t.invalidPlan} (${decision.reason || "—"})`);
+    if (!d.plan_valid) obstacles.push(`${t.invalidPlan} (${decision.reason || missing})`);
     if (d.discarded_by_finalize) obstacles.push(`${t.discarded}: ${d.discarded_by_finalize}`);
+    if (source && source.reason !== "valid") obstacles.push(`${t.priceSource}: ${source.reason}`);
     if (planner) obstacles.push(`${t.planner}: ${planner.status} – ${planner.reason}`);
     if (thermal?.limited_by?.length) obstacles.push(`${t.limitedBy}: ${thermal.limited_by.join(", ")}`);
     for (const [name, value] of Object.entries(inputs)) {
@@ -2573,69 +2695,88 @@ class PumpSteerPanel extends HTMLElement {
       if (reason && reason !== "ok" && reason !== "not_configured") obstacles.push(`${t.inputProblem} ${name}: ${reason}`);
     }
     if (d.decision_stage && stageReason) obstacles.push(`${t.decisionStage}: ${d.decision_stage} – ${stageReason}`);
-    const holding = decision.intent === "hold";
-    const summary = holding
-      ? `<p data-hw-debug-summary="optimizing">${esc(t.optimizing)}</p>`
+    const summary = optimization.active
+      ? `<p data-hw-debug-summary="optimizing" data-hw-debug-kind="${esc(optimization.kind)}">${esc(t.optimizing[optimization.kind] || optimization.kind)}</p>`
       : `<p data-hw-debug-summary="not-optimizing"><strong>${esc(t.whyNot)}</strong></p>${obstacles.length ? `<ul>${obstacles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted">${esc(t.noLimits)}</p>`}`;
-    const decisionCard = card(t.title, `${head}${summary}
-      ${row(t.decision, `${decision.intent || "—"} · ${decision.status || "—"} · ${decision.reason || "—"}`)}
+    const decisionCard = `<section class="card" data-hw-debug="${esc(t.title)}"><h2>${esc(t.title)}</h2>${head}${summary}
+      ${row(t.decision, `${decision.intent || missing} · ${decision.status || missing} · ${decision.reason || missing}`)}
       ${row(t.decisionStage, d.decision_stage)}
       ${row(t.intentStage, d.intent_stage)}
-      ${row("decision_timestamp", d.decision_timestamp)}
-      ${row("generation", d.generation)}`);
+      ${row(t.diagnosticsAgeNow, `${ageSeconds} ${t.seconds} / ${shown(validity.diagnostics_max_age_seconds)} ${t.seconds}`)}
+      ${row(t.requestState, requestState, ' data-hw-debug-request="state"')}
+    </section>`;
 
     const chainRows = steps.map((step) => {
       const changed = step.changed_intent || step.changed_reason;
-      return `<tr${changed ? ' class="hw-debug-changed"' : ""}><td>${esc(step.stage)}</td><td>${esc(step.intent ?? "—")}</td><td>${esc(step.reason ?? "—")}</td><td>${changed ? esc(t.changed) : ""}</td></tr>`;
+      return `<tr${changed ? ' class="hw-debug-changed"' : ""}><td>${esc(step.stage)}</td><td>${esc(step.intent ?? "—")}</td><td>${esc(shown(step.reason))}</td><td>${changed ? esc(t.changed) : ""}</td></tr>`;
     }).join("");
-    const chainCard = card(t.chain, `<div class="hw-debug-table"><table><thead><tr><th>${esc(t.stage)}</th><th>${esc(t.intent)}</th><th>${esc(t.reason)}</th><th></th></tr></thead><tbody>${chainRows}</tbody></table></div>`);
+    const chainCard = section(t.chain, `<div class="hw-debug-table"><table><thead><tr><th>${esc(t.stage)}</th><th>${esc(t.intent)}</th><th>${esc(t.reason)}</th><th></th></tr></thead><tbody>${chainRows}</tbody></table></div>`, true);
+
+    const controlCard = section(t.control, `
+      ${row(t.calculated, arbitration ? `${shown(arbitration.intent)} · ${shown(arbitration.reason)}` : null)}
+      ${row(t.published, `${decision.intent || missing} · ${decision.reason || missing}`)}
+      ${row(t.requested, `${requested.kind || missing} · ${requestState}`)}
+      ${row(t.command, out.command ?? t.none)}
+      ${row(t.readback, out.readback)}
+      ${row(t.observed, out.observed_production)}
+      ${row(t.physical, out.physical_control === "not_confirmed" ? t.notConfirmed : out.physical_control)}
+      ${row(t.requestValidity, validity.request_validity_seconds == null ? null : `${validity.request_validity_seconds} ${t.seconds}`)}`, true);
+
+    const priceCard = section(t.price, `
+      ${row(t.priceSource, source ? `${source.reason} · ${source.slot_count} ${t.slots}` : null)}
+      ${row(t.currentPrice, source?.current_price)}
+      ${row(t.planner, planner ? `${planner.status} · ${planner.reason}` : null)}
+      ${row(t.nextCharge, planner?.next_charge ? `${planner.next_charge} – ${shown(planner.charge_end)}` : null)}
+      ${row(t.peak, planner?.peak?.detected ? `${planner.peak.start} – ${planner.peak.end} · ${t.excludesPeak}: ${shown(planner.peak.selected_window_excludes_peak)}` : null)}`);
 
     const learning = [];
     if (thermal) {
       learning.push(`<h3>${esc(t.thermal)}</h3>`);
-      learning.push(row("loss_confidence", thermal.loss_confidence));
-      learning.push(row("heating_confidence", thermal.heating_confidence));
-      learning.push(row(t.limitedBy, (thermal.limited_by || []).join(", ") || "—"));
-      learning.push(row("confidence_factors", thermal.confidence_factors));
-      learning.push(row("effective_loss_c_per_hour", thermal.effective_loss_c_per_hour));
-      learning.push(row("learned", thermal.learned));
+      learning.push(row(t.heatingRate, thermal.heating_rate_c_per_hour == null ? null : `${thermal.heating_rate_c_per_hour} °C/h`));
+      learning.push(row(t.observations, `${thermal.observation_count} · ${shown(thermal.observation_hours)} h`));
+      learning.push(row(t.passiveHours, thermal.confidence_factors?.passive_hours ? `${thermal.confidence_factors.passive_hours[0]} / ${thermal.confidence_factors.passive_hours[1]} h` : null));
+      learning.push(row(t.passiveRuns, thermal.confidence_factors?.passive_runs ? `${thermal.confidence_factors.passive_runs[0]} / ${thermal.confidence_factors.passive_runs[1]}` : null));
+      learning.push(row(t.heatingCycles, thermal.heating_segment_count));
+      learning.push(row(t.lossConfidence, `${thermal.loss_confidence} % (${t.minimum} ${shown(limits.minimum_confidence)} %)`));
+      learning.push(row(t.limitedBy, (thermal.limited_by || []).join(", ") || null));
+      learning.push(row(t.learnedLoss, thermal.learned?.passive_loss_c_per_hour));
+      learning.push(row(t.effectiveLoss, thermal.effective_loss_c_per_hour));
+      learning.push(row("loss_model", thermal.loss_model));
     }
     if (usage) {
       learning.push(`<h3>${esc(t.usage)}</h3>`);
-      learning.push(row("confidence", `${usage.confidence} (${usage.relevant_observed_days}/${usage.required_days} ${usage.profile_day_type})`));
+      learning.push(row(t.usageCoverage, `${usage.confidence} % (${usage.relevant_observed_days}/${usage.required_days} ${usage.profile_day_type})`));
       learning.push(row("demand_level", usage.demand_level));
       learning.push(row("demand_risk", d.demand_risk));
     }
-    const learningCard = card(t.learning, learning.join("") || `<p class="muted">—</p>`);
+    const learningCard = section(t.learning, learning.join("") || `<p class="muted">${esc(missing)}</p>`);
 
-    const limits = d.limits || {};
-    const inputRows = Object.entries(inputs).map(([name, value]) => {
-      const age = value?.report_age_seconds;
-      const limitKey = { temperature: "temperature_change_max_age_seconds", production: "production_report_max_age_seconds", hygiene: "hygiene_report_max_age_seconds" }[name];
-      const limit = limits[limitKey];
-      const shown = value?.value ?? value?.status;
-      const ageText = age === null || age === undefined ? "—" : `${age} ${t.seconds}${limit ? ` / ${limit} ${t.seconds}` : ""}`;
-      return row(name, `${shown ?? "—"} · ${value?.reason ?? "—"} · ${ageText}`);
-    }).join("");
-    const limitRows = ["absolute_minimum", "comfort_minimum", "normal_target", "precharge_target", "minimum_confidence"]
-      .map((key) => row(key, limits[key])).join("");
-    const inputsCard = card(t.inputs, `${inputRows || `<p class="muted">—</p>`}<h3>${esc(t.limits)}</h3>${limitRows}`);
+    const marginCard = section(t.margin, margin ? `
+      ${row(t.marginMinutes, margin.minutes == null ? null : `${margin.minutes} min`)}
+      ${row("margin_source", margin.source)}
+      ${row("margin_reason", margin.reason)}
+      ${row("usage_adjusted", margin.usage_adjusted)}
+      ${row(t.marginConfidence, margin.confidence)}` : `<p class="muted">${esc(missing)}</p>`);
 
-    const requested = out.requested || {};
-    const validity = d.validity || {};
-    const controlCard = card(t.control, `
-      ${row(t.requested, `${requested.kind || "—"}${requested.valid_until ? ` · ${requested.valid_until}` : ""}`)}
-      ${row(t.command, out.command ?? t.none)}
-      ${row(t.readback, out.readback ?? "—")}
-      ${row(t.observed, out.observed_production)}
-      ${row(t.physical, out.physical_control === "not_confirmed" ? t.notConfirmed : out.physical_control)}
-      <h3>${esc(t.validity)}</h3>
-      ${row(t.requestValidity, validity.request_validity_seconds == null ? null : `${validity.request_validity_seconds} ${t.seconds}`)}
-      ${row(t.diagnosticsAge, validity.diagnostics_max_age_seconds == null ? null : `${validity.diagnostics_max_age_seconds} ${t.seconds}`)}`);
+    const age = (value, limit) => value === null || value === undefined
+      ? missing
+      : `${value} ${t.seconds}${limit ? ` / ${limit} ${t.seconds}` : ""}`;
+    const temp = inputs.temperature || null;
+    const inputRows = [
+      temp ? row(t.tank, `${shown(temp.value)} · ${shown(temp.reason)}`) : "",
+      temp ? row(t.changedAge, age(temp.changed_age_seconds, limits.temperature_change_max_age_seconds)) : "",
+      temp ? row(t.reportedAge, age(temp.report_age_seconds)) : "",
+      inputs.production ? row(t.production, `${shown(inputs.production.value)} · ${shown(inputs.production.reason)} · ${age(inputs.production.report_age_seconds, limits.production_report_max_age_seconds)}`) : "",
+      inputs.hygiene ? row(t.hygiene, `${shown(inputs.hygiene.status)} · ${shown(inputs.hygiene.reason)} · ${age(inputs.hygiene.report_age_seconds, limits.hygiene_report_max_age_seconds)}`) : "",
+    ].join("");
+    const limitRows = ["absolute_minimum", "comfort_minimum", "normal_target", "precharge_target"]
+      .map((key) => row(key, limits[key] == null ? null : `${limits[key]} °C`)).join("") +
+      row("minimum_confidence", limits.minimum_confidence == null ? null : `${limits.minimum_confidence} %`);
+    const inputsCard = section(t.inputs, `${inputRows || `<p class="muted">${esc(missing)}</p>`}<h3>${esc(t.limits)}</h3>${limitRows}`);
 
     const safety = d.safety || {};
     const charge = d.charge || {};
-    const safetyCard = card(t.safety, `
+    const safetyCard = section(t.safety, `
       ${row("force_latched", safety.force_latched)}
       ${row("hold_minutes", safety.hold_minutes)}
       ${row("max_hold_hours", safety.max_hold_hours)}
@@ -2646,8 +2787,8 @@ class PumpSteerPanel extends HTMLElement {
       ${row("assist_after_minutes", charge.assist_after_minutes)}
       ${row("start_delay_minutes", charge.start_delay_minutes)}`);
 
-    const raw = `<section class="card"><details><summary>${esc(t.raw)}</summary><pre class="debug-raw">${esc(JSON.stringify(d, null, 2))}</pre></details></section>`;
-    return decisionCard + chainCard + learningCard + inputsCard + controlCard + safetyCard + raw;
+    const raw = section(t.raw, `<pre class="debug-raw">${esc(JSON.stringify(d, null, 2))}</pre>`);
+    return decisionCard + chainCard + controlCard + priceCard + learningCard + marginCard + inputsCard + safetyCard + raw;
   }
 
   _state(key) {
@@ -3739,6 +3880,8 @@ class PumpSteerPanel extends HTMLElement {
       .hw-debug-table table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--primary-text-color); }
       [data-hw-debug] h3 { font-size: 14px; margin: 16px 0 4px; }
       .hw-debug-table th, .hw-debug-table td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
+      [data-hw-debug] summary { cursor: pointer; padding: 2px 0; }
+      .hw-debug-notice { font-weight: 600; }
       .hw-debug-changed td { font-weight: 600; background: var(--secondary-background-color); }
       .debug-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; font-size: 12px; line-height: 1.5; }
       details summary { cursor: pointer; }
