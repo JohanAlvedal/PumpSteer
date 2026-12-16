@@ -1,5 +1,14 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 DHW diagnostics — Stage 1 pre-push presentation checks
+
+2026-12-16 · `feat/optional-hot-water-optimization`
+
+- Debug no longer implies that hot water is produced because the decision is `heat` or `precharge`. It names the decision, and shows allowed production, requested extra production and observed production as separate rows.
+- An optimisation whose control request has expired, or has a missing or unreadable validity time, is shown as an earlier decision, not as a current request; its decision stays visible as history.
+- Opened and closed Debug sections keep the user's choice across automatic rebuilds (captured `toggle` events). A 15-second timer re-renders the Debug view, so ages and request validity move without new sensor events. Checked with Node scenarios and in headless Chromium.
+- Presentation only; no control logic changed. Full suite and Ruff passed.
+
 ## PR #314 DHW diagnostics — Stage 1 complete (item 4 additions, item 5, final check)
 
 2026-12-16 · `feat/optional-hot-water-optimization` · local only, not pushed

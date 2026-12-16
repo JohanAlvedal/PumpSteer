@@ -648,16 +648,16 @@ scenarios.debug_hot_water_section = async () => {
   assert.match(html, /Produktion<\/span><strong>saknas · invalid_unit · 30 s \/ 7200 s/);
   // Grouped, expandable sections.
   assert.ok(count(html, /<details/g) >= 8, "sections are expandable");
-  assert.match(html, /<details open><summary><strong>Beslutskedja/);
+  assert.match(html, /<details data-debug-section="hw_chain" open><summary><strong>Beslutskedja/);
   assert.doesNotMatch(html, /undefined|NaN|\[object Object\]/);
   assert.equal(panel._calls.filter((c) => c.type === "pumpsteer/hot_water/plan").length, 1, "existing plan call, fetched once");
 };
 
 scenarios.debug_hot_water_optimisation_kinds = async () => {
   const cases = [
-    ["hold", "price_wait", /hålls tillbaka i väntan på billigare el/],
-    ["heat", "economic_charge", /laddas nu i ett valt billigt prisfönster/],
-    ["precharge", "economic_preheat", /förvärms inför en pristopp/],
+    ["hold", "price_wait", /begär att varmvattenproduktion väntar på billigare el/],
+    ["heat", "economic_charge", /beslutet är att ladda i ett valt billigt prisfönster/],
+    ["precharge", "economic_preheat", /beslutet är att förvärma inför en pristopp/],
   ];
   for (const [intent, kind, text] of cases) {
     const panel = await debugPanel({ payload: withDiagnostics(diagnosticsFixture({ intent, optimization: { active: true, kind } })) });
@@ -666,6 +666,100 @@ scenarios.debug_hot_water_optimisation_kinds = async () => {
     assert.match(html, text);
     assert.doesNotMatch(html, /Varför optimering inte sker/);
   }
+};
+
+scenarios.debug_hot_water_production_is_not_claimed = async () => {
+  for (const [intent, kind] of [["heat", "economic_charge"], ["precharge", "economic_preheat"]]) {
+    const diagnostics = diagnosticsFixture({ intent, optimization: { active: true, kind } });
+    diagnostics.output.requested = { kind: "none", block: false, extra_hot_water: false, valid_until: null };
+    diagnostics.output.observed_production = null;
+    const html = (await debugPanel({ payload: withDiagnostics(diagnostics) })).shadowRoot.innerHTML;
+    // The decision is named as a decision; production is never asserted.
+    assert.doesNotMatch(html, /laddas nu|förvärms\b|produceras/);
+    assert.match(html, /Om produktion faktiskt sker visas under Observerad produktion/);
+    assert.match(html, /Tillåten produktion<\/span><strong>ja/);
+    assert.match(html, /Begärd extra produktion<\/span><strong>nej/);
+    assert.match(html, /Observerad produktion<\/span><strong>saknas/);
+  }
+};
+
+scenarios.debug_hot_water_expired_request_is_history = async () => {
+  const hold = (validUntil) => diagnosticsFixture({ intent: "hold", optimization: { active: true, kind: "price_wait" }, validUntil });
+  const current = (await debugPanel({ payload: withDiagnostics(hold(new Date(NOW + 60000).toISOString())) })).shadowRoot.innerHTML;
+  assert.match(current, /data-hw-debug-summary="optimizing"/);
+  assert.match(current, /Styrbegäran<\/span><strong>giltig till/);
+  for (const [validUntil, state] of [
+    [new Date(NOW - 1000).toISOString(), /har gått ut – gäller inte längre/],
+    [null, /saknar giltighetstid – gäller inte/],
+    ["not-a-time", /saknar giltighetstid – gäller inte/],
+  ]) {
+    const html = (await debugPanel({ payload: withDiagnostics(hold(validUntil)) })).shadowRoot.innerHTML;
+    assert.match(html, /data-hw-debug-summary="historical"/);
+    assert.match(html, /Tidigare beslut, styrbegäran gäller inte längre/);
+    assert.doesNotMatch(html, /data-hw-debug-summary="optimizing"/);
+    assert.match(html, state);
+    assert.doesNotMatch(html, /giltig till/);
+    // The earlier decision stays visible as decision history.
+    assert.match(html, /Publicerat beslut<\/span><strong>hold/);
+    assert.match(html, /Tillåten produktion<\/span><strong>saknas/);
+  }
+  // A request that expires while the page is open turns into history on the
+  // next clock tick, without any new sensor event.
+  const live = await debugPanel({ payload: withDiagnostics(hold(new Date(NOW + 20000).toISOString())) });
+  assert.match(live.shadowRoot.innerHTML, /data-hw-debug-summary="optimizing"/);
+  const saved = NOW;
+  NOW += 30000;
+  live._render();
+  NOW = saved;
+  assert.match(live.shadowRoot.innerHTML, /data-hw-debug-summary="historical"/);
+};
+
+scenarios.debug_sections_keep_user_state = async () => {
+  const panel = await debugPanel({ payload: withDiagnostics(diagnosticsFixture()) });
+  const root = panel.shadowRoot;
+  assert.match(root.innerHTML, /data-debug-section="hw_chain" open>/);
+  assert.match(root.innerHTML, /data-debug-section="hw_learning">/);
+  // The user closes the chain and opens learning and the raw attributes.
+  panel._onDebugToggle({ target: { dataset: { debugSection: "hw_chain" }, open: false } });
+  panel._onDebugToggle({ target: { dataset: { debugSection: "hw_learning" }, open: true } });
+  panel._onDebugToggle({ target: { dataset: { debugSection: "all_attributes" }, open: true } });
+  const writes = root.fullWrites;
+  const saved = NOW;
+  for (let tick = 1; tick <= 4; tick += 1) {
+    NOW += 16000;
+    update(panel, tick);
+    await settle();
+  }
+  assert.ok(root.fullWrites > writes, "automatic updates rebuilt the view");
+  assert.match(root.innerHTML, /data-debug-section="hw_chain">/, "closed section stays closed");
+  assert.match(root.innerHTML, /data-debug-section="hw_learning" open>/, "opened section stays open");
+  assert.match(root.innerHTML, /data-debug-section="all_attributes" open>/);
+  NOW = saved;
+
+  // Ages move with the clock alone: the timer renders without sensor events.
+  const timers = [];
+  const realSetInterval = globalThis.setInterval;
+  const realClearInterval = globalThis.clearInterval;
+  globalThis.setInterval = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  globalThis.clearInterval = () => {};
+  const clock = await debugPanel({ payload: withDiagnostics(diagnosticsFixture()) });
+  clock.connectedCallback();
+  globalThis.setInterval = realSetInterval;
+  globalThis.clearInterval = realClearInterval;
+  const tick = timers.find((timer) => timer.ms === 15000);
+  assert.ok(tick, "a 15-second Debug timer exists");
+  assert.match(clock.shadowRoot.innerHTML, /Diagnostikens ålder.*0 s \/ 300 s/s);
+  let scheduled = 0;
+  clock._scheduleRender = () => { scheduled += 1; clock._render(); };
+  NOW += 45000;
+  tick.fn();
+  assert.equal(scheduled, 1);
+  assert.match(clock.shadowRoot.innerHTML, /Diagnostikens ålder.*45 s \/ 300 s/s);
+  clock._view = "overview";
+  tick.fn();
+  assert.equal(scheduled, 1, "the timer only renders the Debug view");
+  NOW = saved;
+  clock.disconnectedCallback?.call({ ...clock, _resetLiveControls() {} });
 };
 
 scenarios.debug_hot_water_missing_stale_and_disabled = async () => {

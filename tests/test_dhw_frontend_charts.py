@@ -26,6 +26,9 @@ SCENARIOS = [
     "history_entry_change",
     "debug_hot_water_section",
     "debug_hot_water_optimisation_kinds",
+    "debug_hot_water_production_is_not_claimed",
+    "debug_hot_water_expired_request_is_history",
+    "debug_sections_keep_user_state",
     "debug_hot_water_missing_stale_and_disabled",
     "debug_export_hot_water",
 ]

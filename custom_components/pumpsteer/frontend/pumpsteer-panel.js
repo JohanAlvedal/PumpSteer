@@ -137,10 +137,14 @@ const TEXT = {
       decisionStage: "Steg som avgjorde beslutet",
       intentStage: "Steg som satte avsikten",
       optimizing: {
-        price_wait: "Optimering pågår: varmvattnet hålls tillbaka i väntan på billigare el.",
-        economic_charge: "Optimering pågår: varmvatten laddas nu i ett valt billigt prisfönster.",
-        economic_preheat: "Optimering pågår: tanken förvärms inför en pristopp.",
+        price_wait: "Optimering: PumpSteer begär att varmvattenproduktion väntar på billigare el.",
+        economic_charge: "Optimering: beslutet är att ladda i ett valt billigt prisfönster. Om produktion faktiskt sker visas under Observerad produktion.",
+        economic_preheat: "Optimering: beslutet är att förvärma inför en pristopp. Om produktion faktiskt sker visas under Observerad produktion.",
       },
+      historical: "Tidigare beslut, styrbegäran gäller inte längre",
+      requestNoValidity: "saknar giltighetstid – gäller inte",
+      productionAllowed: "Tillåten produktion",
+      productionRequested: "Begärd extra produktion",
       missingValue: "saknas",
       yes: "ja",
       no: "nej",
@@ -501,10 +505,14 @@ const TEXT = {
       decisionStage: "Stage that decided",
       intentStage: "Stage that set the intent",
       optimizing: {
-        price_wait: "Optimising: hot water is held back while waiting for cheaper electricity.",
-        economic_charge: "Optimising: hot water is charging now in a selected cheap price window.",
-        economic_preheat: "Optimising: the tank is preheating ahead of a price peak.",
+        price_wait: "Optimising: PumpSteer requests that hot water production waits for cheaper electricity.",
+        economic_charge: "Optimising: the decision is to charge in a selected cheap price window. Whether production happens is shown under Observed production.",
+        economic_preheat: "Optimising: the decision is to preheat ahead of a price peak. Whether production happens is shown under Observed production.",
       },
+      historical: "Earlier decision, the control request is no longer valid",
+      requestNoValidity: "has no valid validity time – not valid",
+      productionAllowed: "Production allowed",
+      productionRequested: "Extra production requested",
       missingValue: "missing",
       yes: "yes",
       no: "no",
@@ -840,7 +848,23 @@ class PumpSteerPanel extends HTMLElement {
     this.shadowRoot.addEventListener("pointermove", (ev) => this._onHover(ev));
     this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
     this.shadowRoot.addEventListener("change", (ev) => this._onInput(ev));
+    // "toggle" does not bubble; capture it so the Debug view can keep the
+    // sections the user opened or closed across automatic rebuilds.
+    this.shadowRoot.addEventListener("toggle", (ev) => this._onDebugToggle(ev), true);
+    this._debugOpen = {};
     this.addEventListener("pointerleave", () => this._onHover(null));
+  }
+
+  _onDebugToggle(ev) {
+    const el = ev?.target;
+    const key = el?.dataset?.debugSection;
+    if (key) this._debugOpen[key] = el.open === true;
+  }
+
+  _debugDetails(key, defaultOpen) {
+    // The user's own choice wins over the default after any rebuild.
+    const open = Object.hasOwn(this._debugOpen, key) ? this._debugOpen[key] : defaultOpen;
+    return `<details data-debug-section="${esc(key)}"${open ? " open" : ""}>`;
   }
 
   set hass(hass) {
@@ -872,11 +896,17 @@ class PumpSteerPanel extends HTMLElement {
       this._histKey = null;
       this._scheduleRender();
     }, 5 * 60 * 1000);
+    // Ages and request validity in the Debug view move with the clock, not
+    // only with new sensor events.
+    this._debugTimer = setInterval(() => {
+      if (this._view === "debug") this._scheduleRender();
+    }, 15 * 1000);
   }
 
   disconnectedCallback() {
     window.removeEventListener("keydown", this._onKey);
     clearInterval(this._statsTimer);
+    clearInterval(this._debugTimer);
     this._resetLiveControls();
   }
 
@@ -2619,7 +2649,7 @@ class PumpSteerPanel extends HTMLElement {
       </section>
       ${cards}
       ${hotWaterOn ? this._hwDebugHtml() : ""}
-      <section class="card"><details><summary>${esc(t.debugAll)}</summary><pre class="debug-raw">${esc(raw)}</pre></details></section>
+      <section class="card">${this._debugDetails("all_attributes", false)}<summary>${esc(t.debugAll)}</summary><pre class="debug-raw">${esc(raw)}</pre></details></section>
     </div>`;
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
@@ -2640,8 +2670,8 @@ class PumpSteerPanel extends HTMLElement {
     };
     const row = (label, value, attrs = "") =>
       `<div class="debug-row"${attrs}><span class="muted">${esc(label)}</span><strong>${esc(shown(value))}</strong></div>`;
-    const section = (title, body, open = false) =>
-      `<section class="card" data-hw-debug="${esc(title)}"><details${open ? " open" : ""}><summary><strong>${esc(title)}</strong></summary>${body}</details></section>`;
+    const section = (key, title, body, open = false) =>
+      `<section class="card" data-hw-debug="${esc(title)}">${this._debugDetails(`hw_${key}`, open)}<summary><strong>${esc(title)}</strong></summary>${body}</details></section>`;
     const head = `<p class="muted">${esc(t.intro)}</p>`;
     const notice = (text, kind) =>
       `<section class="card" data-hw-debug="${esc(t.title)}"><h2>${esc(t.title)}</h2>${head}<p class="hw-debug-notice" data-hw-debug-state="${esc(kind)}">${esc(text)}</p></section>`;
@@ -2677,11 +2707,17 @@ class PumpSteerPanel extends HTMLElement {
     const optimization = d.optimization || {};
 
     const validUntil = Date.parse(requested.valid_until);
+    const hasRequest = !!requested.kind && requested.kind !== "none";
+    // Missing or unreadable validity is never presented as valid.
+    let requestCurrent = false;
     let requestState = t.requestNone;
-    if (requested.kind && requested.kind !== "none") {
-      requestState = Number.isFinite(validUntil) && Date.now() > validUntil
-        ? t.requestExpired
-        : `${t.requestValid} ${requested.valid_until}`;
+    if (hasRequest) {
+      if (!Number.isFinite(validUntil)) requestState = t.requestNoValidity;
+      else if (Date.now() > validUntil) requestState = t.requestExpired;
+      else {
+        requestCurrent = true;
+        requestState = `${t.requestValid} ${requested.valid_until}`;
+      }
     }
 
     const obstacles = [];
@@ -2695,7 +2731,12 @@ class PumpSteerPanel extends HTMLElement {
       if (reason && reason !== "ok" && reason !== "not_configured") obstacles.push(`${t.inputProblem} ${name}: ${reason}`);
     }
     if (d.decision_stage && stageReason) obstacles.push(`${t.decisionStage}: ${d.decision_stage} – ${stageReason}`);
-    const summary = optimization.active
+    // An optimisation that rests on an expired or unbounded request is past
+    // decision history, not a current request.
+    const historical = optimization.active && hasRequest && !requestCurrent;
+    const summary = historical
+      ? `<p data-hw-debug-summary="historical" data-hw-debug-kind="${esc(optimization.kind)}">${esc(t.historical)}: ${esc(t.optimizing[optimization.kind] || optimization.kind)}</p>`
+      : optimization.active
       ? `<p data-hw-debug-summary="optimizing" data-hw-debug-kind="${esc(optimization.kind)}">${esc(t.optimizing[optimization.kind] || optimization.kind)}</p>`
       : `<p data-hw-debug-summary="not-optimizing"><strong>${esc(t.whyNot)}</strong></p>${obstacles.length ? `<ul>${obstacles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted">${esc(t.noLimits)}</p>`}`;
     const decisionCard = `<section class="card" data-hw-debug="${esc(t.title)}"><h2>${esc(t.title)}</h2>${head}${summary}
@@ -2710,19 +2751,21 @@ class PumpSteerPanel extends HTMLElement {
       const changed = step.changed_intent || step.changed_reason;
       return `<tr${changed ? ' class="hw-debug-changed"' : ""}><td>${esc(step.stage)}</td><td>${esc(step.intent ?? "—")}</td><td>${esc(shown(step.reason))}</td><td>${changed ? esc(t.changed) : ""}</td></tr>`;
     }).join("");
-    const chainCard = section(t.chain, `<div class="hw-debug-table"><table><thead><tr><th>${esc(t.stage)}</th><th>${esc(t.intent)}</th><th>${esc(t.reason)}</th><th></th></tr></thead><tbody>${chainRows}</tbody></table></div>`, true);
+    const chainCard = section("chain", t.chain, `<div class="hw-debug-table"><table><thead><tr><th>${esc(t.stage)}</th><th>${esc(t.intent)}</th><th>${esc(t.reason)}</th><th></th></tr></thead><tbody>${chainRows}</tbody></table></div>`, true);
 
-    const controlCard = section(t.control, `
+    const controlCard = section("control", t.control, `
       ${row(t.calculated, arbitration ? `${shown(arbitration.intent)} · ${shown(arbitration.reason)}` : null)}
       ${row(t.published, `${decision.intent || missing} · ${decision.reason || missing}`)}
       ${row(t.requested, `${requested.kind || missing} · ${requestState}`)}
+      ${row(t.productionAllowed, hasRequest && !requestCurrent ? null : !requested.block)}
+      ${row(t.productionRequested, hasRequest && !requestCurrent ? null : requested.extra_hot_water)}
       ${row(t.command, out.command ?? t.none)}
       ${row(t.readback, out.readback)}
       ${row(t.observed, out.observed_production)}
       ${row(t.physical, out.physical_control === "not_confirmed" ? t.notConfirmed : out.physical_control)}
       ${row(t.requestValidity, validity.request_validity_seconds == null ? null : `${validity.request_validity_seconds} ${t.seconds}`)}`, true);
 
-    const priceCard = section(t.price, `
+    const priceCard = section("price", t.price, `
       ${row(t.priceSource, source ? `${source.reason} · ${source.slot_count} ${t.slots}` : null)}
       ${row(t.currentPrice, source?.current_price)}
       ${row(t.planner, planner ? `${planner.status} · ${planner.reason}` : null)}
@@ -2749,9 +2792,9 @@ class PumpSteerPanel extends HTMLElement {
       learning.push(row("demand_level", usage.demand_level));
       learning.push(row("demand_risk", d.demand_risk));
     }
-    const learningCard = section(t.learning, learning.join("") || `<p class="muted">${esc(missing)}</p>`);
+    const learningCard = section("learning", t.learning, learning.join("") || `<p class="muted">${esc(missing)}</p>`);
 
-    const marginCard = section(t.margin, margin ? `
+    const marginCard = section("margin", t.margin, margin ? `
       ${row(t.marginMinutes, margin.minutes == null ? null : `${margin.minutes} min`)}
       ${row("margin_source", margin.source)}
       ${row("margin_reason", margin.reason)}
@@ -2772,11 +2815,11 @@ class PumpSteerPanel extends HTMLElement {
     const limitRows = ["absolute_minimum", "comfort_minimum", "normal_target", "precharge_target"]
       .map((key) => row(key, limits[key] == null ? null : `${limits[key]} °C`)).join("") +
       row("minimum_confidence", limits.minimum_confidence == null ? null : `${limits.minimum_confidence} %`);
-    const inputsCard = section(t.inputs, `${inputRows || `<p class="muted">${esc(missing)}</p>`}<h3>${esc(t.limits)}</h3>${limitRows}`);
+    const inputsCard = section("inputs", t.inputs, `${inputRows || `<p class="muted">${esc(missing)}</p>`}<h3>${esc(t.limits)}</h3>${limitRows}`);
 
     const safety = d.safety || {};
     const charge = d.charge || {};
-    const safetyCard = section(t.safety, `
+    const safetyCard = section("safety", t.safety, `
       ${row("force_latched", safety.force_latched)}
       ${row("hold_minutes", safety.hold_minutes)}
       ${row("max_hold_hours", safety.max_hold_hours)}
@@ -2787,7 +2830,7 @@ class PumpSteerPanel extends HTMLElement {
       ${row("assist_after_minutes", charge.assist_after_minutes)}
       ${row("start_delay_minutes", charge.start_delay_minutes)}`);
 
-    const raw = section(t.raw, `<pre class="debug-raw">${esc(JSON.stringify(d, null, 2))}</pre>`);
+    const raw = section("raw", t.raw, `<pre class="debug-raw">${esc(JSON.stringify(d, null, 2))}</pre>`);
     return decisionCard + chainCard + controlCard + priceCard + learningCard + marginCard + inputsCard + safetyCard + raw;
   }
 
