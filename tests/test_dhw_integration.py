@@ -1226,3 +1226,80 @@ def test_production_reporting_mode_defaults_to_periodic():
     assert values[key] is False
     assert normalize_options(values)[0][key] is False
     assert normalize_options({**values, key: "on"})[1] == {key: "invalid_boolean"}
+
+
+def _run_cycles_without_shutdown(monkeypatch, hours):
+    """Run normal cycles, then drop the coordinator like a Home Assistant stop.
+
+    Home Assistant does not unload config entries when it stops, so
+    ``async_shutdown`` never runs and only periodic saves reach storage.
+    """
+    start = datetime(2026, 12, 16, 6, tzinfo=timezone.utc)
+    clock = {"now": start, "monotonic": 1000.0}
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: clock["now"])
+    monkeypatch.setattr(coordinator_module, "monotonic", lambda: clock["monotonic"])
+    states = {
+        "sensor.tank": _state("52", {"unit_of_measurement": "°C"}, start),
+        "sensor.price": _state("1", {"today": [1.0 + (i % 5) for i in range(24)]}),
+    }
+    hass, entry, _ = _runtime(
+        states,
+        {
+            "hot_water_temperature_entity": "sensor.tank",
+            "electricity_price_entity": "sensor.price",
+        },
+    )
+    coordinator = HotWaterCoordinator(hass, entry)
+    asyncio.run(coordinator.async_initialize())
+    temperature = 52.0
+    for step in range(int(hours * 3600 / 300)):
+        clock["now"] = start + timedelta(seconds=300 * step)
+        clock["monotonic"] = 1000.0 + 300 * step
+        temperature = temperature - 0.03 if temperature > 48 else 55.0
+        states["sensor.tank"] = _state(
+            f"{temperature:.1f}", {"unit_of_measurement": "°C"}, clock["now"]
+        )
+        asyncio.run(coordinator._async_update_data())
+    clock["now"] += timedelta(minutes=5)
+    clock["monotonic"] += 300
+    states["sensor.tank"] = _state(
+        f"{temperature:.1f}", {"unit_of_measurement": "°C"}, clock["now"]
+    )
+    return hass, entry, coordinator
+
+
+def test_restart_without_shutdown_keeps_learning_and_safety(monkeypatch):
+    hass, entry, first = _run_cycles_without_shutdown(monkeypatch, hours=14)
+    assert first.thermal_model.observation_count > 100
+    assert first.safety.hold_lockout_until is None
+    assert first._safety_store.key in hass.storage
+
+    second = HotWaterCoordinator(hass, entry)
+    asyncio.run(second.async_initialize())
+    saved = hass.storage[first._thermal_store.key]["observations"]
+    assert second.thermal_model.observation_count == len(saved) > 100
+    samples = hass.storage[first._usage_store.key]["samples"]
+    assert samples and second.usage_model.as_dict()["samples"] == samples
+    assert second.safety.hold_lockout_until is None
+
+
+def test_missing_safety_store_keeps_learning_but_locks_out(monkeypatch):
+    # Installations whose safety store was never written before this fix.
+    hass, entry, first = _run_cycles_without_shutdown(monkeypatch, hours=3)
+    del hass.storage[first._safety_store.key]
+    saved = len(hass.storage[first._thermal_store.key]["observations"])
+
+    second = HotWaterCoordinator(hass, entry)
+    asyncio.run(second.async_initialize())
+    lockout = second.safety.hold_lockout_until
+    assert lockout is not None
+    assert second.thermal_model.observation_count == saved > 0
+    asyncio.run(second._async_update_data())
+    stored = hass.storage[second._safety_store.key]
+    assert stored["supervisor"]["hold_lockout_until"] == lockout
+
+    # The conservative lockout survives the next restart without shutdown.
+    third = HotWaterCoordinator(hass, entry)
+    asyncio.run(third.async_initialize())
+    assert third.safety.hold_lockout_until == lockout
+    assert third.thermal_model.observation_count >= saved

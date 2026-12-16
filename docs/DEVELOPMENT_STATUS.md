@@ -1,5 +1,14 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 DHW learning persistence across restarts
+
+2026-12-16 · `feat/optional-hot-water-optimization`
+
+- Root cause: Home Assistant does not unload config entries when it stops, so `HotWaterCoordinator.async_shutdown` (the only unconditional safety save) never runs on a restart. The safety store was otherwise written only on a safety or charge transition and could be missing, and `async_initialize` restored the thermal and usage models only when the safety store's `source_entity` matched. Learning was dropped, a 12-hour lockout was set and the first cycle overwrote the stored history.
+- Fix: the models are restored on their own `source_entity` provenance, independently of the safety store. The safety state is marked dirty after initialization, so the first full cycle persists it. Lockouts for missing, invalid or mismatched safety data, the restart hold lockout and startup verification are unchanged. No storage format or key changes.
+- Installations whose safety store was never written get one conservative 12-hour lockout on the first restart after this change; learning is kept.
+- Regression tests cover a restart without shutdown and a missing safety store.
+
 ## PR #314 DHW production signal reporting mode
 
 2026-12-16 · `feat/optional-hot-water-optimization`

@@ -337,18 +337,19 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             source_matches = (
                 isinstance(safety, dict) and safety.get("source_entity") == source
             )
-            if source_matches:
-                now = dt_util.utcnow().timestamp()
-                for model, payload in (
-                    (self.thermal_model, thermal),
-                    (self.usage_model, usage),
+            # Each model carries its own provenance; the safety store is not
+            # always written, so it must not gate learning history.
+            now = dt_util.utcnow().timestamp()
+            for model, payload in (
+                (self.thermal_model, thermal),
+                (self.usage_model, usage),
+            ):
+                if (
+                    source
+                    and isinstance(payload, dict)
+                    and payload.get("source_entity") == source
                 ):
-                    if (
-                        source
-                        and isinstance(payload, dict)
-                        and payload.get("source_entity") == source
-                    ):
-                        model.restore(payload, now=now)
+                    model.restore(payload, now=now)
             if source_matches and _valid_safety_state(safety.get("supervisor")):
                 self.safety.restore(safety["supervisor"])
                 self.charge.restore(safety.get("charge"))
@@ -368,6 +369,9 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             _LOGGER.exception("Hot water state could not be restored")
             self.safety.hold_lockout_until = dt_util.utcnow().timestamp() + 12 * 3600
+        # HA stop does not unload the entry, so shutdown never saves. Persist
+        # the restored (or locked-out) safety state on the first full cycle.
+        self._safety_dirty = True
 
     async def async_shutdown(self) -> None:
         """Stop polling and persist the module's own model state."""
