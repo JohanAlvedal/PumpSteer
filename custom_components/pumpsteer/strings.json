@@ -6,7 +6,11 @@
         "data": {
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
-          "electricity_price_entity": "Electricity price sensor"
+          "electricity_price_entity": "Electricity price sensor",
+          "outdoor_source_mode": "Outdoor temperature source"
+        },
+        "data_description": {
+          "outdoor_source_mode": "Own sensors (default) uses the outdoor sensor. Weather only uses the weather entity's current temperature; the outdoor sensor is then an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage."
         }
       }
     },
@@ -14,7 +18,9 @@
       "required": "This field is required",
       "entity_not_found": "Entity not found",
       "entity_unavailable": "Entity unavailable",
-      "unknown": "An unknown error occurred"
+      "unknown": "An unknown error occurred",
+      "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
+      "invalid_outdoor_mode": "Unknown outdoor temperature source"
     }
   },
   "options": {
@@ -91,7 +97,7 @@
           "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water.",
           "hot_water_production_change_driven": "Off (default): the signal must report at least every two hours, otherwise it is treated as unavailable. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck 'not producing' value can then allow a hold while the heat pump heats.",
           "hot_water_hygiene_entity": "Optional on/off signal that is on during the heat pump's hygiene program. An unknown signal prevents blocking.",
-          "outdoor_source_mode": "Own sensors (default) uses the primary and backup sensors. Weather only uses the current temperature of the weather entity, with own sensors as an optional fallback. Weighted combines both.",
+          "outdoor_source_mode": "Own sensors (default) uses the primary and backup sensors. Weather only uses the current temperature of the weather entity, with own sensors as an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage.",
           "outdoor_sensor_weight": "Relative weight for the own outdoor sensors in weighted mode.",
           "outdoor_weather_weight": "Relative weight for the weather temperature in weighted mode."
         }

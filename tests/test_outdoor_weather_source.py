@@ -340,3 +340,28 @@ def test_guard_watches_weather_outdoor_source(request, monkeypatch, mode, expect
     monkeypatch.setattr(relay_guard, "async_track_state_change_event", subscribe)
     with manager.temperature_write(lambda: True, active_outdoor=None):
         assert set(watched) == expected
+
+
+def test_config_flow_allows_weather_only_without_own_sensor(request):
+    from custom_components.pumpsteer.config_flow import PumpSteerConfigFlow
+
+    controller, states, _ = request.getfixturevalue("control")
+    states["sensor.price"] = SimpleNamespace(state="1.0", attributes={})
+    states[WEATHER] = SimpleNamespace(state="cloudy", attributes={"temperature": 1})
+    flow = PumpSteerConfigFlow()
+    flow.hass = controller.hass
+    base = {
+        "indoor_temp_entity": "sensor.indoor",
+        "electricity_price_entity": "sensor.price",
+        "price_tomorrow_entity": "sensor.price",
+    }
+    # Default mode keeps the existing requirement for an own outdoor sensor.
+    assert flow._validate_entities(base) == {"real_outdoor_entity": "required"}
+    assert flow._validate_entities({**base, "outdoor_source_mode": "weather"}) == {
+        "weather_entity": "required_for_outdoor_mode"
+    }
+    weather_only = {**base, "outdoor_source_mode": "weather", "weather_entity": WEATHER}
+    assert flow._validate_entities(weather_only) == {}
+    assert flow._validate_entities(
+        {**weather_only, "outdoor_source_mode": "weighted"}
+    ) == {"real_outdoor_entity": "required"}

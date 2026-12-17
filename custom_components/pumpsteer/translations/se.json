@@ -6,7 +6,11 @@
         "data": {
           "indoor_temp_entity": "Inomhustemperatursensor",
           "real_outdoor_entity": "Utomhustemperatursensor",
-          "electricity_price_entity": "Elprisensor"
+          "electricity_price_entity": "Elprisensor",
+          "outdoor_source_mode": "Källa för utomhustemperatur"
+        },
+        "data_description": {
+          "outdoor_source_mode": "Egna givare (standard) använder utomhusgivaren. Endast väder använder väderentitetens aktuella temperatur; utomhusgivaren blir då en valfri reserv. Viktad kombination väger samman båda. Varning: med Endast väder och ingen egen utomhusgivare går PumpSteer i säkert läge så fort väderdata saknas, till exempel vid internetavbrott."
         }
       }
     },
@@ -14,7 +18,9 @@
       "required": "Det här fältet är obligatoriskt",
       "entity_not_found": "Entiteten hittades inte",
       "entity_unavailable": "Entiteten är otillgänglig",
-      "unknown": "Ett okänt fel uppstod"
+      "unknown": "Ett okänt fel uppstod",
+      "required_for_outdoor_mode": "Den här källan för utomhustemperatur kräver en väderentitet",
+      "invalid_outdoor_mode": "Okänd källa för utomhustemperatur"
     }
   },
   "options": {
@@ -86,7 +92,7 @@
           "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
           "hot_water_production_change_driven": "Av (standard): signalen måste rapportera minst varannan timme, annars räknas den som otillgänglig. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat 'ingen produktion' kan då tillåta blockering medan värmepumpen värmer.",
           "hot_water_hygiene_entity": "Valfri signal som är på under hygienprogrammet. Okänd signal stoppar blockeringsbegäran.",
-          "outdoor_source_mode": "Egna givare (standard) använder primär- och reservgivaren. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman båda.",
+          "outdoor_source_mode": "Egna givare (standard) använder primär- och reservgivaren. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman båda. Varning: med Endast väder och ingen egen utomhusgivare går PumpSteer i säkert läge så fort väderdata saknas, till exempel vid internetavbrott.",
           "outdoor_sensor_weight": "Relativ vikt för de egna utomhusgivarna i viktat läge.",
           "outdoor_weather_weight": "Relativ vikt för vädertemperaturen i viktat läge."
         }

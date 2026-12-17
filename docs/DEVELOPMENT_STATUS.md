@@ -7,7 +7,8 @@
 - New optional `outdoor_source_mode` (`sensor` default / `weather` / `weighted`) with `outdoor_sensor_weight` and `outdoor_weather_weight`. Uses the existing `weather_entity`; primary/backup unchanged and used as fallback or as one weighted source. Weather freshness 2 h, −50…+50 °C, °F converted, 2-cycle rejoin. No learning reset; source changes cancel only an active validation session. Relay Guard also watches the weather entity in weather/weighted modes.
 - Validation (panel, options flow, legacy sensor editor): weather required in weather/weighted modes, own sensor optional only in weather mode, backup requires primary, weights 0.1–100. Options flow now includes the mode and weights so saving the native dialog keeps them; the outdoor sensor field is optional in its schema and enforced by shared validation.
 - Panel: mode selector, suggestion to use the weather temperature on new configuration (no own sensor), read-only preview with shares, calculated value, weather/own difference and heat pump curve note. sv/en, light/dark, mobile/desktop checked in headless Chromium. Not yet tested in a real Home Assistant installation.
-- Tests: 1280 passed, ruff 0.15.8 clean. Next decision: owner test with real weather data before merge.
+- Initial setup dialog also offers the mode, so a new installation can run Weather only without an own outdoor sensor (warning in the field description, panel and options dialog). Default mode keeps the existing requirement.
+- Tests: 1281 passed, ruff 0.15.8 clean. Next decision: owner test with real weather data before merge.
 
 ## PR #314 per-panel theme picker
 

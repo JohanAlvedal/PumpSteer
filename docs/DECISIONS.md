@@ -460,7 +460,8 @@ trigger an integration reload.
 combination*. The weather source is the existing `weather_entity`; no new
 entity key is added. In weighted mode the weather is weighted against the
 primary/backup pair as one source, so Primary/Backup keeps its meaning.
-Weather only is allowed without an own sensor, with a warning in the panel;
+Weather only is allowed without an own sensor, also in the initial setup
+dialog, with a warning in the panel and dialog texts;
 own sensors are then an optional fallback. Weather is treated as unavailable
 when its last report is older than 2 hours (weather integrations poll
 periodically, so report age reflects provider health), when restored, outside

@@ -7,6 +7,12 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import selector
 
 from .options_flow import PumpSteerOptionsFlowHandler
+from .outdoor_temperature import (
+    OUTDOOR_MODE_KEY,
+    OUTDOOR_MODE_SENSOR,
+    OUTDOOR_MODE_WEATHER,
+    OUTDOOR_MODES,
+)
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "pumpsteer"
@@ -35,11 +41,24 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required("indoor_temp_entity"): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),
-                    vol.Required("real_outdoor_entity"): selector(
+                    # Optional in the schema: weather-only mode may run without
+                    # an own outdoor sensor. _validate_entities enforces the rest.
+                    vol.Optional("real_outdoor_entity"): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),
                     vol.Optional("weather_entity"): selector(
                         {"entity": {"domain": "weather"}}
+                    ),
+                    vol.Optional(
+                        OUTDOOR_MODE_KEY, default=OUTDOOR_MODE_SENSOR
+                    ): selector(
+                        {
+                            "select": {
+                                "options": list(OUTDOOR_MODES),
+                                "translation_key": OUTDOOR_MODE_KEY,
+                                "mode": "dropdown",
+                            }
+                        }
                     ),
                     vol.Required(
                         "electricity_price_entity",
@@ -57,6 +76,10 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def _validate_entities(self, user_input: dict) -> dict:
         """Validate selected entities."""
         errors = {}
+        mode = user_input.get(OUTDOOR_MODE_KEY) or OUTDOOR_MODE_SENSOR
+        if mode not in OUTDOOR_MODES:
+            errors[OUTDOOR_MODE_KEY] = "invalid_outdoor_mode"
+            mode = OUTDOOR_MODE_SENSOR
 
         required_fields = (
             "indoor_temp_entity",
@@ -65,10 +88,19 @@ class PumpSteerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "price_tomorrow_entity",
         )
 
+        if mode != OUTDOOR_MODE_SENSOR:
+            required_fields = (*required_fields, "weather_entity")
         for field in required_fields:
             entity_id = user_input.get(field)
             if not entity_id:
-                errors[field] = "required"
+                # Weather-only mode: an own outdoor sensor is an optional fallback.
+                if field == "real_outdoor_entity" and mode == OUTDOOR_MODE_WEATHER:
+                    continue
+                errors[field] = (
+                    "required_for_outdoor_mode"
+                    if field == "weather_entity"
+                    else "required"
+                )
                 continue
             if not self._entity_exists(entity_id):
                 errors[field] = "entity_not_found"
