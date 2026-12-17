@@ -543,3 +543,20 @@ symbols (✓, ⚠, ✕).
 **Reason:** Users run PumpSteer in light, dark and custom themes; hardcoded
 colors gave poor contrast in light mode and ignored user themes.
 
+**Per-panel theme choice (2026-12-17):** A discreet theme button at the top
+right of the shared panel header offers *Auto – follows Home Assistant*
+(default), *Light* and *Dark*. The choice covers the whole panel (all tabs,
+Settings, Debug, pickers, dialogs and charts), applies immediately without a
+reload and never rebuilds forms, so unsaved edits, open dialogs and focus are
+kept. It is stored per browser in `localStorage` under `pumpsteer.theme` and
+does not change Home Assistant's theme, other dashboards or other users. The
+existing theme support is reused: *Auto* uses Home Assistant's variables as
+before; when the chosen mode differs from Home Assistant's, the panel sets
+`data-theme-override` and maps its `--ps-*` variables to Home Assistant's
+default light or dark base palette, so there is still only one UI set. An
+unknown stored value falls back to *Auto*.
+
+**Reason:** Some users want PumpSteer in a different mode than the rest of
+Home Assistant (for example a light panel on a wall tablet with a dark HA
+theme) without changing their global theme.
+

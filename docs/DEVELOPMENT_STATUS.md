@@ -1,5 +1,12 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 per-panel theme picker
+
+2026-12-17 · `feat/optional-hot-water-optimization`
+
+- Theme button at the top right of the panel header: Auto (default, follows Home Assistant), Light, Dark. Applies to the whole panel immediately, stored per browser in `localStorage` (`pumpsteer.theme`), no effect on Home Assistant or other users. Reuses the existing theme variables; a forced mode maps them to Home Assistant's default light/dark palette. Unsaved edits, open dialogs and focus are kept.
+- Checked in headless Chromium (sv desktop, en mobile): forced light in dark HA, forced dark in light HA, back to Auto, Escape closes the menu, choice persists after reload, draft kept. Not yet tested in a real Home Assistant installation. No control, learning or safety changes.
+
 ## PR #314 settings editing, weighting help and light/dark mode
 
 2026-12-17 · `feat/optional-hot-water-optimization`

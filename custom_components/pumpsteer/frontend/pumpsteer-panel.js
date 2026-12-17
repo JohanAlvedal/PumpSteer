@@ -17,6 +17,8 @@ const SETTINGS_VIEWS = ["sources", "debug"];
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const REQUIRED_SOURCES = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity"];
 const PICKER_LIMIT = 50;
+const THEME_KEY = "pumpsteer.theme";
+const THEME_PREFS = ["auto", "light", "dark"];
 
 const TEXT = {
   sv: {
@@ -55,6 +57,7 @@ const TEXT = {
     estimateNote: "Uppskattning, inte mätning. Justera kWh per °C och timme under integrationens alternativ.",
     settings: "Inställningar",
     mainMenu: "Huvudmeny",
+    theme: { label: "Tema", auto: "Auto – följer Home Assistant", light: "Ljust", dark: "Mörkt", short: { auto: "Auto", light: "Ljust", dark: "Mörkt" } },
     debugSubTab: "Debug",
     sources: "Sensorer och anslutningar",
     hotWater: {
@@ -460,6 +463,7 @@ const TEXT = {
     estimateNote: "An estimate, not a measurement. Tune kWh per °C and hour in the integration options.",
     settings: "Settings",
     mainMenu: "Main menu",
+    theme: { label: "Theme", auto: "Auto – follows Home Assistant", light: "Light", dark: "Dark", short: { auto: "Auto", light: "Light", dark: "Dark" } },
     debugSubTab: "Debug",
     sources: "Sensors & Connections",
     hotWater: {
@@ -852,6 +856,15 @@ class PumpSteerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    // Per-browser theme preference; it never changes Home Assistant itself.
+    this._themePref = "auto";
+    try {
+      const stored = globalThis.localStorage?.getItem(THEME_KEY);
+      if (THEME_PREFS.includes(stored)) this._themePref = stored;
+    } catch (_err) {
+      // Storage can be blocked; Auto is used then.
+    }
+    this._themeMenuOpen = false;
     this._entries = null;
     this._entryIndex = 0;
     this._view = "overview";
@@ -953,10 +966,51 @@ class PumpSteerPanel extends HTMLElement {
     // Follow Home Assistant's own light/dark decision (including "auto" and
     // custom themes) by setting a host attribute; CSS variables do the rest,
     // so switching theme never rebuilds the page or touches unsaved edits.
+    // A forced Light/Dark preference that differs from Home Assistant's mode
+    // swaps in that mode's base palette for this panel only.
     const dark = this._hass?.themes?.darkMode;
-    const mode = dark === true ? "dark" : dark === false ? "light"
+    const haMode = dark === true ? "dark" : dark === false ? "light"
       : (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)")?.matches ? "light" : "dark");
-    if (typeof this.setAttribute === "function" && this.getAttribute?.("data-theme") !== mode) this.setAttribute("data-theme", mode);
+    const mode = this._themePref === "auto" ? haMode : this._themePref;
+    const override = mode !== haMode ? mode : null;
+    if (typeof this.setAttribute !== "function") return;
+    if (this.getAttribute?.("data-theme") !== mode) this.setAttribute("data-theme", mode);
+    if (override) {
+      if (this.getAttribute?.("data-theme-override") !== override) this.setAttribute("data-theme-override", override);
+    } else {
+      this.removeAttribute?.("data-theme-override");
+    }
+  }
+
+  _setThemePref(pref) {
+    if (!THEME_PREFS.includes(pref)) return;
+    this._themePref = pref;
+    try {
+      globalThis.localStorage?.setItem(THEME_KEY, pref);
+    } catch (_err) {
+      // The choice still applies for this visit.
+    }
+    this._themeMenuOpen = false;
+    this._applyTheme();
+    this._paintThemeControl();
+  }
+
+  _themeControl() {
+    const t = this._t.theme;
+    const pref = this._themePref;
+    const icon = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>`;
+    const items = THEME_PREFS.map((key) =>
+      `<button type="button" role="menuitemradio" aria-checked="${key === pref}" class="theme-item${key === pref ? " on" : ""}" data-action="theme-set" data-value="${key}"><span class="theme-check" aria-hidden="true">${key === pref ? "✓" : ""}</span>${esc(t[key])}</button>`
+    ).join("");
+    return `<button type="button" class="theme-btn" data-action="theme-menu" aria-haspopup="menu" aria-expanded="${this._themeMenuOpen}" aria-label="${esc(`${t.label}: ${t.short[pref]}`)}" title="${esc(`${t.label}: ${t.short[pref]}`)}">${icon}${pref === "auto" ? "" : `<span class="theme-badge">${esc(t.short[pref])}</span>`}</button>
+      ${this._themeMenuOpen ? `<div class="theme-menu" role="menu" aria-label="${esc(t.label)}">${items}</div>` : ""}`;
+  }
+
+  _paintThemeControl() {
+    // Patch only the header control so forms, dialogs and drafts stay intact.
+    const el = this.shadowRoot.querySelector("[data-theme-control]");
+    if (el) el.innerHTML = this._themeControl();
+    if (this._themeMenuOpen) this.shadowRoot.querySelector('.theme-item[aria-checked="true"]')?.focus?.();
   }
 
   set narrow(v) {
@@ -3211,6 +3265,20 @@ class PumpSteerPanel extends HTMLElement {
       return;
     }
     const el = ev.composedPath().find((n) => n.dataset && n.dataset.action);
+    if (this._themeMenuOpen && !ev.composedPath().some((n) => n.dataset && "themeControl" in n.dataset)) {
+      this._themeMenuOpen = false;
+      this._paintThemeControl();
+    }
+    if (el?.dataset.action === "theme-menu") {
+      this._themeMenuOpen = !this._themeMenuOpen;
+      this._paintThemeControl();
+      return;
+    }
+    if (el?.dataset.action === "theme-set") {
+      this._setThemePref(el.dataset.value);
+      this.shadowRoot.querySelector(".theme-btn")?.focus?.();
+      return;
+    }
     if (!el) return;
     const a = el.dataset.action;
     const hass = this._hass;
@@ -3931,6 +3999,13 @@ class PumpSteerPanel extends HTMLElement {
   }
 
   _onPickerKey(ev) {
+    if (ev.key === "Escape" && this._themeMenuOpen) {
+      ev.preventDefault();
+      this._themeMenuOpen = false;
+      this._paintThemeControl();
+      this.shadowRoot.querySelector(".theme-btn")?.focus?.();
+      return;
+    }
     const el = ev.composedPath()[0];
     const key = el?.dataset?.picker;
     if (!key) return;
@@ -4273,7 +4348,7 @@ class PumpSteerPanel extends HTMLElement {
           ${this._narrow ? "<ha-menu-button></ha-menu-button>" : ""}
           <h1>${t.title}</h1>
         </div>
-        ${pill}
+        <div class="header-end">${pill}<div class="theme-control" data-theme-control>${this._themeControl()}</div></div>
       </header>`;
   }
 
@@ -4303,11 +4378,24 @@ class PumpSteerPanel extends HTMLElement {
         min-height: 100vh;
         font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif);
       }
+      /* A forced Light/Dark choice that differs from Home Assistant's mode uses
+         Home Assistant's default base palette for that mode, in this panel only. */
+      :host([data-theme-override="light"]) { --primary-text-color: #212121; --secondary-text-color: #727272; --primary-background-color: #fafafa; --secondary-background-color: #e5e5e5; --card-background-color: #ffffff; --divider-color: rgba(0, 0, 0, 0.12); --disabled-color: #bdbdbd; }
+      :host([data-theme-override="dark"]) { --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --primary-background-color: #111111; --secondary-background-color: #282828; --card-background-color: #1c1c1c; --divider-color: rgba(225, 225, 225, 0.12); --disabled-color: #6f6f6f; }
       /* Light mode: darker text shades keep semantic text readable on light cards. */
       :host([data-theme="light"]) { --ps-text-mix: 62%; --ps-violet: #7c4dff; --ps-card: var(--card-background-color, #fff); --ps-track: var(--secondary-background-color, #eef0f3); color-scheme: light; }
       * { box-sizing: border-box; }
       .page { max-width: 1360px; margin: 0 auto; padding: clamp(12px, 3vw, 32px); display: flex; flex-direction: column; gap: 16px; }
       header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+      .header-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+      .theme-control { position: relative; }
+      .theme-btn { display: inline-flex; align-items: center; gap: 4px; min-width: 36px; height: 36px; padding: 0 8px; border: 1px solid var(--divider-color); border-radius: 999px; background: transparent; color: var(--secondary-text-color); font: inherit; font-size: 12px; cursor: pointer; }
+      .theme-btn:hover, .theme-btn:focus-visible, .theme-btn[aria-expanded="true"] { color: var(--primary-text-color); background: var(--ps-track); }
+      .theme-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 230px; padding: 4px; background: var(--ps-card); color: var(--primary-text-color); border: 1px solid var(--divider-color); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
+      .theme-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 10px; border: none; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+      .theme-item:hover, .theme-item:focus-visible { background: var(--ps-track); }
+      .theme-item.on { font-weight: 600; }
+      .theme-check { width: 14px; color: var(--primary-color); }
       .title { display: flex; align-items: center; gap: 8px; }
       h1 { margin: 0; font-size: 24px; font-weight: 600; }
       h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
