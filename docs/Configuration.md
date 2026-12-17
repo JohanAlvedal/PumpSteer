@@ -107,7 +107,7 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** to access 
 | **Generic output interval** | Minimum minutes between Generic Output System calls. | 5 min |
 | **Estimated savings: kWh per °C and hour** | Assumed electricity use per °C of signal offset per hour. Used only by the beta **Estimated Savings** sensor; has no effect on control. See [Dashboard Setup](DASHBOARD#how-estimated-savings-is-calculated-beta). | 0.07 |
 | **Show PumpSteer panel in the sidebar** | Adds the built-in PumpSteer page to the Home Assistant sidebar. Display only; turning it off removes the page. | Off |
-| **Enable hot water optimization** | Starts a separate advisory planner. It makes no physical DHW service calls. | Off |
+| **Enable WaterSteer (hot water optimization)** | Starts a separate advisory planner. It makes no physical DHW service calls. | Off |
 | **Hot water temperature sensor** | Optional tank sensor in °C. With no valid sensor, blocking is never requested. | None |
 | **Hot water production signal** | Optional binary or power entity indicating whether the heat pump is already producing hot water. | None |
 | **Heat pump hygiene program signal** | Optional on/off entity that is on during the heat pump's hygiene cycle. An active or unreliable configured signal prevents blocking. | None |

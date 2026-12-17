@@ -56,9 +56,9 @@ panel._hass = { language: "sv", user: { is_admin: true }, states: {
 }};
 panel._sourceDraft = { hot_water_enabled: false, hot_water_temperature_entity: "", hot_water_production_entity: "", hot_water_hygiene_entity: "" };
 panel._sourceSnapshot = { ...panel._sourceDraft };
-assert.match(panel._navigation(), /Varmvatten/);
+assert.match(panel._navigation(), /WaterSteer/);
 panel._renderHotWater();
-assert.match(panel.shadowRoot.innerHTML, /Aktivera varmvattenoptimering/);
+assert.match(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
 assert.equal(panel._sourceCandidates("hot_water_temperature_entity")[0].entity_id, "sensor.tank");
 assert.equal(panel._sourceCandidates("hot_water_hygiene_entity")[0].entity_id, "binary_sensor.hygiene");
@@ -89,9 +89,9 @@ panel._renderHotWater();
 assert.match(panel.shadowRoot.innerHTML, /Waiting for the planned precharge window/);
 panel._hass.user.is_admin = false;
 panel._renderHotWater();
-assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera varmvattenoptimering/);
+assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
 panel._entries[0].hot_water_enabled = false;
-assert.doesNotMatch(panel._navigation(), /Varmvatten/);
+assert.doesNotMatch(panel._navigation(), /WaterSteer/);
 """
 
 

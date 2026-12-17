@@ -311,7 +311,7 @@ scenarios.save_and_reset = async () => {
 scenarios.loading_and_non_admin = async () => {
   const panel = makePanel({ admin: false });
   panel._render();
-  assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera varmvattenoptimering/);
+  assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
   assert.match(panel.shadowRoot.innerHTML, /data-hw-live="status"/);
   const writes = panel.shadowRoot.fullWrites;
   for (let tick = 1; tick <= 10; tick += 1) update(panel, tick);
@@ -334,8 +334,8 @@ scenarios.plan_learning = async () => {
   assert.equal(count(html, /class="hw-price"/g), 12, "12 hourly slots in the next 12 h");
   assert.match(html, /hw-marker/, "current measured temperature shown");
   assert.doesNotMatch(html, /NaN|undefined/);
-  assert.match(panel.shadowRoot.innerHTML, /Varmvattenplan/);
-  assert.match(panel.shadowRoot.innerHTML, /Varmvattenhistorik/);
+  assert.match(panel.shadowRoot.innerHTML, /WaterSteer – plan/);
+  assert.match(panel.shadowRoot.innerHTML, /WaterSteer – historik/);
 };
 
 scenarios.plan_ready = async () => {
@@ -613,7 +613,7 @@ const withDiagnostics = (diagnostics, extra = {}) => ({ ...planPayload(), diagno
 scenarios.debug_hot_water_section = async () => {
   const panel = await debugPanel({ payload: withDiagnostics(diagnosticsFixture()) });
   const html = panel.shadowRoot.innerHTML;
-  assert.match(html, /Varmvatten – beslutsunderlag/);
+  assert.match(html, /WaterSteer – beslutsunderlag/);
   assert.match(html, /Varför optimering inte sker/);
   assert.match(html, /Priskälla: tomorrow_prices_unavailable/);
   assert.match(html, /Prisplanerare: learning – autonomy_confidence_below_minimum/);
@@ -801,7 +801,7 @@ scenarios.debug_hot_water_missing_stale_and_disabled = async () => {
   assert.match(failing.shadowRoot.innerHTML, /data-hw-debug-state="error"/);
 
   const disabled = await debugPanel({ enabled: false, payload: planPayload() });
-  assert.doesNotMatch(disabled.shadowRoot.innerHTML, /Varmvatten – beslutsunderlag/);
+  assert.doesNotMatch(disabled.shadowRoot.innerHTML, /WaterSteer – beslutsunderlag/);
   assert.equal(disabled._calls.filter((c) => c.type === "pumpsteer/hot_water/plan").length, 0, "no plan call when the module is off");
 };
 

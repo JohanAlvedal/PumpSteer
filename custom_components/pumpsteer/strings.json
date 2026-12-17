@@ -54,7 +54,7 @@
           "indoor_temp_weight_2": "Secondary indoor sensor weight",
           "indoor_temp_entity_3": "Third indoor temperature sensor (optional)",
           "indoor_temp_weight_3": "Third indoor sensor weight",
-          "hot_water_enabled": "Enable hot water optimization",
+          "hot_water_enabled": "Enable WaterSteer (hot water optimization)",
           "hot_water_temperature_entity": "Hot water temperature sensor (optional)",
           "hot_water_production_entity": "Hot water production signal (optional)",
           "hot_water_production_change_driven": "Production signal reports only on change",
@@ -83,7 +83,7 @@
           "indoor_temp_weight_2": "Relative weight for the secondary indoor sensor.",
           "indoor_temp_entity_3": "Optional third indoor sensor for a weighted average indoor temperature.",
           "indoor_temp_weight_3": "Relative weight for the third indoor sensor.",
-          "hot_water_enabled": "Independent advisory hot water optimization. No physical service calls are made.",
+          "hot_water_enabled": "WaterSteer: independent advisory hot water optimization. No physical service calls are made.",
           "hot_water_temperature_entity": "Select a sensor in °C. Without one, blocking is never requested.",
           "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water.",
           "hot_water_production_change_driven": "Off (default): the signal must report at least every two hours, otherwise it is treated as unavailable. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck 'not producing' value can then allow a hold while the heat pump heats.",
@@ -119,19 +119,19 @@
         "name": "DHW temperature"
       },
       "status": {
-        "name": "DHW status"
+        "name": "WaterSteer status"
       },
       "remaining": {
         "name": "DHW remaining"
       },
       "confidence": {
-        "name": "DHW confidence"
+        "name": "WaterSteer confidence"
       }
     },
     "binary_sensor": {
-      "block_requested": { "name": "DHW block requested" },
-      "extra_requested": { "name": "DHW extra requested" },
-      "safety": { "name": "DHW safety" }
+      "block_requested": { "name": "WaterSteer block requested" },
+      "extra_requested": { "name": "WaterSteer extra hot water requested" },
+      "safety": { "name": "WaterSteer safety" }
     }
   }
 }

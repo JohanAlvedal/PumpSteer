@@ -1,5 +1,14 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 WaterSteer as the visible product name
+
+2026-12-17 · `feat/optional-hot-water-optimization`
+
+- Text-only change approved by Johan: the hot water tab, enable toggle, intro, plan/history chart titles, Debug section, status texts and options-dialog label now name WaterSteer in Swedish and English. Translated entity names for status, confidence, block/extra requests and safety also use WaterSteer.
+- Descriptive hot water wording for physical quantities and sensors (tank temperature, production, extra hot water, hygiene, chart lanes, "DHW temperature", "DHW remaining") is unchanged.
+- No Python modules, entity IDs, unique IDs, configuration keys, storage keys or WebSocket endpoints changed; entity IDs are set explicitly, so automations are unaffected. Only displayed entity names change.
+- Frontend tests that matched the old headings were updated to the new names.
+
 ## PR #314 DHW learning persistence across restarts
 
 2026-12-16 · `feat/optional-hot-water-optimization`
