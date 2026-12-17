@@ -13,6 +13,21 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.1-beta.3] — Flexible outdoor temperature sources and WaterSteer (Pre-release)
+
+### Added
+- **Outdoor temperature source** ([#314](https://github.com/JohanAlvedal/PumpSteer/pull/314)): optional `outdoor_source_mode` with *Own sensors* (default, unchanged primary/backup behavior), *Weather only* (current temperature of the configured weather entity, own sensors as optional fallback) and *Weighted combination* (primary/backup pair weighted against the weather). Available in the setup dialog, options dialog and panel, with a read-only preview and a suggestion to use the weather temperature on new configurations.
+- **WaterSteer** (optional advisory domestic hot water optimization, disabled by default): plan and history charts, decision diagnostics in Debug and the debug export, support for change-driven production sensors.
+- **Panel**: main menu PumpSteer | WaterSteer | Settings, free editing with validation on save, searchable sensor pickers, decimal comma, weighting explanation with preview, light/dark theme support and a per-panel Auto/Light/Dark theme picker.
+
+### Fixed
+- WaterSteer learning is kept across Home Assistant restarts.
+- Relay Guard keeps valid writes across report-clock-only updates; measured temperature drops are kept separate from legacy validation errors.
+
+### Safety and compatibility
+- Weather outdoor data is rejected when unavailable, restored, older than 2 hours, outside −50…+50 °C or in an unsupported unit, and rejoins after two healthy cycles. Relay Guard also watches the weather entity in weather and weighted modes. Without any valid outdoor source PumpSteer enters Safe Mode as before.
+- Existing installations keep their behavior. No reset of thermal learning data, no changed entity IDs, configuration keys or storage keys.
+
 ## [2.3.1-beta.2] — Backup outdoor sensor, debug export and live control feedback (Pre-release)
 
 ### Added
