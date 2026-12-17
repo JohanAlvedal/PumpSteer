@@ -636,3 +636,38 @@ unknown stored value falls back to *Auto*.
 Home Assistant (for example a light panel on a wall tablet with a dark HA
 theme) without changing their global theme.
 
+
+## Branch Strategy
+
+### Why development goes through a `develop` branch (2026-12-17)
+
+**Decision:** `develop` is the integration branch for ongoing PumpSteer and
+WaterSteer development. It was created from `main` at `61a1f24`, and PR #314
+(`feat/optional-hot-water-optimization`) was merged into it with a merge
+commit (`151c9c0`).
+
+- New work starts on a short-lived feature branch from the current `develop`
+  (for example `feat/watersteer-settings`) and is proposed as a small pull
+  request against `develop`.
+- Pull requests into `develop` are merged with a merge commit, so the history
+  of each development step is preserved. No force-push and no rewriting of
+  shared history.
+- `main` only changes through a separate pull request from `develop`, with its
+  own explicit approval from the owner and the `main` ruleset (required
+  `check (3.12/3.13/3.14)` checks and resolved review threads).
+- Existing development branches are kept; nothing is deleted as part of a
+  branch-strategy change.
+- Releases are never created automatically. A tag and a GitHub release are
+  created and published manually by the owner; the `release` job in `ci.yml`
+  only runs when a release is published. Merging into `develop` does not tag
+  or publish anything.
+- Learning data and storage keys are unaffected by branch changes.
+
+**Reason:** PR #314 grew to 37 commits and 74 files, which made review and
+approval hard to follow. Smaller pull requests against `develop` keep each
+step reviewable while `main` stays the stable line that HACS users install.
+
+**CI note:** `test.yml` (ruff, pytest on Python 3.12–3.14) runs on every pull
+request, including those against `develop`, but on push only for `main`.
+`ci.yml` runs on push to `main` and `develop`, and on pull requests against
+`main` only. Hassfest and HACS validation run on every push and pull request.

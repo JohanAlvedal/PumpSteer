@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## Branch strategy: `develop` and smaller pull requests
+
+2026-12-17 · `develop`, `feat/watersteer-settings`
+
+- Created `develop` from `main` at `61a1f24` (`main` unchanged).
+- PR #314 retargeted from `main` to `develop` and merged with a merge commit: `151c9c0` (parents `61a1f24` and PR head `598c097`, v2.3.1-beta.4). All checks on `598c097` were green (`check (3.12/3.13/3.14)`, Hassfest, HACS, CodeQL, GitGuardian). Four Codex review threads remain unresolved but outdated; the code addresses them (model payloads carry `source_entity`, price slots compared in UTC, unload serialized with the hot water transition lock).
+- No release, tag or version change. No branches deleted, no learning data reset.
+- Next stage on `feat/watersteer-settings` (draft PR against `develop`): technical analysis only, no implementation before owner approval, of separate WaterSteer settings, configurable temperature limits, physical feedback and notifications.
+- Rules recorded in `docs/DECISIONS.md` → "Branch Strategy".
+
 ## PR #314 WaterSteer direct ON/OFF control
 
 2026-12-17 · `feat/optional-hot-water-optimization`
