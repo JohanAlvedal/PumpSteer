@@ -1,5 +1,28 @@
 # PumpSteer – arbetsstatus
 
+## WaterSteer stage 1: separate settings (PR #317)
+
+2026-12-17 · `feat/watersteer-settings` (draft PR #317 against `develop`)
+
+- Panel: Settings → WaterSteer (administrators) holds the WaterSteer form with its own Save/Cancel; the WaterSteer tab shows status, plan and history for the saved configuration and links to the settings. Sensors & Connections no longer saves WaterSteer fields. Drafts, searchable entity pickers, free editing and theme support unchanged.
+- Backend: `pumpsteer/hot_water/config/get|save` (admin, allowlist of six fields, `expected` conflict check, existing WaterSteer validation); `pumpsteer/config/save` limited to PumpSteer's 25 fields. Both are synchronous callbacks, so read-check-write is atomic.
+- Options dialog: three-way merge against the values it showed; a field changed in both places gives `concurrent_change` (sv/en); options it does not show are kept.
+- No change to control or WaterSteer decision logic, entity IDs, storage keys or learning data. No release or version change.
+- Tests: new `tests/test_watersteer_settings_save.py`, updated panel/frontend tests. 1373 passed, ruff 0.15.8 clean.
+- Owner review follow-up: the options dialog compared against a form without WaterSteer's fields when WaterSteer was disabled, so fields added after enabling it (or a disable from the panel while the dialog was open) caused a false `concurrent_change`, and an identical change in both places was a conflict. Reproduced with the real dialog schema and fixed; 6 regression tests with the real `_schema` (also checked locally with real voluptuous). HA lifecycle verified: no `await` between the conflict check and `async_update_entry`. 1379 passed, ruff clean.
+- Next decision: owner review of stage 1 before merge into `develop`. Stages 2–5 (limits, feedback, monitoring with `binary_sensor.pumpsteer_dhw_deviation`, notifications) follow as separate PRs, see `docs/DECISIONS.md` → "WaterSteer settings, limits, feedback and notifications".
+
+## Branch strategy: `develop` and smaller pull requests
+
+2026-12-17 · `develop`, `feat/watersteer-settings`
+
+- Created `develop` from `main` at `61a1f24` (`main` unchanged).
+- PR #314 retargeted from `main` to `develop` and merged with a merge commit: `151c9c0` (parents `61a1f24` and PR head `598c097`, v2.3.1-beta.4). All checks on `598c097` were green (`check (3.12/3.13/3.14)`, Hassfest, HACS, CodeQL, GitGuardian). Four Codex review threads remain unresolved but outdated; the code addresses them (model payloads carry `source_entity`, price slots compared in UTC, unload serialized with the hot water transition lock).
+- No release, tag or version change. No branches deleted, no learning data reset.
+- Next stage on `feat/watersteer-settings` (draft PR against `develop`): technical analysis only, no implementation before owner approval, of separate WaterSteer settings, configurable temperature limits, physical feedback and notifications.
+- Rules recorded in `docs/DECISIONS.md` → "Branch Strategy".
+- PR #318 (merged into `develop` as `d2e4cca`): `test.yml` now also runs on push to `develop`. All jobs, Python versions, ruff and frontend checks unchanged; the workflow has read-only permissions and no release or tag steps.
+
 ## PR #314 WaterSteer direct ON/OFF control
 
 2026-12-17 · `feat/optional-hot-water-optimization`

@@ -6,6 +6,7 @@ import pytest
 
 from custom_components.pumpsteer.panel_options import (
     DEFAULTS,
+    HOT_WATER_FIELDS,
     OPTION_FIELDS,
     configured_options,
     normalize_options,
@@ -51,8 +52,11 @@ def _valid():
 
 
 def test_full_panel_options_are_explicit_allowlist():
-    assert len(OPTION_FIELDS) == 31
+    # WaterSteer's six fields are saved by their own command.
+    assert len(OPTION_FIELDS) == 25
     assert OPTION_FIELDS == tuple(DEFAULTS)
+    assert not set(OPTION_FIELDS) & set(HOT_WATER_FIELDS)
+    assert len(HOT_WATER_FIELDS) == 6
     assert validate_options(_hass(), _valid()) == {}
 
 

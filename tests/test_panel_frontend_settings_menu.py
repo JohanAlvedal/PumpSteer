@@ -62,9 +62,16 @@ const click = (value) => panel._onClick({
   await click("settings");
   assert.equal(panel._view, "sources");
   assert.equal(loads, 1);
-  assert.deepEqual(subTabs(), ["sources", "debug"]);
-  assert.match(panel._navigation(), /Sensors &amp; Connections/);
+  assert.deepEqual(subTabs(), ["sources", "hot_water_settings", "debug"]);
+  assert.match(panel._navigation(), /Sensors &amp; Connections<.*>WaterSteer<.*>Debug</s);
   assert.match(panel._navigation(), /data-value="settings" aria-current="page"/);
+
+  await click("hot_water_settings");
+  assert.equal(panel._view, "hot_water_settings");
+  assert.match(panel._navigation(), /data-value="hot_water_settings" aria-current="page"/);
+  assert.match(panel._navigation(), /data-value="settings" aria-current="page"/);
+  await click("settings");
+  assert.equal(panel._view, "hot_water_settings");
 
   await click("debug");
   assert.equal(panel._view, "debug");
@@ -86,6 +93,12 @@ const click = (value) => panel._onClick({
   assert.deepEqual(subTabs(), ["debug"]);
   await click("sources");
   assert.equal(panel._view, "debug");
+  // WaterSteer settings are admin-only too.
+  await click("hot_water_settings");
+  assert.equal(panel._view, "debug");
+  panel._view = "hot_water_settings";
+  panel._render();
+  assert.doesNotMatch(panel.shadowRoot.innerHTML, /ps-source-hot_water_enabled/);
 
   // WaterSteer stays hidden for non-admins while it is disabled.
   panel._entries[0].hot_water_enabled = false;

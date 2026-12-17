@@ -20,9 +20,13 @@ from .const import DOMAIN, SHOW_PANEL_OPTION
 from .settings import PUMPSTEER_VERSION
 from .outdoor_temperature import OUTDOOR_MODE_KEY, outdoor_mode
 from .panel_options import (
+    HOT_WATER_FIELD_SET,
     OPTION_FIELD_SET,
+    configured_hot_water_options,
     configured_options,
+    normalize_hot_water_options,
     normalize_options,
+    validate_hot_water_panel_options,
     validate_options,
 )
 from .sensor_config import (
@@ -207,13 +211,16 @@ def _ws_sensor_config_save(
 @websocket_api.require_admin
 @callback
 def _ws_config_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """Read all editable native integration options for the admin panel."""
+    """Read all editable native integration options for the admin panel.
+
+    The answer includes the WaterSteer fields so the panel loads everything in
+    one call; saving them goes through ``pumpsteer/hot_water/config/save``.
+    """
     entry = _source_entry(hass, connection, msg)
     if entry is None:
         return
-    connection.send_result(
-        msg["id"], {"entry_id": entry.entry_id, "values": configured_options(entry)}
-    )
+    values = {**configured_options(entry), **configured_hot_water_options(entry)}
+    connection.send_result(msg["id"], {"entry_id": entry.entry_id, "values": values})
 
 
 @websocket_api.websocket_command(
@@ -250,6 +257,74 @@ def _ws_config_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         return
     if normalized != current:
         # Preserve unrelated options, including future backup sensor settings.
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, **normalized}
+        )
+    connection.send_result(msg["id"], {"success": True, "values": normalized})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "pumpsteer/hot_water/config/get",
+        vol.Required("entry_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def _ws_hot_water_config_get(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Read only the WaterSteer options for an administrator."""
+    entry = _source_entry(hass, connection, msg)
+    if entry is None:
+        return
+    connection.send_result(
+        msg["id"],
+        {"entry_id": entry.entry_id, "values": configured_hot_water_options(entry)},
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "pumpsteer/hot_water/config/save",
+        vol.Required("entry_id"): str,
+        vol.Required("expected"): dict,
+        vol.Required("values"): dict,
+    }
+)
+@websocket_api.require_admin
+@callback
+def _ws_hot_water_config_save(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Save only the WaterSteer options after checking concurrent edits.
+
+    The handler is a synchronous callback: reading the current options,
+    comparing them with ``expected`` and writing the merged options happen in
+    one event-loop step, so no other save can interleave.
+    """
+    entry = _source_entry(hass, connection, msg)
+    if entry is None:
+        return
+    incoming = msg["values"]
+    expected = msg["expected"]
+    if set(incoming) != HOT_WATER_FIELD_SET or set(expected) != HOT_WATER_FIELD_SET:
+        connection.send_error(msg["id"], "invalid_fields", "Unexpected option fields")
+        return
+    current = configured_hot_water_options(entry)
+    if expected != current:
+        connection.send_result(
+            msg["id"], {"success": False, "conflict": True, "values": current}
+        )
+        return
+    normalized, errors = normalize_hot_water_options(incoming)
+    if not errors:
+        errors = validate_hot_water_panel_options(hass, normalized)
+    if errors:
+        connection.send_result(msg["id"], {"success": False, "errors": errors})
+        return
+    if normalized != current:
+        # Every PumpSteer and unrelated option is kept as it is.
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, **normalized}
         )
@@ -297,6 +372,8 @@ async def async_sync_panel(
             websocket_api.async_register_command(hass, _ws_config_get)
             websocket_api.async_register_command(hass, _ws_config_save)
             websocket_api.async_register_command(hass, _ws_hot_water_plan)
+            websocket_api.async_register_command(hass, _ws_hot_water_config_get)
+            websocket_api.async_register_command(hass, _ws_hot_water_config_save)
             state["ws"] = True
         js_file = Path(__file__).parent / "frontend" / "pumpsteer-panel.js"
         mtime = await hass.async_add_executor_job(_file_mtime, js_file)

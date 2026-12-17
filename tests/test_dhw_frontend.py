@@ -58,7 +58,15 @@ panel._sourceDraft = { hot_water_enabled: false, hot_water_temperature_entity: "
 panel._sourceSnapshot = { ...panel._sourceDraft };
 assert.match(panel._navigation(), /WaterSteer/);
 panel._renderHotWater();
+// The WaterSteer tab has no settings form; admins get a link to Settings.
+assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
+assert.match(panel.shadowRoot.innerHTML, /WaterSteer är avstängt/);
+assert.match(panel.shadowRoot.innerHTML, /data-value="hot_water_settings"/);
+panel._view = "hot_water_settings";
+panel._lastSig = null;
+panel._renderHotWaterSettings();
 assert.match(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
+assert.match(panel.shadowRoot.innerHTML, /data-scope="hot_water"/);
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
 assert.equal(panel._sourceCandidates("hot_water_temperature_entity")[0].entity_id, "sensor.tank");
 assert.equal(panel._sourceCandidates("hot_water_hygiene_entity")[0].entity_id, "binary_sensor.hygiene");
@@ -77,12 +85,22 @@ panel._hass.states["sensor.pumpsteer_dhw_status"] = {
 };
 panel._hass.states["sensor.pumpsteer_dhw_remaining"] = { state: "360" };
 panel._hass.states["sensor.pumpsteer_dhw_confidence"] = { state: "70" };
+panel._renderHotWaterSettings();
+assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
+assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_hygiene_entity/);
+// Status follows the saved configuration, not the unsaved checkbox.
+panel._view = "hot_water";
+panel._renderHotWater();
+assert.doesNotMatch(panel.shadowRoot.innerHTML, /Blockering begärs/);
+panel._entries[0].hot_water_enabled = true;
+panel._loadHotWaterPlan = () => {};
+panel._loadHotWaterHistory = () => {};
 panel._renderHotWater();
 assert.match(panel.shadowRoot.innerHTML, /Blockering begärs/);
 assert.match(panel.shadowRoot.innerHTML, /endast en begäran/);
 assert.match(panel.shadowRoot.innerHTML, /Temperaturen och prognosen/);
-assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
-assert.match(panel.shadowRoot.innerHTML, /ps-source-hot_water_hygiene_entity/);
+assert.doesNotMatch(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
+assert.match(panel.shadowRoot.innerHTML, /id="hw-open-settings"/);
 
 panel._hass.states["sensor.pumpsteer_dhw_status"].attributes = {reason: "waiting_for_planned_precharge_window", explanation: "Waiting for the planned precharge window."};
 panel._renderHotWater();
@@ -90,6 +108,7 @@ assert.match(panel.shadowRoot.innerHTML, /Waiting for the planned precharge wind
 panel._hass.user.is_admin = false;
 panel._renderHotWater();
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
+assert.doesNotMatch(panel.shadowRoot.innerHTML, /hw-open-settings/);
 panel._entries[0].hot_water_enabled = false;
 assert.doesNotMatch(panel._navigation(), /WaterSteer/);
 """

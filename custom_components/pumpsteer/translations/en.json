@@ -112,7 +112,8 @@
       "invalid_outdoor_mode": "Unknown outdoor temperature source",
       "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
       "backup_requires_primary": "A backup outdoor sensor requires a primary outdoor sensor",
-      "invalid_control_mode": "Unknown WaterSteer control mode"
+      "invalid_control_mode": "Unknown WaterSteer control mode",
+      "concurrent_change": "These settings were changed elsewhere (for example in the PumpSteer panel) while this dialog was open. The current values are shown; make your change again."
     }
   },
   "entity": {

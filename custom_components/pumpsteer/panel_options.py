@@ -67,16 +67,23 @@ DEFAULTS: dict[str, Any] = {
     "modbus_interval_minutes": 5,
     SAVINGS_KWH_OPTION: DEFAULT_KWH_PER_C_HOUR,
     SHOW_PANEL_OPTION: False,
+}
+
+# WaterSteer has its own panel form and save command, so a PumpSteer save and
+# a WaterSteer save never send, compare or write each other's fields.
+HOT_WATER_DEFAULTS: dict[str, Any] = {
     ENABLED: False,
+    CONTROL_MODE: CONTROL_BLOCK_ONLY,
     TEMPERATURE_ENTITY: "",
     PRODUCTION_ENTITY: "",
     PRODUCTION_CHANGE_DRIVEN: False,
     HYGIENE_ENTITY: "",
-    CONTROL_MODE: CONTROL_BLOCK_ONLY,
 }
 
 OPTION_FIELDS = tuple(DEFAULTS)
 OPTION_FIELD_SET = frozenset(OPTION_FIELDS)
+HOT_WATER_FIELDS = tuple(HOT_WATER_DEFAULTS)
+HOT_WATER_FIELD_SET = frozenset(HOT_WATER_FIELDS)
 TEXT_FIELDS = frozenset(
     (
         *SENSOR_FIELDS,
@@ -97,6 +104,7 @@ TEXT_FIELDS = frozenset(
         CONTROL_MODE,
     )
 )
+BOOLEAN_FIELDS = frozenset((SHOW_PANEL_OPTION, ENABLED, PRODUCTION_CHANGE_DRIVEN))
 FLOAT_FIELDS = frozenset(
     (
         "indoor_temp_weight_1",
@@ -115,22 +123,33 @@ TEMPERATURE_FIELDS = frozenset(
 PRICE_FIELDS = frozenset(("electricity_price_entity", "price_tomorrow_entity"))
 
 
-def configured_options(entry: Any) -> dict[str, Any]:
-    """Get options with controller-equivalent option-over-data precedence."""
+def _resolved(entry: Any, defaults: dict[str, Any]) -> dict[str, Any]:
     current = {**entry.data, **entry.options}
     return {
         key: current.get(key) if current.get(key) is not None else default
-        for key, default in DEFAULTS.items()
+        for key, default in defaults.items()
     }
 
 
-def normalize_options(values: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+def configured_options(entry: Any) -> dict[str, Any]:
+    """Get PumpSteer options with controller-equivalent option-over-data precedence."""
+    return _resolved(entry, DEFAULTS)
+
+
+def configured_hot_water_options(entry: Any) -> dict[str, Any]:
+    """Get the WaterSteer options with the same precedence and defaults."""
+    return _resolved(entry, HOT_WATER_DEFAULTS)
+
+
+def normalize_options(
+    values: dict[str, Any], fields: tuple[str, ...] = OPTION_FIELDS
+) -> tuple[dict[str, Any], dict[str, str]]:
     """Convert form values to persisted native types and reject malformed input."""
     result: dict[str, Any] = {}
     errors: dict[str, str] = {}
-    if set(values) != OPTION_FIELD_SET:
+    if set(values) != set(fields):
         return {}, {"base": "invalid_fields"}
-    for key in OPTION_FIELDS:
+    for key in fields:
         value = values[key]
         if key in TEXT_FIELDS:
             # Older installs may store notification cooldown as an integer.
@@ -166,12 +185,29 @@ def normalize_options(values: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
                 errors[key] = "invalid_interval"
                 continue
             result[key] = int(number)
-        elif key in (SHOW_PANEL_OPTION, ENABLED, PRODUCTION_CHANGE_DRIVEN):
+        elif key in BOOLEAN_FIELDS:
             if not isinstance(value, bool):
                 errors[key] = "invalid_boolean"
                 continue
             result[key] = value
     return result, errors
+
+
+def normalize_hot_water_options(
+    values: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Normalize exactly the WaterSteer panel fields."""
+    return normalize_options(values, HOT_WATER_FIELDS)
+
+
+def validate_hot_water_panel_options(
+    hass: Any, values: dict[str, Any]
+) -> dict[str, str]:
+    """Validate the WaterSteer form with the same rules as the options dialog."""
+    normalized, errors = normalize_hot_water_options(values)
+    if errors:
+        return errors
+    return validate_hot_water_options(hass, normalized)
 
 
 def _is_temp_source(state: Any, *, allow_other_units: bool) -> bool:
@@ -211,7 +247,6 @@ def validate_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
         return errors
 
     errors.update(validate_sensor_fields(hass, normalized))
-    errors.update(validate_hot_water_options(hass, normalized))
     for key in TEMPERATURE_FIELDS.intersection(SENSOR_FIELDS):
         if key in errors:
             continue

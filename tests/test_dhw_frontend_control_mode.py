@@ -46,7 +46,7 @@ panel._sourceDraft = {
   hot_water_hygiene_entity: "", hot_water_control_mode: "block_only",
 };
 panel._sourceSnapshot = { ...panel._sourceDraft };
-const html = () => { panel._lastSig = null; panel._renderHotWater(); return panel.shadowRoot.innerHTML; };
+const html = () => { panel._lastSig = null; panel._renderHotWaterSettings(); return panel.shadowRoot.innerHTML; };
 
 let page = html();
 assert.match(page, /id="ps-source-hot_water_control_mode"/);
