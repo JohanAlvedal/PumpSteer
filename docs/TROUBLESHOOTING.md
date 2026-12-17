@@ -286,7 +286,7 @@ fresh install shows no savings bars during the first hour.
 
 ## Hot water is not optimising
 
-Open **Diagnostics / Debug** in the PumpSteer sidebar. With hot water enabled,
+Open **Settings → Debug** in the PumpSteer sidebar. With hot water enabled,
 the hot water section shows the published decision, the stage that decided
 it, the full decision chain and why optimisation is not happening. Check
 these first:

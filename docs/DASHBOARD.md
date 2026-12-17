@@ -32,8 +32,10 @@ instead of `number.pumpsteer_brake_ramp_time`).
 
 ### Guided settings and Diagnostics
 
-The built-in panel offers an admin-only
-**Sensors & connections** page for the existing integration options:
+The panel's main menu is **PumpSteer | WaterSteer | Settings**, with Settings
+always right-most. Settings has two sub-tabs, **Sensors & Connections** and
+**Debug**. The built-in panel offers an admin-only
+**Settings → Sensors & Connections** page for the existing integration options:
 
 - Temperature and weighted indoor sources (up to three), outdoor temperature
 - Current/tomorrow electricity prices, weather forecast
@@ -57,7 +59,7 @@ detect stale edits, and preserve unrelated options including future backup
 outdoor sensor settings. No changes are made to `settings.py` or to the
 controller. The existing native OptionsFlow remains available.
 
-The **Diagnostics / Debug** page is read-only. It displays the selected
+The **Settings → Debug** page is read-only and available to every panel user. It displays the selected
 PumpSteer entity's state, operating mode, input temperatures, price/braking
 data, available Thermal Learning diagnostics and expandable raw attributes.
 
@@ -84,13 +86,13 @@ For an installation with the panel disabled, enable the sidebar option in
 Home Assistant's native **Settings → Devices & services → PumpSteer →
 Configure** dialog.
 
-### Optional Hot water tab
+### Optional WaterSteer tab
 
 Administrators can enable the independent hot water planner and select an
 optional tank temperature sensor and production signal. Entity suggestions
 come from Home Assistant's current state; nothing is selected automatically.
 The panel saves through the same validated, concurrent-edit-aware options
-path as the Sensors & connections tab. Non-admin users see the Hot water tab
+path as the Sensors & Connections tab. Non-admin users see the WaterSteer tab
 only when the module is enabled.
 
 The tab shows the current tank reading, status, blocking request, reason,
@@ -101,7 +103,7 @@ Price plans and capacity forecasts are estimates, not measured savings.
 
 ### Sensor configuration in the sidebar panel (administrators)
 
-The built-in panel now has a **Sensors & connections** tab for Home Assistant
+The built-in panel has a **Settings → Sensors & Connections** tab for Home Assistant
 administrators. It provides explanatory text and suggestions from currently
 registered sensor and weather entities. A suggestion is never automatically
 selected, and sensor IDs can be entered manually.

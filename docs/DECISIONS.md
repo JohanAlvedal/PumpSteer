@@ -448,3 +448,39 @@ separate verified override.
 full Home Assistant restart. Reading current entry data also avoids stale cached values
 when options change. Hardware-listener changes that require re-registration may still
 trigger an integration reload.
+
+---
+
+## Panel naming and navigation
+
+### Why WaterSteer is the visible name of the hot water feature
+
+**Decision:** The optional domestic hot water feature is presented as
+**WaterSteer** in Swedish and English: the panel tab, enable toggle, plan,
+history and Debug headings, status texts, the options-dialog label and the
+translated names of its status, confidence, request and safety entities.
+Descriptive "hot water"/"varmvatten" wording stays where it names a physical
+quantity or sensor (tank temperature, production, extra hot water, hygiene,
+chart lanes, "DHW temperature", "DHW remaining").
+
+**Reason:** The module is adapted from the separate WaterSteer project and is
+its own product within PumpSteer. Internal names are deliberately unchanged:
+Python modules (`hot_water/`), entity IDs and unique IDs (`pumpsteer_dhw_*`),
+configuration keys (`hot_water_*`), storage keys and WebSocket commands
+(`pumpsteer/hot_water/*`), so automations, history and learning data are kept.
+
+### Why the main menu is PumpSteer | WaterSteer | Settings
+
+**Decision:** The panel's main menu is **PumpSteer | WaterSteer | Settings**,
+with Settings always right-most. Settings has two sub-tabs: **Sensors &
+Connections** and **Debug**. The complete Debug view, including PumpSteer and
+WaterSteer diagnostics and the JSON export, lives under Settings → Debug.
+
+**Reason:** Configuration and troubleshooting are secondary to the two
+products and belong together. Permissions are unchanged: Sensors &
+Connections and its WebSocket actions remain administrator-only, Debug remains
+available to every panel user, and a non-administrator opening Settings lands
+on Debug without gaining administrative rights. WaterSteer is shown to
+non-administrators only when it is enabled. The internal view keys
+(`sources`, `debug`, `hot_water`) are unchanged.
+

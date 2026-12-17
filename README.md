@@ -47,7 +47,7 @@ An optional sidebar panel shows the current decision, the price plan for the nex
 ## Optional hot water optimization
 
 PumpSteer can run an independent domestic hot water planner alongside the house
-PI controller. It is off by default. Enable it from the sidebar's **Hot water**
+PI controller. It is off by default. Enable it from the sidebar's **WaterSteer**
 tab or the integration options, then select a tank temperature sensor in °C and,
 optionally, a signal that indicates hot water production. The planner uses the
 existing PumpSteer electricity price sensors. No YAML or `settings.py` edit is

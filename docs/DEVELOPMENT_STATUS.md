@@ -1,5 +1,13 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 panel main menu: PumpSteer | WaterSteer | Settings
+
+2026-12-17 · `feat/optional-hot-water-optimization`
+
+- Main menu is now PumpSteer | WaterSteer | Settings, with Settings right-most. Settings has the sub-tabs Sensors & Connections (administrators only, as before) and Debug (all panel users, as before). The whole Debug view, both diagnostics sections and the JSON export moved unchanged under Settings → Debug. A non-administrator opening Settings lands on Debug.
+- Presentation only: internal view keys, entity IDs, configuration keys, storage keys, WebSocket commands, control logic and learning are unchanged. Recorded the WaterSteer name and the menu structure in `docs/DECISIONS.md`.
+- New Node check `tests/test_panel_frontend_settings_menu.py` covers tab order, sub-tabs per role, Settings click targets and the admin-only guard.
+
 ## PR #314 WaterSteer as the visible product name
 
 2026-12-17 · `feat/optional-hot-water-optimization`

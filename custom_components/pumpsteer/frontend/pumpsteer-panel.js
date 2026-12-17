@@ -13,6 +13,7 @@ const PREHEAT_HEADROOM = [0, 0.3, 0.5, 0.7, 1.0, 1.5];
 const RAMP = { scale: 6, min: 15, max: 60, outFactor: 0.5 };
 const HOLIDAY_TEMP = 17;
 const HW_HISTORY_REFRESH_MS = 5 * 60 * 1000;
+const SETTINGS_VIEWS = ["sources", "debug"];
 
 const TEXT = {
   sv: {
@@ -50,6 +51,8 @@ const TEXT = {
     collecting: "Samlar data – staplarna fylls på dag för dag. Besparing uppstår bara när PumpSteer bromsar eller förvärmer.",
     estimateNote: "Uppskattning, inte mätning. Justera kWh per °C och timme under integrationens alternativ.",
     settings: "Inställningar",
+    mainMenu: "Huvudmeny",
+    debugSubTab: "Debug",
     sources: "Sensorer och anslutningar",
     hotWater: {
       title: "WaterSteer", enabled: "Aktivera WaterSteer",
@@ -432,7 +435,9 @@ const TEXT = {
     collecting: "Collecting data – bars fill in day by day. Savings only accrue while PumpSteer brakes or preheats.",
     estimateNote: "An estimate, not a measurement. Tune kWh per °C and hour in the integration options.",
     settings: "Settings",
-    sources: "Sensors & connections",
+    mainMenu: "Main menu",
+    debugSubTab: "Debug",
+    sources: "Sensors & Connections",
     hotWater: {
       title: "WaterSteer", enabled: "Enable WaterSteer",
       intro: "WaterSteer optimizes hot water independently of house heating. Requests are advisory and never operate physical outputs.",
@@ -946,15 +951,28 @@ class PumpSteerPanel extends HTMLElement {
 
   _navigation() {
     const t = this._t;
+    const admin = this._hass?.user?.is_admin;
     const tabs = [{ key: "overview", label: t.title }];
-    if (this._entries?.[this._entryIndex]?.hot_water_enabled || this._hass?.user?.is_admin) {
+    if (this._entries?.[this._entryIndex]?.hot_water_enabled || admin) {
       tabs.push({ key: "hot_water", label: t.hotWater.title });
     }
-    if (this._hass?.user?.is_admin) tabs.push({ key: "sources", label: t.sources });
-    tabs.push({ key: "debug", label: t.debugTab });
-    return `<nav class="segs nav-tabs" aria-label="${esc(t.settings)}">${tabs.map((tab) =>
-      `<button class="seg-btn ${this._view === tab.key ? "on accent" : ""}" data-action="view" data-value="${tab.key}">${esc(tab.label)}</button>`
-    ).join("")}</nav>`;
+    // Settings is always the right-most main tab. It groups the existing
+    // "sources" (admin only) and "debug" views as sub-tabs; the view keys and
+    // their permission checks are unchanged.
+    const inSettings = SETTINGS_VIEWS.includes(this._view);
+    tabs.push({ key: "settings", label: t.settings, on: inSettings });
+    const main = `<nav class="segs nav-tabs" aria-label="${esc(t.mainMenu)}">${tabs.map((tab) => {
+      const on = tab.on ?? this._view === tab.key;
+      return `<button class="seg-btn ${on ? "on accent" : ""}" data-action="view" data-value="${tab.key}"${on ? ' aria-current="page"' : ""}>${esc(tab.label)}</button>`;
+    }).join("")}</nav>`;
+    if (!inSettings) return main;
+    const subTabs = [];
+    if (admin) subTabs.push({ key: "sources", label: t.sources });
+    subTabs.push({ key: "debug", label: t.debugSubTab });
+    return `${main}<nav class="segs nav-tabs sub-tabs" aria-label="${esc(t.settings)}">${subTabs.map((tab) => {
+      const on = this._view === tab.key;
+      return `<button class="seg-btn ${on ? "on" : ""}" data-action="view" data-value="${tab.key}"${on ? ' aria-current="page"' : ""}>${esc(tab.label)}</button>`;
+    }).join("")}</nav>`;
   }
 
   async _loadSourceConfig() {
@@ -2930,7 +2948,9 @@ class PumpSteerPanel extends HTMLElement {
     const hass = this._hass;
     try {
       if (a === "view") {
-        const view = el.dataset.value;
+        let view = el.dataset.value;
+        // The Settings main tab opens its first sub-tab the user may see.
+        if (view === "settings") view = SETTINGS_VIEWS.includes(this._view) ? this._view : hass?.user?.is_admin ? "sources" : "debug";
         if (view === "sources" && !hass?.user?.is_admin) return;
         this._view = ["sources", "debug", "hot_water"].includes(view) ? view : "overview";
         this._lastSig = null;
@@ -3886,6 +3906,7 @@ class PumpSteerPanel extends HTMLElement {
       .segs { display: inline-flex; gap: 4px; background: var(--ps-track); padding: 4px; border-radius: 10px; flex-wrap: wrap; }
       .segs.full { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
       .nav-tabs { align-self: flex-start; }
+      .sub-tabs { margin-top: -6px; }
       .source-row { padding: 18px 0; border-top: 1px solid var(--divider-color); }
       .source-row label { display: block; margin-bottom: 4px; }
       .source-row p { line-height: 1.55; margin: 4px 0 12px; }
