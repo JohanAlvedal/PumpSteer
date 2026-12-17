@@ -33,9 +33,16 @@ from .holiday import async_update_holiday
 from .ohmigo import async_push_ohmigo
 from .outdoor_temperature import (
     OUTDOOR_BACKUP_KEY,
+    OUTDOOR_MODE_SENSOR,
     OUTDOOR_PRIMARY_KEY,
+    WEATHER_ENTITY_KEY,
+    combine_outdoor_temperature,
+    outdoor_mode,
+    outdoor_weights,
     read_backup_temperature,
     read_outdoor_temperature,
+    read_pair_temperature,
+    read_weather_temperature,
 )
 from .pump_log import log_event, log_mode_change
 from .savings import (
@@ -147,6 +154,7 @@ class PumpSteerSensor(RestoreEntity):
 
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry):
         self.hass = hass
+        self._last_entry_options = dict(config_entry.options)
         self._config_entry = config_entry
         self._state: Optional[float] = None
         self._attributes: Dict[str, Any] = {}
@@ -156,6 +164,12 @@ class PumpSteerSensor(RestoreEntity):
         self._outdoor_active_entity: Optional[str] = None
         self._outdoor_primary_entity: Optional[str] = None
         self._outdoor_primary_recovery: int = 0
+        # Own sensor selected by the primary/backup pair (equals the active
+        # entity in sensor mode) and weather-source state for other modes.
+        self._outdoor_selected_sensor: Optional[str] = None
+        self._outdoor_source_identity: Optional[tuple] = None
+        self._outdoor_weather_active: Optional[bool] = None
+        self._outdoor_weather_recovery: int = 0
         self._indoor_source_identity: Optional[tuple] = None
         self._input_temperature_signal = (
             f"{DOMAIN}_{config_entry.entry_id}_input_temperatures"
@@ -463,6 +477,16 @@ class PumpSteerSensor(RestoreEntity):
         self, hass: HomeAssistant, entry: ConfigEntry
     ) -> None:
         """Handle updated options."""
+        previous = self._last_entry_options
+        current = dict(entry.options)
+        self._last_entry_options = current
+        changed = {
+            key
+            for key in previous.keys() | current.keys()
+            if previous.get(key) != current.get(key)
+        }
+        if changed and all(key.startswith("hot_water_") for key in changed):
+            return
         self._config_entry = entry
         if self._update_in_progress:
             self._options_update_pending = True
@@ -1082,6 +1106,22 @@ class PumpSteerSensor(RestoreEntity):
                     and reading.source_identity != self._indoor_source_identity
                 ):
                     return False
+            elif (
+                key == OUTDOOR_PRIMARY_KEY and outdoor_mode(cfg) != OUTDOOR_MODE_SENSOR
+            ):
+                current_val = combine_outdoor_temperature(
+                    outdoor_mode(cfg),
+                    read_pair_temperature(
+                        self.hass, cfg, self._outdoor_selected_sensor, cutoff
+                    ),
+                    read_weather_temperature(
+                        self.hass, cfg.get(WEATHER_ENTITY_KEY), cutoff
+                    ),
+                    bool(self._outdoor_weather_active),
+                    outdoor_weights(cfg),
+                )
+                if current_val != value:
+                    return False
             elif key == OUTDOOR_PRIMARY_KEY and (
                 cfg.get(OUTDOOR_BACKUP_KEY) or current_cfg.get(OUTDOOR_BACKUP_KEY)
             ):
@@ -1317,16 +1357,26 @@ class PumpSteerSensor(RestoreEntity):
             self.hass,
             cfg,
             cutoff,
-            previous_active=self._outdoor_active_entity,
+            previous_active=self._outdoor_selected_sensor,
             previous_primary=self._outdoor_primary_entity,
             recovery_count=self._outdoor_primary_recovery,
+            previous_weather_active=self._outdoor_weather_active,
+            weather_recovery_count=self._outdoor_weather_recovery,
         )
         if (
-            self._outdoor_active_entity is not None
-            and outdoor_reading.active_entity != self._outdoor_active_entity
+            self._outdoor_source_identity
+            and outdoor_reading.source_identity != self._outdoor_source_identity
         ):
             self._thermal_model.cancel_validation_session()
             self._report_shadow("outdoor_source_changed")
+        self._outdoor_source_identity = outdoor_reading.source_identity
+        self._outdoor_selected_sensor = outdoor_reading.selected_sensor
+        self._outdoor_weather_active = (
+            outdoor_reading.weather_active
+            if outdoor_reading.mode != OUTDOOR_MODE_SENSOR
+            else None
+        )
+        self._outdoor_weather_recovery = outdoor_reading.weather_recovery_count
         self._outdoor_active_entity = outdoor_reading.active_entity
         self._outdoor_primary_entity = outdoor_reading.primary_entity
         self._outdoor_primary_recovery = outdoor_reading.primary_recovery_count
@@ -1361,7 +1411,25 @@ class PumpSteerSensor(RestoreEntity):
                     f"indoor sensor '{cfg.get('indoor_temp_entity') or 'not configured'}'"
                 )
             if outdoor is None:
-                if outdoor_reading.backup_entity:
+                if outdoor_reading.mode != OUTDOOR_MODE_SENSOR:
+                    sources = [
+                        entity
+                        for entity in (
+                            outdoor_reading.weather_entity,
+                            outdoor_reading.primary_entity,
+                            outdoor_reading.backup_entity,
+                        )
+                        if entity
+                    ]
+                    missing.append(
+                        "outdoor sources "
+                        + (
+                            ", ".join(f"'{entity}'" for entity in sources)
+                            if sources
+                            else "'not configured'"
+                        )
+                    )
+                elif outdoor_reading.backup_entity:
                     missing.append(
                         f"outdoor sensors '{outdoor_reading.primary_entity}' "
                         f"and '{outdoor_reading.backup_entity}'"
@@ -2637,3 +2705,6 @@ async def async_setup_entry(
         ],
         update_before_add=False,
     )
+    from . import _register_hot_water_platform
+
+    _register_hot_water_platform(hass, config_entry, "sensor", async_add_entities)

@@ -10,7 +10,13 @@ from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
-from .outdoor_temperature import read_backup_temperature
+from .outdoor_temperature import (
+    OUTDOOR_MODE_KEY,
+    OUTDOOR_MODE_SENSOR,
+    OUTDOOR_MODE_WEATHER,
+    OUTDOOR_MODES,
+    read_backup_temperature,
+)
 
 SENSOR_FIELDS: tuple[str, ...] = (
     "indoor_temp_entity",
@@ -33,10 +39,20 @@ def configured_sensor_fields(entry: Any) -> dict[str, str]:
 def validate_sensor_fields(hass: Any, values: dict[str, Any]) -> dict[str, str]:
     """Validate sensor selections without writing or touching controller state."""
     errors: dict[str, str] = {}
+    raw_mode = values.get(OUTDOOR_MODE_KEY)
+    mode = OUTDOOR_MODE_SENSOR if raw_mode in (None, "") else raw_mode
+    if mode not in OUTDOOR_MODES:
+        errors[OUTDOOR_MODE_KEY] = "invalid_outdoor_mode"
+        mode = OUTDOOR_MODE_SENSOR
     for field in SENSOR_FIELDS:
         value = values.get(field)
         if not isinstance(value, str) or not value.strip():
-            if field in REQUIRED_SENSOR_FIELDS:
+            if field == "real_outdoor_entity" and mode == OUTDOOR_MODE_WEATHER:
+                # Weather-only mode: own outdoor sensors are an optional fallback.
+                continue
+            if field == "weather_entity" and mode != OUTDOOR_MODE_SENSOR:
+                errors[field] = "required_for_outdoor_mode"
+            elif field in REQUIRED_SENSOR_FIELDS:
                 errors[field] = "required"
             continue
 
@@ -76,7 +92,9 @@ def validate_sensor_fields(hass: Any, values: dict[str, Any]) -> dict[str, str]:
     backup = values.get("outdoor_temp_entity_2")
     if backup:
         key = "outdoor_temp_entity_2"
-        if not isinstance(backup, str) or not backup.startswith("sensor."):
+        if not values.get("real_outdoor_entity"):
+            errors[key] = "backup_requires_primary"
+        elif not isinstance(backup, str) or not backup.startswith("sensor."):
             errors[key] = "invalid_domain"
         elif backup == values.get("real_outdoor_entity"):
             errors[key] = "duplicate_outdoor_sensor"

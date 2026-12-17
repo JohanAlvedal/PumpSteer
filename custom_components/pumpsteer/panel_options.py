@@ -23,7 +23,23 @@ from .savings import (
     MAX_KWH_PER_C_HOUR,
     MIN_KWH_PER_C_HOUR,
 )
+from .outdoor_temperature import (
+    OUTDOOR_MODE_KEY,
+    OUTDOOR_MODE_SENSOR,
+    OUTDOOR_SENSOR_WEIGHT_KEY,
+    OUTDOOR_WEATHER_WEIGHT_KEY,
+)
 from .sensor_config import SENSOR_FIELDS, validate_sensor_fields
+from .hot_water.config import validate_hot_water_options
+from .hot_water.const import (
+    CONTROL_BLOCK_ONLY,
+    CONTROL_MODE,
+    ENABLED,
+    HYGIENE_ENTITY,
+    PRODUCTION_CHANGE_DRIVEN,
+    PRODUCTION_ENTITY,
+    TEMPERATURE_ENTITY,
+)
 
 DEFAULTS: dict[str, Any] = {
     "indoor_temp_entity": "",
@@ -34,6 +50,9 @@ DEFAULTS: dict[str, Any] = {
     "indoor_temp_weight_3": 1.0,
     "real_outdoor_entity": "",
     "outdoor_temp_entity_2": "",
+    OUTDOOR_MODE_KEY: OUTDOOR_MODE_SENSOR,
+    OUTDOOR_SENSOR_WEIGHT_KEY: 1.0,
+    OUTDOOR_WEATHER_WEIGHT_KEY: 1.0,
     "electricity_price_entity": "",
     "price_tomorrow_entity": "",
     "weather_entity": "",
@@ -48,6 +67,12 @@ DEFAULTS: dict[str, Any] = {
     "modbus_interval_minutes": 5,
     SAVINGS_KWH_OPTION: DEFAULT_KWH_PER_C_HOUR,
     SHOW_PANEL_OPTION: False,
+    ENABLED: False,
+    TEMPERATURE_ENTITY: "",
+    PRODUCTION_ENTITY: "",
+    PRODUCTION_CHANGE_DRIVEN: False,
+    HYGIENE_ENTITY: "",
+    CONTROL_MODE: CONTROL_BLOCK_ONLY,
 }
 
 OPTION_FIELDS = tuple(DEFAULTS)
@@ -56,6 +81,7 @@ TEXT_FIELDS = frozenset(
     (
         *SENSOR_FIELDS,
         "outdoor_temp_entity_2",
+        OUTDOOR_MODE_KEY,
         "indoor_temp_entity_2",
         "indoor_temp_entity_3",
         "notify_service",
@@ -65,6 +91,10 @@ TEXT_FIELDS = frozenset(
         OHMIGO_RELAY_ENTITY,
         "modbus_service",
         "modbus_payload_template",
+        TEMPERATURE_ENTITY,
+        PRODUCTION_ENTITY,
+        HYGIENE_ENTITY,
+        CONTROL_MODE,
     )
 )
 FLOAT_FIELDS = frozenset(
@@ -72,6 +102,8 @@ FLOAT_FIELDS = frozenset(
         "indoor_temp_weight_1",
         "indoor_temp_weight_2",
         "indoor_temp_weight_3",
+        OUTDOOR_SENSOR_WEIGHT_KEY,
+        OUTDOOR_WEATHER_WEIGHT_KEY,
         SAVINGS_KWH_OPTION,
     )
 )
@@ -134,7 +166,7 @@ def normalize_options(values: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
                 errors[key] = "invalid_interval"
                 continue
             result[key] = int(number)
-        elif key == SHOW_PANEL_OPTION:
+        elif key in (SHOW_PANEL_OPTION, ENABLED, PRODUCTION_CHANGE_DRIVEN):
             if not isinstance(value, bool):
                 errors[key] = "invalid_boolean"
                 continue
@@ -179,6 +211,7 @@ def validate_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
         return errors
 
     errors.update(validate_sensor_fields(hass, normalized))
+    errors.update(validate_hot_water_options(hass, normalized))
     for key in TEMPERATURE_FIELDS.intersection(SENSOR_FIELDS):
         if key in errors:
             continue
@@ -234,7 +267,13 @@ def validate_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
         elif hass.states.get(entity_id) is None:
             errors[key] = "entity_not_found"
 
-    for key in ("indoor_temp_weight_1", "indoor_temp_weight_2", "indoor_temp_weight_3"):
+    for key in (
+        "indoor_temp_weight_1",
+        "indoor_temp_weight_2",
+        "indoor_temp_weight_3",
+        OUTDOOR_SENSOR_WEIGHT_KEY,
+        OUTDOOR_WEATHER_WEIGHT_KEY,
+    ):
         if not 0.1 <= normalized[key] <= 100:
             errors[key] = "invalid_weight"
 

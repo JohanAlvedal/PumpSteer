@@ -14,10 +14,28 @@ from .const import (
     SAVINGS_KWH_OPTION,
     SHOW_PANEL_OPTION,
 )
-from .outdoor_temperature import OUTDOOR_BACKUP_KEY
+from .outdoor_temperature import (
+    OUTDOOR_BACKUP_KEY,
+    OUTDOOR_MODE_KEY,
+    OUTDOOR_MODE_SENSOR,
+    OUTDOOR_MODES,
+    OUTDOOR_SENSOR_WEIGHT_KEY,
+    OUTDOOR_WEATHER_WEIGHT_KEY,
+)
 from .indoor_temperature import INDOOR_KEYS, INDOOR_WEIGHT_KEYS
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
 from .sensor_config import validate_sensor_fields
+from .hot_water.config import validate_hot_water_options
+from .hot_water.const import (
+    CONTROL_BLOCK_ONLY,
+    CONTROL_MODE,
+    CONTROL_MODES,
+    ENABLED,
+    HYGIENE_ENTITY,
+    PRODUCTION_CHANGE_DRIVEN,
+    PRODUCTION_ENTITY,
+    TEMPERATURE_ENTITY,
+)
 from .utils import safe_float
 
 _LOGGER = logging.getLogger(__name__)
@@ -117,9 +135,13 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                             }
                         }
                     ),
-                    vol.Required(
+                    # Optional in the schema: weather-only mode may run without
+                    # own outdoor sensors. Shared validation enforces the rest.
+                    vol.Optional(
                         "real_outdoor_entity",
-                        default=current_data.get("real_outdoor_entity"),
+                        description={
+                            "suggested_value": current_data.get("real_outdoor_entity")
+                        },
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),
@@ -137,6 +159,46 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                             "suggested_value": current_data.get("weather_entity")
                         },
                     ): selector({"entity": {"domain": "weather"}}),
+                    vol.Optional(
+                        OUTDOOR_MODE_KEY,
+                        default=current_data.get(OUTDOOR_MODE_KEY)
+                        if current_data.get(OUTDOOR_MODE_KEY) in OUTDOOR_MODES
+                        else OUTDOOR_MODE_SENSOR,
+                    ): selector(
+                        {
+                            "select": {
+                                "options": list(OUTDOOR_MODES),
+                                "translation_key": OUTDOOR_MODE_KEY,
+                                "mode": "dropdown",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        OUTDOOR_SENSOR_WEIGHT_KEY,
+                        default=current_data.get(OUTDOOR_SENSOR_WEIGHT_KEY, 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        OUTDOOR_WEATHER_WEIGHT_KEY,
+                        default=current_data.get(OUTDOOR_WEATHER_WEIGHT_KEY, 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
                     vol.Required(
                         "electricity_price_entity",
                         default=current_data.get(
@@ -267,6 +329,87 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                         SHOW_PANEL_OPTION,
                         default=current_data.get(SHOW_PANEL_OPTION, False),
                     ): selector({"boolean": {}}),
+                    vol.Optional(
+                        ENABLED,
+                        default=current_data.get(ENABLED, False),
+                    ): selector({"boolean": {}}),
+                    **(
+                        {
+                            vol.Optional(
+                                TEMPERATURE_ENTITY,
+                                description={
+                                    "suggested_value": current_data.get(
+                                        TEMPERATURE_ENTITY
+                                    )
+                                },
+                            ): selector(
+                                {
+                                    "entity": {
+                                        "domain": "sensor",
+                                        "device_class": "temperature",
+                                    }
+                                }
+                            ),
+                            vol.Optional(
+                                PRODUCTION_ENTITY,
+                                description={
+                                    "suggested_value": current_data.get(
+                                        PRODUCTION_ENTITY
+                                    )
+                                },
+                            ): selector(
+                                {
+                                    "entity": {
+                                        "domain": [
+                                            "binary_sensor",
+                                            "switch",
+                                            "sensor",
+                                            "input_boolean",
+                                        ]
+                                    }
+                                }
+                            ),
+                            vol.Optional(
+                                PRODUCTION_CHANGE_DRIVEN,
+                                default=current_data.get(
+                                    PRODUCTION_CHANGE_DRIVEN, False
+                                ),
+                            ): selector({"boolean": {}}),
+                            vol.Optional(
+                                CONTROL_MODE,
+                                default=current_data.get(CONTROL_MODE)
+                                if current_data.get(CONTROL_MODE) in CONTROL_MODES
+                                else CONTROL_BLOCK_ONLY,
+                            ): selector(
+                                {
+                                    "select": {
+                                        "options": list(CONTROL_MODES),
+                                        "translation_key": CONTROL_MODE,
+                                        "mode": "dropdown",
+                                    }
+                                }
+                            ),
+                            vol.Optional(
+                                HYGIENE_ENTITY,
+                                description={
+                                    "suggested_value": current_data.get(HYGIENE_ENTITY)
+                                },
+                            ): selector(
+                                {
+                                    "entity": {
+                                        "domain": [
+                                            "binary_sensor",
+                                            "switch",
+                                            "input_boolean",
+                                        ]
+                                    }
+                                }
+                            ),
+                        }
+                        if current_data.get(ENABLED)
+                        or (user_input and user_input.get(ENABLED))
+                        else {}
+                    ),
                 }
             ),
             errors=errors,
@@ -275,6 +418,7 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
     def _validate_entities(self, user_input):
         """Validate that entities exist and are available."""
         errors = validate_sensor_fields(self.hass, user_input)
+        errors.update(validate_hot_water_options(self.hass, user_input))
 
         # Restrict notification preferences to recognized selection values.
         level = user_input.get(NOTIFICATION_LEVEL_OPTION, "all")
@@ -302,7 +446,11 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
             else:
                 seen_indoor.add(extra_indoor)
 
-        for weight_key in INDOOR_WEIGHT_KEYS:
+        for weight_key in (
+            *INDOOR_WEIGHT_KEYS,
+            OUTDOOR_SENSOR_WEIGHT_KEY,
+            OUTDOOR_WEATHER_WEIGHT_KEY,
+        ):
             if weight_key in user_input and user_input[weight_key] is not None:
                 weight = safe_float(user_input[weight_key])
                 if weight is None or weight <= 0:

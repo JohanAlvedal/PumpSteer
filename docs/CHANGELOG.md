@@ -13,6 +13,36 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.1-beta.4] — WaterSteer control modes (Pre-release)
+
+### Added
+- **WaterSteer control modes** ([#314](https://github.com/JohanAlvedal/PumpSteer/pull/314)): new option `hot_water_control_mode` in the options dialog and the WaterSteer panel.
+  - *Heat pump – block only* (default): unchanged behavior. `binary_sensor.pumpsteer_dhw_block_requested` requests blocking; `binary_sensor.pumpsteer_dhw_extra_requested` is still suggested for critical recovery, boost and comfort recovery as before.
+  - *Heat pump – block and extra hot water*: also requests extra hot water for price-planned charges the heat pump does not start within its learned start delay. The panel and options dialog warn that this can engage the immersion heater.
+  - *Direct ON/OFF control*: for plain electric water heaters without their own smart control. WaterSteer plans heating from tank temperature, thermal model, expected use and electricity price, and publishes the new `binary_sensor.pumpsteer_dhw_heating_requested` (created only in this mode). Block and extra are always off in this mode.
+- The mode is shown as the status sensor attribute `control_mode` and in the diagnostics.
+
+### Safety and compatibility
+- All signals remain advisory; PumpSteer makes no physical DHW service calls.
+- Direct control fails safe to **on**: every fallback, expiry, reload, error, guard and hold limit requests heating so the heater's own thermostat decides. Automations must treat an unavailable or unknown heating request as on. An independent watchdog that works without Home Assistant is required, and the heater's thermostat, overheating protection and hygiene functions always take precedence.
+- In direct mode a charge ends at its target, after 3 hours, or after 15 minutes of observed zero heater power; a missing temperature rise alone is never treated as the thermostat switching off.
+- Existing installations keep block only. No reset of learning data, no changed entity IDs or storage keys; changing the mode restarts WaterSteer.
+
+## [2.3.1-beta.3] — Flexible outdoor temperature sources and WaterSteer (Pre-release)
+
+### Added
+- **Outdoor temperature source** ([#314](https://github.com/JohanAlvedal/PumpSteer/pull/314)): optional `outdoor_source_mode` with *Own sensors* (default, unchanged primary/backup behavior), *Weather only* (current temperature of the configured weather entity, own sensors as optional fallback) and *Weighted combination* (primary/backup pair weighted against the weather). Available in the setup dialog, options dialog and panel, with a read-only preview and a suggestion to use the weather temperature on new configurations.
+- **WaterSteer** (optional advisory domestic hot water optimization, disabled by default): plan and history charts, decision diagnostics in Debug and the debug export, support for change-driven production sensors.
+- **Panel**: main menu PumpSteer | WaterSteer | Settings, free editing with validation on save, searchable sensor pickers, decimal comma, weighting explanation with preview, light/dark theme support and a per-panel Auto/Light/Dark theme picker.
+
+### Fixed
+- WaterSteer learning is kept across Home Assistant restarts.
+- Relay Guard keeps valid writes across report-clock-only updates; measured temperature drops are kept separate from legacy validation errors.
+
+### Safety and compatibility
+- Weather outdoor data is rejected when unavailable, restored, older than 2 hours, outside −50…+50 °C or in an unsupported unit, and rejoins after two healthy cycles. Relay Guard also watches the weather entity in weather and weighted modes. Without any valid outdoor source PumpSteer enters Safe Mode as before.
+- Existing installations keep their behavior. No reset of thermal learning data, no changed entity IDs, configuration keys or storage keys.
+
 ## [2.3.1-beta.2] — Backup outdoor sensor, debug export and live control feedback (Pre-release)
 
 ### Added

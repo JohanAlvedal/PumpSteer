@@ -46,6 +46,19 @@ In **Configure** or the panel settings, you can optionally select a backup outdo
 - **Relay Guard:** The guard watches the outdoor sensor used for the current command and all configured indoor sensors. Standby outdoor reports do not interrupt the write. The controller evaluates failback on subsequent control cycles.
 - **Attributes on `outdoor_temperature`:** When a backup sensor is configured, `outdoor_temperature` exposes `primary_sensor`, `backup_sensor`, `active_sensor`, and `using_backup`.
 
+### Outdoor Temperature Source (Optional)
+
+`outdoor_source_mode` selects where the outdoor temperature comes from. It is set in **Configure** or in the panel under Settings → Sensors & Connections.
+
+- **Own sensors** (`sensor`, default): the primary/backup behavior above, unchanged. Installations without the option behave exactly as before.
+- **Weather only** (`weather`): the current `temperature` attribute of the configured weather entity is used. The primary and backup outdoor sensors become an optional fallback with the same failover. Without a fallback, PumpSteer enters Safe Mode when weather data is missing.
+- **Weighted combination** (`weighted`): the own sensors (primary or backup) and the weather temperature are combined with `outdoor_sensor_weight` and `outdoor_weather_weight` (0.1–100, default 1). A missing source is left out and the other gets 100 %.
+- **Weather freshness and plausibility:** weather is ignored when unavailable, restored, reported more than 2 hours ago, outside −50…+50 °C or in an unsupported unit (°F is converted). After a weather outage, weather is used again after two consecutive valid control cycles when an own sensor is available.
+- **Effect on control:** the selected value is the basis for the virtual temperature sent to the heat pump, so a systematic difference between weather and the house's own sensor shifts the heat pump curve. The panel preview shows that difference before saving. Learning data is not reset; a change of contributing sources only cancels an active thermal validation session.
+- **Initial setup:** the setup dialog also offers the source mode. In *Weather only* the outdoor sensor may be left empty; the dialog text warns that PumpSteer then enters Safe Mode whenever weather data is missing.
+- **Suggestion:** when a weather entity is selected and no own outdoor sensor is configured, the panel suggests using the weather temperature. Nothing changes until the user saves.
+- **Attributes on `outdoor_temperature`:** in weather and weighted modes it exposes `outdoor_source_mode`, the primary/backup sensors, `weather_entity`, `weather_active`, `active_sources`, `configured_weights` and `effective_weights`.
+
 ### Weighted Indoor Sensors (Optional)
 
 In **Configure**, you can optionally add up to two additional indoor temperature sensors (`indoor_temp_entity_2`, `indoor_temp_entity_3`) and assign relative weights (`indoor_temp_weight_1..3`, default `1`).
@@ -88,6 +101,10 @@ entries. This cannot prove whether a list of 48 values is genuinely made of
 These can be changed at any time without restarting HA. They take effect on the next
 polling cycle after saving.
 
+Changing the optional hot water module's enabled state or source sensors
+reloads the integration so its independent models and entities start or stop
+cleanly. House heating settings and controller behavior are unchanged.
+
 Go to **Settings → Devices & Services → PumpSteer → Configure** to access these options.
 
 | Field | Description | Default |
@@ -103,6 +120,33 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** to access 
 | **Generic output interval** | Minimum minutes between Generic Output System calls. | 5 min |
 | **Estimated savings: kWh per °C and hour** | Assumed electricity use per °C of signal offset per hour. Used only by the beta **Estimated Savings** sensor; has no effect on control. See [Dashboard Setup](DASHBOARD#how-estimated-savings-is-calculated-beta). | 0.07 |
 | **Show PumpSteer panel in the sidebar** | Adds the built-in PumpSteer page to the Home Assistant sidebar. Display only; turning it off removes the page. | Off |
+| **Enable WaterSteer (hot water optimization)** | Starts a separate advisory planner. It makes no physical DHW service calls. | Off |
+| **Hot water temperature sensor** | Optional tank sensor in °C. With no valid sensor, blocking is never requested. | None |
+| **Hot water production signal** | Optional binary or power entity indicating whether the heat pump is already producing hot water. | None |
+| **Heat pump hygiene program signal** | Optional on/off entity that is on during the heat pump's hygiene cycle. An active or unreliable configured signal prevents blocking. | None |
+| **WaterSteer control mode** | *Heat pump – block only* publishes block requests, plus extra hot water for safety recovery as before. *Heat pump – block and extra hot water* also requests extra hot water for planned cheap charges the heat pump does not start on its own; on many heat pumps this engages the immersion heater. Changing the mode restarts WaterSteer; learning data is kept. *Direct ON/OFF control* plans heating of a plain electric water heater through `binary_sensor.pumpsteer_dhw_heating_requested` (safe state on, independent watchdog required; see the README). | Heat pump – block only |
+
+Hot water normally reuses the configured today/tomorrow electricity price
+sensors. The current day's list must pass the same completeness and timestamp
+checks as house heating. Internal tank thresholds and confidence limits are
+not ordinary user settings; they do not replace the heat pump's legionella or
+other hygiene controls. Advisory requests require an external automation and
+an independent physical block timeout before any real blocking is considered.
+The block request expires after 90 seconds without a successful renewal. This
+is three 30-second update intervals; expiry itself publishes an off transition.
+The tank sensor must have both a report and a changed temperature value within
+two hours. Home Assistant's `last_reported` shows a report, while `last_changed`
+shows when the value last changed. Repeated equal reports cannot prove that a
+fresh temperature was measured. A sensor that reports only on change remains
+eligible for up to two hours after its last change; after that, blocking stops
+until a new temperature change is observed. A separate heartbeat alone cannot
+extend the temperature trust window. Missing, restored or contradictory
+timestamps fail open. No extra sensor setting is required.
+
+If no hygiene signal is selected, the status is **unverified**, not inactive.
+The advisory request is not sufficient evidence for safe physical blocking.
+Any external automation must have a verified hygiene override and independent
+physical watchdog; Home Assistant cannot guarantee relay release after a crash.
 
 {: .note }
 The notification service is configured directly here in the integration options — no

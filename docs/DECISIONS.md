@@ -392,6 +392,53 @@ listeners can be rebuilt for the new relay entity.
 
 ---
 
+## Optional Domestic Hot Water
+
+### Why the first release publishes advisory requests only
+
+**Decision:** WaterSteer's final safety-reviewed intent is exposed as a
+`binary_sensor` request. PumpSteer does not operate a DHW relay, heat-pump
+setting, extra-hot-water switch or immersion heater. This keeps hardware
+ownership, fail-safe wiring and crash recovery outside the first integration
+release. External automations need an independent physical watchdog and must
+give the heat pump's hygiene cycle and manual control priority.
+
+### Why hot water keeps its own models and safety state
+
+**Decision:** Tank learning, usage profiles, planning, hold timing and storage
+belong to an optional coordinator. It starts only when enabled and reloads when
+its source sensors change. The house PI controller and tank planner never share
+control state. The 12-hour absolute block-request limit complements WaterSteer's
+existing below-target limit, and persisted hold/lockout timing is treated
+conservatively after malformed storage or a sensor change.
+
+### Proposed installation profile (pending separate approval)
+
+Keep 40/45/50/55 °C as the default control profile. Offer one optional
+higher comfort reserve that raises the comfort floor and normal target by
+the same installer-confirmed offset, bounded below the precharge target.
+Confirm the chosen tank probe and its position against observed pump cycles
+before enabling this profile. An incompatible probe or heating range calls
+for observation only. Learning must never lower a floor. These parameters
+describe the probe reading and do not establish tank hygiene.
+
+### Why advisory requests have an explicit validity lease
+
+**Decision:** A block or extra-hot-water request expires after 90 seconds,
+three normal update intervals. Expiry publishes an off state even if the next
+calculation never runs. Unload and reload revoke before removing entities.
+The timer is local to Home Assistant and is not a physical crash watchdog.
+
+**Decision:** A tank report and actual value change must both be within two
+hours for blocking. Home Assistant's repeated reports of the same state do
+not independently prove a fresh temperature measurement. Change-only sensors
+are accepted after a change, then fail open when the value ages out. A
+configured hygiene-program signal vetoes blocking when active or unreliable;
+without a signal, hygiene status is unverified and physical actuation needs a
+separate verified override.
+
+---
+
 ### Why options are read via `cfg.get()` on every cycle
 
 **Decision:** All tunable parameters are read from `config_entry.options` on each
@@ -401,3 +448,191 @@ listeners can be rebuilt for the new relay entity.
 full Home Assistant restart. Reading current entry data also avoids stale cached values
 when options change. Hardware-listener changes that require re-registration may still
 trigger an integration reload.
+
+---
+
+### Why WaterSteer has control modes (2026-12-17)
+
+**Decision:** An optional `hot_water_control_mode` selects how the advisory
+signals are meant to be used. *Heat pump – block only* (`block_only`) is the
+default and is exactly the earlier behavior, including `extra_requested` for
+critical recovery, boost and comfort recovery the heat pump does not start on
+its own. *Heat pump – block and extra hot water* (`block_and_extra`) also lets
+the existing charge supervision request extra hot water for price-planned
+charges, after the heat pump has had its learned start delay to start by
+itself. The panel and the options dialog warn that this can engage the
+immersion heater. Missing or unknown values mean block only. Changing the mode
+restarts the module; learning and safety storage are kept. Proactive extra hot
+water before the heat pump's own start temperature is not part of this mode.
+
+### Why direct ON/OFF control is a separate decision with ON as its safe state (2026-12-17)
+
+**Decision:** *Direct ON/OFF control* (`direct_on_off`) serves plain electric
+water heaters. It reuses the whole optimization chain (thermal model,
+learning, demand forecast, price plan, horizon optimizer, shadow veto, safety
+supervisor, request lease) and translates the final supervised intent into
+`binary_sensor.pumpsteer_dhw_heating_requested`. It is not an inverted block:
+critical and comfort recovery, planned charges and normal operation below the
+normal target request heating; a supervised hold and a tank at or above the
+normal target with an optimizer "nothing needed" reason request a pause. Every
+other reason, including every fail-open, guard, hold limit and unknown reason,
+requests heating so that the heater's own thermostat decides. Fallback,
+expiry, revoke and errors therefore publish ON, the 90-second lease applies to
+OFF decisions, and the 12-hour absolute hold limit applies to an OFF hold.
+
+Block and extra hot water are always off in this mode, and the heating entity
+exists only in this mode, so a heater can never be wired to a signal that
+stays off. Leaving the mode removes its registry entry, because an orphaned
+unavailable entity would have to be read as ON.
+
+In direct mode the charge supervision has no self-start learning, no extra hot
+water assist and no stall assist. A charge ends at its target, after 3 hours,
+or when the observed heater power has stayed at zero for 15 minutes. A missing
+temperature rise alone is never treated as proof that the thermostat has
+switched off. Start delays measured from heater power are stored apart from
+the heat pump's. Observed production does not cancel a hold in this mode; it
+still does in the heat pump modes, where a running heat pump cycle is never
+interrupted. The heater's thermostat, overheating protection, hygiene
+functions and an independent watchdog that works without Home Assistant
+remain required and are documented in the README.
+
+---
+
+## Outdoor Temperature Source
+
+### Why the weather entity can be an outdoor source (2026-12-17)
+
+**Decision:** A new optional `outdoor_source_mode` offers *Own sensors*
+(default, unchanged primary/backup behavior), *Weather only* and *Weighted
+combination*. The weather source is the existing `weather_entity`; no new
+entity key is added. In weighted mode the weather is weighted against the
+primary/backup pair as one source, so Primary/Backup keeps its meaning.
+Weather only is allowed without an own sensor, also in the initial setup
+dialog, with a warning in the panel and dialog texts;
+own sensors are then an optional fallback. Weather is treated as unavailable
+when its last report is older than 2 hours (weather integrations poll
+periodically, so report age reflects provider health), when restored, outside
+−50…+50 °C or in an unsupported unit. Weather rejoins after two healthy cycles
+when an own sensor is available, the same hysteresis as primary/backup
+failback. A change of contributing sources cancels an active thermal
+validation session; learning data is never reset or migrated. Relay Guard also
+watches the weather entity in weather and weighted modes. A missing mode means
+*Own sensors*, so existing installations are unaffected. Approved by the
+owner on 2026-12-17 (recommended options: pair weighted as one source,
+weather only allowed with a warning, 2 h freshness limit).
+
+**Reason:** Users without a reliable outdoor sensor, or with a sensor in sun
+or shelter, asked to use the forecast provider's current temperature. Keeping
+the default unchanged and reusing the weighting principle avoids surprises for
+existing users. The heat pump curve follows the selected value, so the panel
+shows the weather/own-sensor difference before saving.
+
+## Panel naming and navigation
+
+### Why WaterSteer is the visible name of the hot water feature
+
+**Decision:** The optional domestic hot water feature is presented as
+**WaterSteer** in Swedish and English: the panel tab, enable toggle, plan,
+history and Debug headings, status texts, the options-dialog label and the
+translated names of its status, confidence, request and safety entities.
+Descriptive "hot water"/"varmvatten" wording stays where it names a physical
+quantity or sensor (tank temperature, production, extra hot water, hygiene,
+chart lanes, "DHW temperature", "DHW remaining").
+
+**Reason:** The module is adapted from the separate WaterSteer project and is
+its own product within PumpSteer. Internal names are deliberately unchanged:
+Python modules (`hot_water/`), entity IDs and unique IDs (`pumpsteer_dhw_*`),
+configuration keys (`hot_water_*`), storage keys and WebSocket commands
+(`pumpsteer/hot_water/*`), so automations, history and learning data are kept.
+
+### Why the main menu is PumpSteer | WaterSteer | Settings
+
+**Decision:** The panel's main menu is **PumpSteer | WaterSteer | Settings**,
+with Settings always right-most. Settings has two sub-tabs: **Sensors &
+Connections** and **Debug**. The complete Debug view, including PumpSteer and
+WaterSteer diagnostics and the JSON export, lives under Settings → Debug.
+
+**Reason:** Configuration and troubleshooting are secondary to the two
+products and belong together. Permissions are unchanged: Sensors &
+Connections and its WebSocket actions remain administrator-only, Debug remains
+available to every panel user, and a non-administrator opening Settings lands
+on Debug without gaining administrative rights. WaterSteer is shown to
+non-administrators only when it is enabled. The internal view keys
+(`sources`, `debug`, `hot_water`) are unchanged.
+
+### Why settings are edited freely and validated on save
+
+**Decision:** Every settings form in the panel (PumpSteer and WaterSteer)
+follows three rules: validate on save, edit freely, and never rebuild a form
+while the user works in it.
+
+- Edits live in a draft that is separate from the saved configuration. Empty
+  and partial values are allowed while typing; numbers accept both `2.5` and
+  the Swedish `2,5`.
+- An unsaved value is not judged while it is edited ("Changed – checked when
+  you save"). Save checks every field, marks each invalid field, moves focus
+  to the first one and sends nothing. The backend keeps all authoritative
+  validation; its field errors are shown the same way. Cancel restores the
+  last saved values.
+- Operating warnings for saved values (for example an unavailable sensor) are
+  still shown; only validation of input in progress is deferred.
+- Sensor fields are searchable pickers: search on friendly name or
+  `entity_id`, type or paste a full `entity_id`, clear optional fields, and
+  use the keyboard. Suggestions are filtered by domain, unit and sensor type.
+  A configured sensor that is missing or unavailable is shown as-is and is
+  never cleared or replaced automatically.
+- Home Assistant state updates patch status badges and previews in place.
+  They never overwrite a draft, move focus or caret, or close an open
+  suggestion list. Drafts survive switching between Settings, Debug and
+  WaterSteer, and are kept per integration instance.
+
+**Reason:** Field testing showed that immediate validation and full
+re-renders made the forms hard to use (an error appeared as soon as a weight
+was cleared, and sensors could only be picked from a fixed list).
+
+### Why weights are explained with a live, read-only preview
+
+**Decision:** Weighted indoor sensors show a plain-language explanation
+("a weight of 1 and 3 gives 25% and 75%; weights need not add up to 100"),
+how weights are shared out again when a sensor has no valid reading, and a
+preview of configured weights, effective shares and the calculated
+temperature. The preview runs in the browser from the unsaved draft and never
+reaches the controller; control uses the saved settings until they are saved.
+A weighted outdoor temperature is a separate proposal that needs its own
+analysis and approval.
+
+### Why the panel follows Home Assistant's light and dark themes
+
+**Decision:** The whole panel, including WaterSteer, Settings, Debug, pickers,
+dialogs and every chart, uses Home Assistant's theme variables
+(`--primary-text-color`, `--card-background-color`, `--success-color`,
+`--warning-color`, `--error-color`, `--info-color`, …) instead of fixed light
+or dark colors. Semantic colors (cheap/expensive price, braking, preheating,
+warnings, status) map to panel variables (`--ps-ok`, `--ps-warn`, …) that
+resolve to those theme variables. The panel reads `hass.themes.darkMode` and
+sets `data-theme` on its host; in light mode semantic text colors are mixed
+toward the theme's text color for contrast. Theme changes apply without a
+reload and without touching unsaved edits. Information is never carried by
+color alone: charts keep legends and labels, and status rows keep text and
+symbols (✓, ⚠, ✕).
+
+**Reason:** Users run PumpSteer in light, dark and custom themes; hardcoded
+colors gave poor contrast in light mode and ignored user themes.
+
+**Per-panel theme choice (2026-12-17):** A discreet theme button at the top
+right of the shared panel header offers *Auto – follows Home Assistant*
+(default), *Light* and *Dark*. The choice covers the whole panel (all tabs,
+Settings, Debug, pickers, dialogs and charts), applies immediately without a
+reload and never rebuilds forms, so unsaved edits, open dialogs and focus are
+kept. It is stored per browser in `localStorage` under `pumpsteer.theme` and
+does not change Home Assistant's theme, other dashboards or other users. The
+existing theme support is reused: *Auto* uses Home Assistant's variables as
+before; when the chosen mode differs from Home Assistant's, the panel sets
+`data-theme-override` and maps its `--ps-*` variables to Home Assistant's
+default light or dark base palette, so there is still only one UI set. An
+unknown stored value falls back to *Auto*.
+
+**Reason:** Some users want PumpSteer in a different mode than the rest of
+Home Assistant (for example a light panel on a wall tablet with a dark HA
+theme) without changing their global theme.
+

@@ -6,7 +6,11 @@
         "data": {
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
-          "electricity_price_entity": "Electricity price sensor"
+          "electricity_price_entity": "Electricity price sensor",
+          "outdoor_source_mode": "Outdoor temperature source"
+        },
+        "data_description": {
+          "outdoor_source_mode": "Own sensors (default) uses the outdoor sensor. Weather only uses the weather entity's current temperature; the outdoor sensor is then an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage."
         }
       }
     },
@@ -14,7 +18,10 @@
       "required": "This field is required",
       "entity_not_found": "Entity not found",
       "entity_unavailable": "Entity unavailable",
-      "unknown": "An unknown error occurred"
+      "unknown": "An unknown error occurred",
+      "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
+      "invalid_outdoor_mode": "Unknown outdoor temperature source",
+      "invalid_control_mode": "Unknown WaterSteer control mode"
     }
   },
   "options": {
@@ -25,6 +32,9 @@
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
           "outdoor_temp_entity_2": "Backup outdoor temperature sensor (optional)",
+          "outdoor_source_mode": "Outdoor temperature source",
+          "outdoor_sensor_weight": "Outdoor weight – own sensors",
+          "outdoor_weather_weight": "Outdoor weight – weather",
           "electricity_price_entity": "Electricity price sensor",
           "pid_kp": "Temperature response strength (Kp)",
           "pid_ki": "Long-term correction strength (Ki)",
@@ -53,7 +63,13 @@
           "indoor_temp_entity_2": "Secondary indoor temperature sensor (optional)",
           "indoor_temp_weight_2": "Secondary indoor sensor weight",
           "indoor_temp_entity_3": "Third indoor temperature sensor (optional)",
-          "indoor_temp_weight_3": "Third indoor sensor weight"
+          "indoor_temp_weight_3": "Third indoor sensor weight",
+          "hot_water_enabled": "Enable WaterSteer (hot water optimization)",
+          "hot_water_temperature_entity": "Hot water temperature sensor (optional)",
+          "hot_water_production_entity": "Hot water production signal (optional)",
+          "hot_water_production_change_driven": "Production signal reports only on change",
+          "hot_water_hygiene_entity": "Heat pump hygiene program signal (optional)",
+          "hot_water_control_mode": "WaterSteer control mode"
         },
         "data_description": {
           "pid_kp": "How strongly PumpSteer reacts to current temperature error. Typical range: 2.0 to 5.0.",
@@ -77,7 +93,16 @@
           "indoor_temp_entity_2": "Optional second indoor sensor for a weighted average indoor temperature.",
           "indoor_temp_weight_2": "Relative weight for the secondary indoor sensor.",
           "indoor_temp_entity_3": "Optional third indoor sensor for a weighted average indoor temperature.",
-          "indoor_temp_weight_3": "Relative weight for the third indoor sensor."
+          "indoor_temp_weight_3": "Relative weight for the third indoor sensor.",
+          "hot_water_enabled": "WaterSteer: independent advisory hot water optimization. No physical service calls are made.",
+          "hot_water_temperature_entity": "Select a sensor in °C. Without one, blocking is never requested.",
+          "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water.",
+          "hot_water_production_change_driven": "Off (default): the signal must report at least every two hours, otherwise it is treated as unavailable. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck 'not producing' value can then allow a hold while the heat pump heats.",
+          "hot_water_hygiene_entity": "Optional on/off signal that is on during the heat pump's hygiene program. An unknown signal prevents blocking.",
+          "hot_water_control_mode": "Heat pump – block only (default): WaterSteer only asks to block hot water production while it is cheaper to wait. Extra hot water is still suggested for safety recovery, as before. Heat pump – block and extra hot water: WaterSteer may also request extra hot water for planned cheap charges that the heat pump does not start on its own. Warning: on many heat pumps extra hot water engages the immersion heater, which can cost more than it saves. Direct ON/OFF control: for a plain electric water heater without its own smart control. WaterSteer plans when it should heat and publishes a separate heating request; block and extra are always off. The safe state is ON: an unavailable request must give the heater power so its own thermostat decides, and an independent watchdog that works without Home Assistant is required. The heater's thermostat, overheating protection and hygiene functions always take precedence.",
+          "outdoor_source_mode": "Own sensors (default) uses the primary and backup sensors. Weather only uses the current temperature of the weather entity, with own sensors as an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage.",
+          "outdoor_sensor_weight": "Relative weight for the own outdoor sensors in weighted mode.",
+          "outdoor_weather_weight": "Relative weight for the weather temperature in weighted mode."
         }
       }
     },
@@ -91,7 +116,11 @@
       "unknown": "An unknown error occurred",
       "invalid_notification_setting": "Invalid notification setting",
       "duplicate_indoor_sensor": "Each indoor sensor can only be selected once",
-      "invalid_weight": "Weight must be a positive number"
+      "invalid_weight": "Weight must be a positive number",
+      "invalid_outdoor_mode": "Unknown outdoor temperature source",
+      "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
+      "backup_requires_primary": "A backup outdoor sensor requires a primary outdoor sensor",
+      "invalid_control_mode": "Unknown WaterSteer control mode"
     }
   },
   "entity": {
@@ -104,6 +133,48 @@
       },
       "control_temperature": {
         "name": "Control temperature"
+      },
+      "temperature": {
+        "name": "DHW temperature"
+      },
+      "status": {
+        "name": "WaterSteer status"
+      },
+      "remaining": {
+        "name": "DHW remaining"
+      },
+      "confidence": {
+        "name": "WaterSteer confidence"
+      }
+    },
+    "binary_sensor": {
+      "block_requested": {
+        "name": "WaterSteer block requested"
+      },
+      "extra_requested": {
+        "name": "WaterSteer extra hot water requested"
+      },
+      "heating_requested": {
+        "name": "WaterSteer requests heating"
+      },
+      "safety": {
+        "name": "WaterSteer safety"
+      }
+    }
+  },
+  "selector": {
+    "outdoor_source_mode": {
+      "options": {
+        "sensor": "Own sensors",
+        "weather": "Weather only",
+        "weighted": "Weighted combination"
+      }
+    },
+    "hot_water_control_mode": {
+      "options": {
+        "block_only": "Heat pump – block only",
+        "block_and_extra": "Heat pump – block and extra hot water",
+        "direct_on_off": "Direct ON/OFF control (electric water heater)"
       }
     }
   }

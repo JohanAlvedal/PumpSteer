@@ -115,6 +115,16 @@ default for `savings_kwh_per_c_hour`, and only then drop the beta label.
 
 ## 🟡 Planned
 
+### Hot water follow-up
+
+- Validate tank forecasts, demand profiles and advisory requests against real
+  installation history before claiming measured savings or physical safety.
+- Design active DHW actuation separately, including legionella precedence,
+  manual ownership, verified release and an independent physical watchdog.
+- Consider bounded coordination between house preheating and optional hot water
+  precharging only after each regulator is validated independently. Comfort
+  recovery must always take priority over price optimization.
+
 ### Smarter price strategy
 
 - Optional hybrid weighting between trailing history and today/tomorrow horizon
@@ -156,6 +166,37 @@ a hardware requirement.
 - Continue simplifying user-facing option labels and descriptions
 - Keep advanced constants out of the normal UI unless they have a clear user benefit
 - Improve diagnostics before adding new tuning controls
+
+### Guided four-step onboarding (future)
+
+Planned branch: `feat/guided-multi-step-onboarding`. This work is separate from
+PR #314. Discover automatically, suggest intelligently, confirm explicitly.
+
+1. **House heating:** Suggest indoor sensors, including the existing weighted
+   sensor setup. Let the user choose a physical outdoor sensor or a compatible
+   Home Assistant weather integration as the primary current-temperature
+   source; a physical sensor is not required. Offer a backup source and retain
+   the existing fallback behavior. Validate values, units and freshness, and
+   make source loss/recovery transitions safe for the controller. Reuse the
+   selected weather integration for forecasts when supported. Suggest price
+   sensors and avoid unnecessary required settings.
+2. **Heat pump control (optional):** Suggest compatible Ohmigo and already
+   supported output entities, or virtual-outdoor-temperature-only operation.
+   Require explicit confirmation before selecting an output. Configuration
+   must not activate physical hardware. The step can be skipped.
+3. **Domestic hot water (optional):** Keep it off by default. Suggest a tank
+   temperature sensor and optional production signal. Reuse the configured
+   price data and explain the advisory request semantics. The step can be
+   skipped.
+4. **Summary and confirmation:** Show selected entities, enabled features,
+   primary and backup outdoor sources, selected physical control, and any
+   validation warnings. Allow users to return and revise choices before save.
+
+Keep the existing GUI and frontend, configuration, entities and unique IDs.
+Existing users must not be forced through onboarding again and can add physical
+control or hot water later. Reuse the existing sensor suggestion and validation
+functions. Do not change PI mathematics, the house thermal model or ordinary
+`settings.py` behavior. Automatic discovery never silently selects an entity.
 
 ---
 

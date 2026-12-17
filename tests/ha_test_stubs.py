@@ -94,6 +94,10 @@ class Entity:
         for callback in getattr(self, "_remove_callbacks", []):
             callback()
 
+    async def async_remove(self):
+        self.removed = True
+        await self.async_will_remove_from_hass()
+
 
 entity_mod.Entity = Entity
 sys.modules["homeassistant.helpers.entity"] = entity_mod
@@ -237,11 +241,78 @@ def as_local(dt_obj):
 
 
 dt.now = now
+dt.utcnow = now
 dt.parse_datetime = parse_datetime
 dt.as_local = as_local
 util.dt = dt
 sys.modules["homeassistant.util"] = util
 sys.modules["homeassistant.util.dt"] = dt
+
+storage_mod = types.ModuleType("homeassistant.helpers.storage")
+
+
+class Store:
+    def __init__(self, hass, version, key):
+        self.hass = hass
+        self.key = key
+
+    async def async_load(self):
+        return getattr(self.hass, "storage", {}).get(self.key)
+
+    async def async_save(self, data):
+        self.hass.storage[self.key] = data
+
+
+storage_mod.Store = Store
+sys.modules["homeassistant.helpers.storage"] = storage_mod
+
+coordinator_mod = types.ModuleType("homeassistant.helpers.update_coordinator")
+
+
+class DataUpdateCoordinator:
+    def __class_getitem__(cls, item):
+        return cls
+
+    def __init__(self, hass, **kwargs):
+        self.hass = hass
+        self.data = None
+        self.last_update_success = False
+        self._listeners = []
+
+    async def async_refresh(self):
+        self.data = await self._async_update_data()
+        self.last_update_success = True
+        for listener in tuple(self._listeners):
+            listener()
+
+    async def async_config_entry_first_refresh(self):
+        await self.async_refresh()
+
+    async def async_shutdown(self):
+        pass
+
+    def async_add_listener(self, listener):
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener)
+
+    def async_set_updated_data(self, data):
+        self.data = data
+        self.last_update_success = True
+        for listener in tuple(self._listeners):
+            listener()
+
+
+class CoordinatorEntity(Entity):
+    def __class_getitem__(cls, item):
+        return cls
+
+    def __init__(self, coordinator):
+        self.coordinator = coordinator
+
+
+coordinator_mod.DataUpdateCoordinator = DataUpdateCoordinator
+coordinator_mod.CoordinatorEntity = CoordinatorEntity
+sys.modules["homeassistant.helpers.update_coordinator"] = coordinator_mod
 
 # ── voluptuous ────────────────────────────────────────────────────────────────
 vol = types.ModuleType("voluptuous")
@@ -325,6 +396,14 @@ class SensorEntity(Entity):
 
 
 sensor_mod.SensorEntity = SensorEntity
+binary_sensor_mod = types.ModuleType("homeassistant.components.binary_sensor")
+
+
+class BinarySensorEntity(Entity):
+    pass
+
+
+binary_sensor_mod.BinarySensorEntity = BinarySensorEntity
 
 recorder_mod = types.ModuleType("homeassistant.components.recorder")
 history_mod = types.ModuleType("homeassistant.components.recorder.history")
@@ -338,6 +417,7 @@ history_mod.get_significant_states = get_significant_states
 recorder_mod.history = history_mod
 sys.modules["homeassistant.components"] = components_mod
 sys.modules["homeassistant.components.sensor"] = sensor_mod
+sys.modules["homeassistant.components.binary_sensor"] = binary_sensor_mod
 sys.modules["homeassistant.components.recorder"] = recorder_mod
 sys.modules["homeassistant.components.recorder.history"] = history_mod
 

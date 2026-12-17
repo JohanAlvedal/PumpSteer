@@ -375,6 +375,65 @@ helpers such as expected temperature drop and brake safety remain the next valid
 
 ---
 
+## Optional Domestic Hot Water Planner
+
+When enabled, `hot_water/coordinator.py` runs WaterSteer's independent tank,
+usage, demand, price, shadow and safety models. It stores learning and safety
+state under separate Home Assistant storage keys and publishes advisory
+entities. It does not read or change the house PI controller, its integral,
+brake/preheat overlays, thermal model, summer mode or physical output path.
+PumpSteer's validated price slot parsing is reused directly from the source
+sensor's pure validators, independently of the house control update cycle.
+The two regulators share price input, not price decisions.
+
+The final hot water arbitration maps `hold` to the block request. Missing or
+stale temperature, incomplete current-day prices, low confidence, bad stored
+safety state, model errors and storage failures release the request. A 12-hour
+absolute continuous limit and a recovery lockout survive normal restarts.
+Each advisory request has a 90-second validity lease with a timer that publishes
+off if no new decision arrives. A configured hygiene-program signal vetoes
+blocking when active or unreliable; absence of that signal is explicitly
+unverified. Short fail-open interruptions retain the original absolute hold
+start, while a longer recovery period permits a new hold session. Tank values
+require a temperature change and report within two hours.
+No DHW actuator is installed. Physical control and coordination between house
+and hot water optimization remain separate future decisions.
+
+Every published decision carries a diagnostics block in the read-only
+`pumpsteer/hot_water/plan` WebSocket answer, never in the recorder. It is
+built from objects the same calculation already made and bound to the
+published result by identity and generation; fallback, revoke and expiry
+replace it, and a calculation replaced in `_finalize` is never shown as a
+plan. The five-minute diagnostics display limit is separate from the
+90-second request validity. The sensors add only a few stable attributes:
+`decision_stage`, `production_active` (true, false or null) and
+`price_plan_reason` on the status sensor, learned model figures on the
+confidence sensor, and the margin source on the remaining sensor.
+`price_reason` keeps its meaning as the price source status, while
+`price_plan_reason` explains the planner's window choice.
+
+---
+
+## Future guided onboarding boundary
+
+The planned `feat/guided-multi-step-onboarding` branch adds a four-step
+configuration journey for house heating, optional heat-pump output, optional
+domestic hot water and final confirmation. It is not part of PR #314. The
+existing GUI and sidebar frontend remain available; existing entries do not
+run onboarding again. Entity IDs, unique IDs, PI mathematics, tank and house
+thermal models, and normal `settings.py` behavior remain stable.
+
+Discovery produces suggestions for explicit user confirmation. The house step
+may use a compatible weather entity's current outdoor temperature as the
+primary source instead of requiring a physical sensor. That future adapter
+must validate values, units and freshness and preserve safe backup/failback
+behavior without causing unreasonable control jumps. The same weather entity
+may supply forecasts if supported. Optional output setup must not operate
+hardware while configuring. The final step validates the complete selection
+before it is saved; users may add optional capabilities later.
+
+---
+
 ## What is Out of Scope
 
 - Machine learning control loops
