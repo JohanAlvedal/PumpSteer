@@ -667,7 +667,9 @@ commit (`151c9c0`).
 approval hard to follow. Smaller pull requests against `develop` keep each
 step reviewable while `main` stays the stable line that HACS users install.
 
-**CI note:** `test.yml` (ruff, pytest on Python 3.12–3.14) runs on every pull
-request, including those against `develop`, but on push only for `main`.
+**CI note:** `test.yml` (ruff, pytest on Python 3.12–3.14, frontend checks)
+runs on every pull request and on push to `main` and `develop` (added in
+PR #318), so the full suite also runs after each merge into `develop`.
 `ci.yml` runs on push to `main` and `develop`, and on pull requests against
 `main` only. Hassfest and HACS validation run on every push and pull request.
+No workflow creates tags or releases on push.

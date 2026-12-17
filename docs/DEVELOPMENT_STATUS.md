@@ -9,6 +9,7 @@
 - No release, tag or version change. No branches deleted, no learning data reset.
 - Next stage on `feat/watersteer-settings` (draft PR against `develop`): technical analysis only, no implementation before owner approval, of separate WaterSteer settings, configurable temperature limits, physical feedback and notifications.
 - Rules recorded in `docs/DECISIONS.md` → "Branch Strategy".
+- PR #318 (merged into `develop` as `d2e4cca`): `test.yml` now also runs on push to `develop`. All jobs, Python versions, ruff and frontend checks unchanged; the workflow has read-only permissions and no release or tag steps.
 
 ## PR #314 WaterSteer direct ON/OFF control
 
