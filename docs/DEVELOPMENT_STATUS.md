@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 settings editing, weighting help and light/dark mode
+
+2026-12-17 · `feat/optional-hot-water-optimization`
+
+- Settings and WaterSteer forms: draft separate from saved values, free editing (empty/partial values, `2,5` and `2.5`), validation of all fields on save with per-field errors and focus on the first one, Cancel restores saved values. Typing no longer rebuilds the form, so focus, caret and edits survive Home Assistant updates; drafts survive Settings/Debug switches and are kept per integration instance. Backend validation is unchanged.
+- Sensor fields are searchable pickers (friendly name, entity_id, manual entry and paste, clear, keyboard). A configured but missing or unavailable sensor is never cleared or replaced.
+- Indoor sensor weighting has the approved explanation, a redistribution note and a read-only browser preview of weights, effective shares and the calculated temperature. Weighted outdoor temperature is not implemented; it needs separate analysis and approval.
+- The whole panel follows Home Assistant's light/dark and custom themes through theme variables (`data-theme` from `hass.themes.darkMode`); hardcoded chart and status colors replaced; SVG colors moved to style so CSS variables resolve.
+- Checked in headless Chromium with mocked Home Assistant data: light/dark × desktop/mobile on all tabs, live theme switch with an unsaved edit, and real keyboard/mouse interactions (sv desktop, en mobile). Not yet tested in a real Home Assistant installation. Principles recorded in `docs/DECISIONS.md`.
+
 ## PR #314 panel main menu: PumpSteer | WaterSteer | Settings
 
 2026-12-17 · `feat/optional-hot-water-optimization`

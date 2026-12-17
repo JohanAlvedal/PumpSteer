@@ -14,6 +14,9 @@ const RAMP = { scale: 6, min: 15, max: 60, outFactor: 0.5 };
 const HOLIDAY_TEMP = 17;
 const HW_HISTORY_REFRESH_MS = 5 * 60 * 1000;
 const SETTINGS_VIEWS = ["sources", "debug"];
+const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const REQUIRED_SOURCES = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity"];
+const PICKER_LIMIT = 50;
 
 const TEXT = {
   sv: {
@@ -241,6 +244,26 @@ const TEXT = {
     sourceWarning: "Kontrollera sensorvärdet",
     sourcePricePending: "Prislistan finns inte just nu. Kontrollera när den publiceras.",
     sourceNoEntity: "Ingen anslutning konfigurerad",
+    sourcePendingCheck: "Ändrat – kontrolleras när du sparar",
+    sourceFixErrors: "Inget har sparats. Rätta följande fält:",
+    sourceRestored: "Dina osparade ändringar för den här instansen finns kvar.",
+    pickerPlaceholder: "Sök på namn eller entity_id",
+    pickerClear: "Rensa",
+    pickerSuggestions: "Förslag",
+    pickerNone: "Inga förslag matchar. Du kan skriva eller klistra in ett fullständigt entity_id; det kontrolleras när du sparar.",
+    pickerMore: "Fler träffar finns. Skriv mer för att begränsa listan.",
+    weight: {
+      title: "Viktning av inomhusgivare",
+      explain: "En högre vikt ger givaren större inflytande över den beräknade temperaturen. Om en givare har vikt 1 och en annan vikt 3 får de 25 respektive 75 procents inflytande. Vikterna behöver inte summera till 100.",
+      redistribute: "Om en givare blir otillgänglig, saknar giltigt värde eller är för gammal räknas den bort, och de återstående givarnas vikter delas om i samma proportion. Exempel: med vikterna 1, 1 och 2 och den sista givaren otillgänglig får de två andra 50 % vardera.",
+      sensor: "Givare", weight: "Vikt", share: "Inflytande", value: "Aktuellt värde",
+      excluded: "räknas bort – inget giltigt värde",
+      invalidWeight: "räknas bort – ogiltig vikt",
+      single: "Bara en givare är vald. Den används med 100 % och vikten påverkar inte.",
+      calculated: "Beräknad inomhustemperatur (förhandsvisning)",
+      none: "Ingen av givarna har ett giltigt värde just nu.",
+      note: "Förhandsvisningen räknas i webbläsaren från aktuella värden och dina osparade inställningar. Regleringen fortsätter med de sparade inställningarna tills du sparar och kontrollerar dessutom att mätvärdena är färska.",
+    },
     sourceTurnOffWarning: "Om du stänger av panelen försvinner PumpSteer från sidomenyn. Du kan aktivera den igen i integrationens inställningar.",
     sourceSavedHint: "Inställningar sparas för den valda PumpSteer-instansen. Övriga inställningar bevaras.",
     sourceControls: "Direktreglage",
@@ -277,7 +300,7 @@ const TEXT = {
     sourceHelpExtra: {
       indoor_temp_entity_2: "En extra temperaturgivare som vägs samman med den primära. Om en givare försvinner fördelas vikterna mellan de kvarvarande.",
       indoor_temp_entity_3: "Ytterligare en frivillig inomhusgivare. Två extra givare kan användas samtidigt.",
-      indoor_temp_weight_1: "Relativ vikt för primär givare. Exempel: 2 ger dubbelt inflytande jämfört med en givare med vikt 1.",
+      indoor_temp_weight_1: "En högre vikt ger givaren större inflytande över den beräknade temperaturen. Om en givare har vikt 1 och en annan vikt 3 får de 25 respektive 75 procents inflytande. Vikterna behöver inte summera till 100.",
       indoor_temp_weight_2: "Vikten används bara när extra givare 2 är vald. Standardvärdet är 1.",
       indoor_temp_weight_3: "Vikten används bara när extra givare 3 är vald. Standardvärdet är 1.",
       notify_service: "Exempel: notify.mobile_app_min_telefon. Lämna tomt för Home Assistants permanenta notiser.",
@@ -328,6 +351,7 @@ const TEXT = {
       invalid_boolean: "Ogiltigt ja/nej-värde.",
       invalid_fields: "Konfigurationen innehåller oväntade fält.",
       invalid_format: "Ogiltigt värde.",
+      invalid_entity_id: "Ange ett entity_id i formatet domän.namn, till exempel sensor.inne.",
     },
     aggressiveness: "Aggressivitet",
     aggrNames: ["Av – bara komfort", "Mycket försiktig", "Försiktig", "Balanserad", "Sparsam", "Max besparing"],
@@ -613,6 +637,26 @@ const TEXT = {
     sourceWarning: "Check sensor reading",
     sourcePricePending: "Price list is not available yet. Check after publication.",
     sourceNoEntity: "No connection configured",
+    sourcePendingCheck: "Changed – checked when you save",
+    sourceFixErrors: "Nothing was saved. Fix these fields:",
+    sourceRestored: "Your unsaved changes for this instance were kept.",
+    pickerPlaceholder: "Search by name or entity_id",
+    pickerClear: "Clear",
+    pickerSuggestions: "Suggestions",
+    pickerNone: "No suggestions match. You can type or paste a full entity_id; it is checked when you save.",
+    pickerMore: "More matches exist. Type more to narrow the list.",
+    weight: {
+      title: "Indoor sensor weighting",
+      explain: "A higher weight gives the sensor more influence over the calculated temperature. If one sensor has a weight of 1 and another has a weight of 3, their influence is 25% and 75%, respectively. Weights do not need to add up to 100.",
+      redistribute: "If a sensor becomes unavailable, has no valid reading or is too old, it is left out and the remaining sensors' weights are shared out in the same proportion. Example: with weights 1, 1 and 2 and the last sensor unavailable, the other two get 50% each.",
+      sensor: "Sensor", weight: "Weight", share: "Influence", value: "Current reading",
+      excluded: "left out – no valid reading",
+      invalidWeight: "left out – invalid weight",
+      single: "Only one sensor is selected. It is used at 100% and its weight has no effect.",
+      calculated: "Calculated indoor temperature (preview)",
+      none: "None of the sensors has a valid reading right now.",
+      note: "The preview is calculated in the browser from current readings and your unsaved settings. Control keeps using the saved settings until you save, and also checks that readings are fresh.",
+    },
     sourceTurnOffWarning: "Disabling the panel removes PumpSteer from the sidebar. You can enable it again from the integration options.",
     sourceSavedHint: "Settings are saved for this PumpSteer instance. Unrelated settings are preserved.",
     sourceControls: "Live controls",
@@ -649,7 +693,7 @@ const TEXT = {
     sourceHelpExtra: {
       indoor_temp_entity_2: "An additional temperature sensor weighted with the primary. Weights redistribute automatically when a sensor becomes unavailable.",
       indoor_temp_entity_3: "An optional third indoor sensor; two extra sensors can be configured.",
-      indoor_temp_weight_1: "Relative weight of the primary sensor. For example, 2 counts twice as much as a sensor weighted 1.",
+      indoor_temp_weight_1: "A higher weight gives the sensor more influence over the calculated temperature. If one sensor has a weight of 1 and another has a weight of 3, their influence is 25% and 75%, respectively. Weights do not need to add up to 100.",
       indoor_temp_weight_2: "Used only when additional sensor 2 is configured. Default 1.",
       indoor_temp_weight_3: "Used only when additional sensor 3 is configured. Default 1.",
       notify_service: "For example, notify.mobile_app_my_phone. Leave blank for Home Assistant persistent notifications.",
@@ -700,6 +744,7 @@ const TEXT = {
       invalid_boolean: "Invalid yes/no value.",
       invalid_fields: "Unexpected configuration fields.",
       invalid_format: "Invalid value.",
+      invalid_entity_id: "Enter an entity_id like domain.name, for example sensor.indoor.",
     },
     aggressiveness: "Aggressiveness",
     aggrNames: ["Off – comfort only", "Very gentle", "Gentle", "Balanced", "Saving", "Max saving"],
@@ -774,16 +819,21 @@ const TEXT = {
   },
 };
 
-const CAT_COLOR = { cheap: "#4fa3ff", normal: "#8a929c", expensive: "#ff9f43" };
+// Semantic colors resolve to theme-aware CSS variables defined in _style(),
+// so the panel follows Home Assistant's light/dark mode and custom themes.
+const CAT_COLOR = { cheap: "var(--ps-cheap)", normal: "var(--ps-neutral)", expensive: "var(--ps-expensive)" };
 const MODE_COLOR = {
-  braking: "#ff9f43", pre_braking: "#ff9f43", brake_hold: "#ff9f43", precool: "#ff9f43",
-  preheating: "#4fa3ff", normal: "#3ecf8e", holiday: "#a78bfa",
-  summer_mode: "#8a929c", safe_mode: "#ef5350", error: "#ef5350",
+  braking: "var(--ps-warn)", pre_braking: "var(--ps-warn)", brake_hold: "var(--ps-warn)", precool: "var(--ps-warn)",
+  preheating: "var(--ps-info)", normal: "var(--ps-ok)", holiday: "var(--ps-violet)",
+  summer_mode: "var(--ps-neutral)", safe_mode: "var(--ps-error)", error: "var(--ps-error)",
 };
-const SAVE_COLOR = "#3ecf8e";
+const SAVE_COLOR = "var(--ps-ok)";
+// Readable text in a semantic color: darkened toward the theme's text color in
+// light mode (see --ps-text-mix), unchanged in dark mode.
+const textColor = (color) => `color-mix(in srgb, ${color} var(--ps-text-mix), var(--primary-text-color))`;
 
 const PHASE = { braking: "braked", pre_braking: "braked", brake_hold: "braked", preheating: "preheated" };
-const PHASE_COLOR = { braked: "rgba(255, 159, 67, 0.22)", preheated: "rgba(79, 163, 255, 0.22)" };
+const PHASE_COLOR = { braked: "color-mix(in srgb, var(--ps-warn) 22%, transparent)", preheated: "color-mix(in srgb, var(--ps-info) 22%, transparent)" };
 
 const toLocalInput = (d) => {
   const p = (n) => String(n).padStart(2, "0");
@@ -857,6 +907,16 @@ class PumpSteerPanel extends HTMLElement {
     this.shadowRoot.addEventListener("pointermove", (ev) => this._onHover(ev));
     this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
     this.shadowRoot.addEventListener("change", (ev) => this._onInput(ev));
+    // Searchable sensor pickers are plain inputs with a managed suggestion list.
+    this.shadowRoot.addEventListener("keydown", (ev) => this._onPickerKey(ev));
+    this.shadowRoot.addEventListener("focusin", (ev) => this._onPickerFocus(ev, true));
+    this.shadowRoot.addEventListener("focusout", (ev) => this._onPickerFocus(ev, false));
+    // Keep focus in the input while an option or the clear button is pressed.
+    this.shadowRoot.addEventListener("mousedown", (ev) => {
+      if (ev.composedPath().some((n) => n.classList?.contains("picker-list") || n.classList?.contains("picker-clear"))) ev.preventDefault();
+    });
+    this._picker = null;
+    this._sourceStash = {};
     // "toggle" does not bubble; capture it so the Debug view can keep the
     // sections the user opened or closed across automatic rebuilds.
     this.shadowRoot.addEventListener("toggle", (ev) => this._onDebugToggle(ev), true);
@@ -879,6 +939,7 @@ class PumpSteerPanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    this._applyTheme();
     this._reconcileLiveControls();
     if (first) this._loadEntities();
     this._scheduleRender();
@@ -886,6 +947,16 @@ class PumpSteerPanel extends HTMLElement {
 
   get hass() {
     return this._hass;
+  }
+
+  _applyTheme() {
+    // Follow Home Assistant's own light/dark decision (including "auto" and
+    // custom themes) by setting a host attribute; CSS variables do the rest,
+    // so switching theme never rebuilds the page or touches unsaved edits.
+    const dark = this._hass?.themes?.darkMode;
+    const mode = dark === true ? "dark" : dark === false ? "light"
+      : (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)")?.matches ? "light" : "dark");
+    if (typeof this.setAttribute === "function" && this.getAttribute?.("data-theme") !== mode) this.setAttribute("data-theme", mode);
   }
 
   set narrow(v) {
@@ -990,7 +1061,11 @@ class PumpSteerPanel extends HTMLElement {
       const result = await this._hass.callWS({ type: "pumpsteer/config/get", entry_id: entryId });
       if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
       this._sourceSnapshot = { ...result.values };
-      this._sourceDraft = { ...result.values };
+      const stash = this._sourceStash[entryId];
+      // Unsaved edits made before switching instance are re-applied on top of
+      // the freshly loaded configuration; the save still checks for conflicts.
+      this._sourceDraft = { ...result.values, ...(stash || {}) };
+      if (stash) this._sourceFeedback = this._t.sourceRestored;
     } catch (err) {
       console.error("PumpSteer: sensor configuration load failed", err);
       this._sourceError = this._t.sourceFailed;
@@ -1007,6 +1082,17 @@ class PumpSteerPanel extends HTMLElement {
     if (!this._sourceDraft || !this._sourceSnapshot || this._sourceSaving) return;
     const entryId = this._entries?.[this._entryIndex]?.entry_id;
     if (!entryId || !this._hass?.user?.is_admin) return;
+    // Edits are free; every field is checked only when the user saves.
+    const clientErrors = this._sourceClientErrors();
+    if (Object.keys(clientErrors).length) {
+      this._sourceFieldErrors = clientErrors;
+      this._sourceFeedback = "";
+      this._sourceError = `${this._t.sourceFixErrors} ${Object.keys(clientErrors).map((key) => this._sourceLabel(key)).join(", ")}`;
+      this._focusAfterRender = `ps-source-${Object.keys(clientErrors)[0]}`;
+      this._lastSig = null;
+      this._scheduleRender();
+      return;
+    }
     this._sourceSaving = true;
     this._sourceError = "";
     this._sourceFeedback = "";
@@ -1018,7 +1104,7 @@ class PumpSteerPanel extends HTMLElement {
         type: "pumpsteer/config/save",
         entry_id: entryId,
         expected: this._sourceSnapshot,
-        values: this._sourceDraft,
+        values: this._sourcePayload(),
       });
       if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
       if (result.conflict) {
@@ -1026,7 +1112,10 @@ class PumpSteerPanel extends HTMLElement {
       } else if (result.errors) {
         this._sourceFieldErrors = result.errors;
         this._sourceError = this._t.sourceFailed;
+        const first = Object.keys(result.errors).find((key) => key !== "base");
+        if (first) this._focusAfterRender = `ps-source-${first}`;
       } else if (result.success) {
+        delete this._sourceStash[entryId];
         const hotWaterChanged = this._sourceSnapshot.hot_water_enabled !== result.values.hot_water_enabled;
         this._sourceSnapshot = { ...result.values };
         this._sourceDraft = { ...result.values };
@@ -1112,7 +1201,158 @@ class PumpSteerPanel extends HTMLElement {
       });
   }
 
+  _numericSourceKey(key) {
+    return key.endsWith("interval_minutes") || key.startsWith("indoor_temp_weight") || key === "savings_kwh_per_c_hour";
+  }
+
+  _parseSourceNumber(value) {
+    // Accept both "2.5" and the Swedish "2,5"; an empty or partial value is NaN.
+    if (typeof value === "number") return value;
+    const text = String(value ?? "").replace(/\s+/g, "");
+    if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(text)) return NaN;
+    return Number(text.replace(",", "."));
+  }
+
+  _sourceValueEqual(key, a, b) {
+    if (typeof a === "boolean" || typeof b === "boolean") return a === b;
+    if (this._numericSourceKey(key)) {
+      const x = this._parseSourceNumber(a);
+      const y = this._parseSourceNumber(b);
+      if (Number.isFinite(x) && Number.isFinite(y)) return x === y;
+    }
+    if (this._sourceKind(key)) return String(a ?? "").trim() === String(b ?? "").trim();
+    return String(a ?? "") === String(b ?? "");
+  }
+
+  _sourceEdited(key) {
+    return !!(this._sourceSnapshot && this._sourceDraft) &&
+      !this._sourceValueEqual(key, this._sourceDraft[key], this._sourceSnapshot[key]);
+  }
+
+  _sourceDirty() {
+    return !!(this._sourceSnapshot && this._sourceDraft) &&
+      Object.keys(this._sourceDraft).some((key) => this._sourceEdited(key));
+  }
+
+  _sourcePayload() {
+    // Normalize free-form edits; the backend keeps the authoritative checks.
+    const values = { ...this._sourceDraft };
+    for (const [key, value] of Object.entries(values)) {
+      if (typeof value !== "string") continue;
+      if (this._numericSourceKey(key)) {
+        const n = this._parseSourceNumber(value);
+        values[key] = Number.isFinite(n) ? n : value.trim();
+      } else if (this._sourceKind(key)) {
+        values[key] = value.trim();
+      }
+    }
+    return values;
+  }
+
+  _sourceClientErrors() {
+    // Mirrors the backend's format and range rules so obvious mistakes are
+    // shown at the field before anything is sent. Existence, domain and
+    // unit checks stay in the backend.
+    const errors = {};
+    const draft = this._sourceDraft || {};
+    for (const [key, value] of Object.entries(draft)) {
+      if (this._sourceKind(key)) {
+        const id = String(value ?? "").trim();
+        if (!id) {
+          if (REQUIRED_SOURCES.includes(key)) errors[key] = "required";
+        } else if (!ENTITY_ID_RE.test(id)) {
+          errors[key] = "invalid_entity_id";
+        }
+        continue;
+      }
+      if (!this._numericSourceKey(key)) continue;
+      const n = this._parseSourceNumber(value);
+      if (key.startsWith("indoor_temp_weight") && !(Number.isFinite(n) && n >= 0.1 && n <= 100)) errors[key] = "invalid_weight";
+      if (key.endsWith("interval_minutes") && !(Number.isInteger(n) && n >= 1 && n <= 60)) errors[key] = "invalid_interval";
+      if (key === "savings_kwh_per_c_hour" && !(Number.isFinite(n) && n >= 0 && n <= 1)) errors[key] = "invalid_savings";
+    }
+    const service = String(draft.modbus_service ?? "").trim();
+    if (service) {
+      if (!/^[a-z0-9_]+\.[a-z0-9_]+$/i.test(service)) errors.modbus_service = "invalid_service";
+      if (!String(draft.modbus_payload_template ?? "").trim()) errors.modbus_payload_template = "required_payload";
+    }
+    return errors;
+  }
+
+  _weightPreview() {
+    // Read-only mirror of indoor_temperature.read_indoor_temperature using the
+    // unsaved draft and current states. It never reaches the controller; the
+    // backend additionally rejects stale readings, which the browser cannot see.
+    const draft = this._sourceDraft;
+    if (!draft) return null;
+    const pairs = [["indoor_temp_entity", "indoor_temp_weight_1"], ["indoor_temp_entity_2", "indoor_temp_weight_2"], ["indoor_temp_entity_3", "indoor_temp_weight_3"]];
+    const multiple = pairs.slice(1).some(([entity]) => String(draft[entity] ?? "").trim());
+    const seen = new Set();
+    const rows = [];
+    for (const [entityKey, weightKey] of pairs) {
+      const entityId = String(draft[entityKey] ?? "").trim();
+      if (!entityId || seen.has(entityId)) continue;
+      seen.add(entityId);
+      const weight = multiple ? this._parseSourceNumber(draft[weightKey]) : 1;
+      const st = this._hass?.states?.[entityId];
+      let temp = st && !["unknown", "unavailable", ""].includes(st.state) ? Number(st.state) : NaN;
+      const unit = st?.attributes?.unit_of_measurement;
+      if (multiple && Number.isFinite(temp)) {
+        if (unit === "°F") temp = (temp - 32) * 5 / 9;
+        else if (unit === "K") temp -= 273.15;
+        else if (unit != null && unit !== "°C") temp = NaN;
+      }
+      const weightOk = Number.isFinite(weight) && weight > 0;
+      rows.push({ entityId, name: st?.attributes?.friendly_name || entityId, weight, weightOk, temp: Number.isFinite(temp) ? temp : null });
+    }
+    const active = rows.filter((row) => row.weightOk && row.temp !== null);
+    const total = active.reduce((sum, row) => sum + row.weight, 0);
+    for (const row of rows) row.share = row.weightOk && row.temp !== null && total > 0 ? row.weight / total : null;
+    const temperature = total > 0 ? active.reduce((sum, row) => sum + row.weight * row.temp, 0) / total : null;
+    return { multiple, rows, temperature };
+  }
+
+  _weightPreviewHtml() {
+    const t = this._t.weight;
+    const preview = this._weightPreview();
+    if (!preview || !preview.rows.length) return "";
+    const pct = (share) => `${this._fmt(share * 100, 0)} %`;
+    const rows = preview.rows.map((row) => {
+      const status = row.share !== null ? pct(row.share) : row.weightOk ? t.excluded : t.invalidWeight;
+      const weight = preview.multiple ? (Number.isFinite(row.weight) ? this._fmt(row.weight, row.weight % 1 ? 2 : 0) : "—") : "—";
+      return `<div class="wp-row${row.share === null ? " off" : ""}">
+        <span class="wp-name">${esc(row.name)}<small>${esc(row.entityId)}</small></span>
+        <span><small>${esc(t.weight)}</small>${esc(weight)}</span>
+        <span><small>${esc(t.share)}</small>${esc(status)}</span>
+        <span><small>${esc(t.value)}</small>${row.temp !== null ? `${this._fmt(row.temp, 1)} °C` : "—"}</span>
+      </div>`;
+    }).join("");
+    return `<h4>${esc(t.title)}</h4>
+      <p class="small muted">${esc(t.explain)}</p>
+      <p class="small muted">${esc(t.redistribute)}</p>
+      ${preview.multiple ? "" : `<p class="small">${esc(t.single)}</p>`}
+      <div class="wp-table">${rows}</div>
+      <p class="wp-result">${preview.temperature !== null ? `${esc(t.calculated)}: <strong>${this._fmt(preview.temperature, 1)} °C</strong>` : esc(t.none)}</p>
+      <p class="small muted">${esc(t.note)}</p>`;
+  }
+
+  _sourceLabel(key) {
+    const t = this._t;
+    const hw = { hot_water_temperature_entity: t.hotWater.temperature, hot_water_production_entity: t.hotWater.production, hot_water_hygiene_entity: t.hotWater.hygiene };
+    return hw[key] || t.sourceLabels[key] || t.sourceLabelsExtra[key] || key;
+  }
+
   _sourceHealth(key) {
+    const result = this._sourceHealthRaw(key);
+    // An unsaved edit is not judged while the user is still typing; it is
+    // checked on save. Saved values keep their operating status and warnings.
+    if (result.state === "invalid" && !this._sourceFieldErrors[key] && this._sourceEdited(key)) {
+      return { state: "neutral", text: this._t.sourcePendingCheck };
+    }
+    return result;
+  }
+
+  _sourceHealthRaw(key) {
     const t = this._t;
     const value = this._sourceDraft?.[key];
     const kind = this._sourceKind(key);
@@ -1123,7 +1363,7 @@ class PumpSteerPanel extends HTMLElement {
         const required = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity"].includes(key);
         return { state: required ? "invalid" : "neutral", text: required ? t.sourceErrors.required : t.sourceNoEntity };
       }
-      const st = this._hass?.states?.[value];
+      const st = this._hass?.states?.[String(value).trim()];
       if (!st) return { state: "invalid", text: t.sourceNotFound };
       if (!this._isSourceCandidate(key, st)) return { state: "invalid", text: t.sourceErrors.invalid_domain };
       if (["unknown", "unavailable"].includes(st.state)) return { state: "warning", text: t.sourceUnavailable };
@@ -1140,19 +1380,19 @@ class PumpSteerPanel extends HTMLElement {
       return { state: "valid", text: `${t.sourceValid}: ${st.state}${unit ? " " + unit : ""}` };
     }
     if (key.endsWith("interval_minutes")) {
-      const n = Number(value);
+      const n = this._parseSourceNumber(value);
       return Number.isInteger(n) && n >= 1 && n <= 60
         ? { state: "valid", text: `${t.sourceValid}: ${n} min` }
         : { state: "invalid", text: t.sourceErrors.invalid_interval };
     }
     if (key.startsWith("indoor_temp_weight")) {
-      const n = Number(value);
+      const n = this._parseSourceNumber(value);
       return Number.isFinite(n) && n >= 0.1 && n <= 100
         ? { state: "valid", text: t.sourceValid }
         : { state: "invalid", text: t.sourceErrors.invalid_weight };
     }
     if (key === "savings_kwh_per_c_hour") {
-      const n = Number(value);
+      const n = this._parseSourceNumber(value);
       return Number.isFinite(n) && n >= 0 && n <= 1
         ? { state: "valid", text: t.sourceValid }
         : { state: "invalid", text: t.sourceErrors.invalid_savings };
@@ -1196,16 +1436,17 @@ class PumpSteerPanel extends HTMLElement {
     const kind = this._sourceKind(key);
     const id = `ps-source-${key}`;
     if (kind) {
-      const candidates = this._sourceCandidates(key);
-      const present = candidates.some((item) => item.entity_id === value);
-      const selectedMissing = value && !present ? `<option value="${esc(value)}" selected>${esc(value)} (⚠)</option>` : "";
-      const options = candidates.map((state) =>
-        `<option value="${esc(state.entity_id)}" ${state.entity_id === value ? "selected" : ""}>${esc(state.attributes?.friendly_name || state.entity_id)} · ${esc(state.entity_id)}</option>`
-      ).join("");
-      return `<select id="${id}" data-source="${key}" class="source-input" ${disabled}>
-        <option value="" ${!value ? "selected" : ""}>—</option>
-        ${selectedMissing}${options}
-      </select>`;
+      // Searchable picker: free text (typing or pasting a full entity_id) with
+      // filtered suggestions. A configured entity is shown as-is even when it
+      // is missing or unavailable, so it is never cleared or replaced silently.
+      const t = this._t;
+      const optional = !REQUIRED_SOURCES.includes(key);
+      const invalid = this._sourceFieldErrors[key] ? ' aria-invalid="true"' : "";
+      return `<div class="entity-picker">
+        <input id="${id}" class="source-input picker-input" data-source="${key}" data-picker="${key}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ps-list-${key}" value="${esc(value ?? "")}" placeholder="${esc(t.pickerPlaceholder)}" autocomplete="off" autocapitalize="off" spellcheck="false"${invalid} ${disabled}>
+        ${optional ? `<button type="button" class="picker-clear" data-action="picker-clear" data-key="${key}" aria-label="${esc(t.pickerClear)}" title="${esc(t.pickerClear)}" ${disabled}>×</button>` : ""}
+        <ul id="ps-list-${key}" class="picker-list" role="listbox" aria-label="${esc(t.pickerSuggestions)}" hidden></ul>
+      </div>`;
     }
     if (key === "show_panel" || key === "hot_water_enabled" || key === "hot_water_production_change_driven") {
       return `<input id="${id}" type="checkbox" data-source="${key}" ${value ? "checked" : ""} ${disabled}>`;
@@ -1224,11 +1465,13 @@ class PumpSteerPanel extends HTMLElement {
     if (key === "modbus_payload_template") {
       return `<textarea id="${id}" class="source-input source-template" data-source="${key}" rows="5" spellcheck="false" ${disabled}>${esc(value ?? "")}</textarea>`;
     }
-    const numberField = key.endsWith("interval_minutes") || key.startsWith("indoor_temp_weight") || key === "savings_kwh_per_c_hour";
-    const attributes = numberField
-      ? `type="number" step="${key.endsWith("interval_minutes") ? 1 : "any"}" min="${key === "savings_kwh_per_c_hour" ? 0 : key.startsWith("indoor_temp_weight") ? 0.1 : 1}" max="${key === "savings_kwh_per_c_hour" ? 1 : key.startsWith("indoor_temp_weight") ? 100 : 60}"`
+    // Numbers use a text field so "2,5", an empty field and partial input are
+    // never rejected or rewritten by the browser while typing.
+    const attributes = this._numericSourceKey(key)
+      ? `type="text" inputmode="${key.endsWith("interval_minutes") ? "numeric" : "decimal"}"`
       : 'type="text"';
-    return `<input id="${id}" class="source-input" data-source="${key}" ${attributes} value="${esc(value ?? "")}" autocomplete="off" spellcheck="false" ${disabled}>`;
+    const invalid = this._sourceFieldErrors[key] ? ' aria-invalid="true"' : "";
+    return `<input id="${id}" class="source-input" data-source="${key}" ${attributes} value="${esc(value ?? "")}" autocomplete="off" spellcheck="false"${invalid} ${disabled}>`;
   }
 
   _sourceRows() {
@@ -1244,9 +1487,9 @@ class PumpSteerPanel extends HTMLElement {
           <p class="small muted">${esc(help)}</p>
           ${this._configInput(key)}
           <div class="small" data-status-field="${key}">${this._sourceStatus(key)}</div>
-          ${error ? `<div class="small source-error" role="alert">${esc(t.sourceErrors[error] || error)}</div>` : ""}
+          ${error ? `<div class="small source-error" role="alert" data-error-field="${key}">${esc(t.sourceErrors[error] || error)}</div>` : ""}
           ${key === "show_panel" && this._sourceDraft?.show_panel === false ? `<p class="small muted">${esc(t.sourceTurnOffWarning)}</p>` : ""}
-        </div>`;
+        </div>${key === "indoor_temp_weight_3" ? `<div class="weight-preview" data-weight-preview aria-live="polite">${this._weightPreviewHtml()}</div>` : ""}`;
       }).join("")}
     </section>`).join("");
   }
@@ -1392,24 +1635,30 @@ class PumpSteerPanel extends HTMLElement {
       const html = this._sourceStatus(key);
       if (field.innerHTML !== html) field.innerHTML = html;
     }
+    const preview = this.shadowRoot.querySelector("[data-weight-preview]");
+    if (preview) {
+      const html = this._weightPreviewHtml();
+      if (preview.innerHTML !== html) preview.innerHTML = html;
+    }
   }
 
   _renderSources() {
     const t = this._t;
     // Keep an active text input intact when unrelated Home Assistant states refresh.
     const signature = [
+      // The draft is not part of the signature: edits are patched in place and
+      // never rebuild the form. Load, save, reset and checkbox changes clear
+      // _lastSig to force one rebuild.
       "sources", this._entryIndex, this._narrow, this._sourceLoading,
-      this._sourceSaving, JSON.stringify(this._sourceDraft),
-      JSON.stringify(this._sourceFieldErrors), this._sourceError, this._sourceFeedback,
-      this._liveControlSignature(),
+      this._sourceSaving, this._liveControlSignature(),
     ].join("#");
     if (signature === this._lastSig) {
       this._updateSourceHealth();
       return;
     }
     this._lastSig = signature;
-    const dirty = this._sourceSnapshot && this._sourceDraft &&
-      Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
+    const dirty = this._sourceDirty();
+    const focus = this._captureFocus();
     const content = this._sourceLoading
       ? `<div class="muted">${t.sourceLoading}</div>`
       : this._sourceDraft
@@ -1429,8 +1678,8 @@ class PumpSteerPanel extends HTMLElement {
       <section class="card">
         <h2>${esc(t.sources)}</h2>
         <p class="muted">${esc(t.sourceIntro)}</p>
-        ${this._sourceError && this._sourceDraft ? `<p class="source-error" role="alert">${esc(this._sourceError)}</p>` : ""}
-        ${this._sourceFeedback ? `<p class="source-success" role="status">${esc(this._sourceFeedback)}</p>` : ""}
+        ${this._sourceError && this._sourceDraft ? `<p class="source-error" role="alert" data-source-message>${esc(this._sourceError)}</p>` : ""}
+        ${this._sourceFeedback ? `<p class="source-success" role="status" data-source-message>${esc(this._sourceFeedback)}</p>` : ""}
         ${content}
         <p class="small"><a href="/config/integrations">${esc(t.sourceNative)}</a></p>
       </section>
@@ -1440,6 +1689,7 @@ class PumpSteerPanel extends HTMLElement {
       menu.hass = this._hass;
       menu.narrow = this._narrow;
     }
+    this._restoreFocus(focus);
   }
 
   _hotWaterEnabledDraft() {
@@ -1459,13 +1709,18 @@ class PumpSteerPanel extends HTMLElement {
       "hot_water", this._entryIndex, this._narrow, this._hass?.language,
       this._hass?.user?.is_admin === true, this._hotWaterChartsOn(),
       this._sourceLoading, this._sourceSaving, JSON.stringify(this._sourceSnapshot),
-      JSON.stringify(this._sourceDraft), JSON.stringify(this._sourceFieldErrors),
-      this._sourceError, this._sourceFeedback, !!this._state("dhw_status"),
+      // Draft edits are patched in place; see _renderSources.
+      this._hotWaterEnabledDraft(), !!this._state("dhw_status"),
       this._hwPlanHours, this._hwHistHours,
     ].join("#");
   }
 
   _captureFocus() {
+    if (this._focusAfterRender) {
+      const id = this._focusAfterRender;
+      this._focusAfterRender = null;
+      return { id, start: null, end: null, picker: null };
+    }
     const el = this.shadowRoot.activeElement;
     if (!el || !el.id) return null;
     let start = null;
@@ -1476,7 +1731,8 @@ class PumpSteerPanel extends HTMLElement {
     } catch (_err) {
       // Checkboxes and selects have no text selection.
     }
-    return { id: el.id, start, end };
+    const picker = this._picker && el.dataset?.picker === this._picker.key ? { ...this._picker } : null;
+    return { id: el.id, start, end, picker };
   }
 
   _restoreFocus(focus) {
@@ -1484,12 +1740,20 @@ class PumpSteerPanel extends HTMLElement {
     const el = this.shadowRoot.querySelector(`#${focus.id}`);
     if (!el || el.disabled) return;
     try {
+      this._restoringFocus = true;
       el.focus({ preventScroll: true });
       if (focus.start !== null && typeof el.setSelectionRange === "function") {
         el.setSelectionRange(focus.start, focus.end ?? focus.start);
       }
     } catch (_err) {
       // Focus restoration is best effort.
+    } finally {
+      this._restoringFocus = false;
+    }
+    // A rebuild must not close a suggestion list the user is working in.
+    if (focus.picker) {
+      this._picker = null;
+      this._openPicker(focus.picker.key, focus.picker.query, focus.picker.typed, focus.picker.active);
     }
   }
 
@@ -1570,8 +1834,7 @@ class PumpSteerPanel extends HTMLElement {
     this._lastSig = signature;
     const enabled = this._hotWaterEnabledDraft();
     const status = this._state("dhw_status");
-    const dirty = this._sourceSnapshot && this._sourceDraft &&
-      Object.keys(this._sourceDraft).some((key) => this._sourceDraft[key] !== this._sourceSnapshot[key]);
+    const dirty = this._sourceDirty();
     const admin = this._hass?.user?.is_admin;
     const live = this._hotWaterLiveParts();
     this._hwLive = { ...live };
@@ -1612,11 +1875,11 @@ class PumpSteerPanel extends HTMLElement {
           <label for="ps-source-${key}"><strong>${esc(label)}</strong></label>
           <p class="small muted">${esc(help)}</p>${this._configInput(key)}
           <div class="small" data-status-field="${key}">${this._sourceStatus(key)}</div>
-          ${this._sourceFieldErrors[key] ? `<div class="small source-error" role="alert">${esc(this._t.sourceErrors[this._sourceFieldErrors[key]] || this._sourceFieldErrors[key])}</div>` : ""}
+          ${this._sourceFieldErrors[key] ? `<div class="small source-error" role="alert" data-error-field="${key}">${esc(this._t.sourceErrors[this._sourceFieldErrors[key]] || this._sourceFieldErrors[key])}</div>` : ""}
         </div>`).join("")}
-        ${enabled && !this._sourceDraft.hot_water_temperature_entity ? `<p class="small muted">${esc(t.noSensor)}</p>` : ""}
-        ${this._sourceError ? `<p class="source-error" role="alert">${esc(this._sourceError)}</p>` : ""}
-        ${this._sourceFeedback ? `<p class="source-success" role="status">${esc(this._sourceFeedback)}</p>` : ""}
+        ${enabled ? `<p class="small muted" data-hw-nosensor ${String(this._sourceDraft.hot_water_temperature_entity ?? "").trim() ? "hidden" : ""}>${esc(t.noSensor)}</p>` : ""}
+        ${this._sourceError ? `<p class="source-error" role="alert" data-source-message>${esc(this._sourceError)}</p>` : ""}
+        ${this._sourceFeedback ? `<p class="source-success" role="status" data-source-message>${esc(this._sourceFeedback)}</p>` : ""}
         <div class="source-actions">
           <button class="btn" id="hw-sources-reset" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceReset)}</button>
           <button class="btn primary" id="hw-sources-save" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceSave)}</button>
@@ -1913,7 +2176,7 @@ class PumpSteerPanel extends HTMLElement {
         const y = Number(Y(s.v));
         const color = s.v <= q1 ? CAT_COLOR.cheap : s.v >= q2 && q2 > q1 ? CAT_COLOR.expensive : CAT_COLOR.normal;
         const strong = highlight && s.s < highlight[1] && s.e > highlight[0];
-        return `<rect class="hw-price" x="${(x0 + 0.6).toFixed(1)}" y="${Math.min(y, y0).toFixed(2)}" width="${Math.max(0.4, x1 - x0 - 1.2).toFixed(1)}" height="${Math.max(0.6, Math.abs(y0 - y)).toFixed(2)}" fill="${color}" opacity="${strong ? 1 : 0.7}"></rect>`;
+        return `<rect class="hw-price" x="${(x0 + 0.6).toFixed(1)}" y="${Math.min(y, y0).toFixed(2)}" width="${Math.max(0.4, x1 - x0 - 1.2).toFixed(1)}" height="${Math.max(0.6, Math.abs(y0 - y)).toFixed(2)}" style="fill:${color}" opacity="${strong ? 1 : 0.7}"></rect>`;
       }).join(""),
     };
   }
@@ -2936,6 +3199,11 @@ class PumpSteerPanel extends HTMLElement {
 
   async _onClick(ev) {
     const first = ev.composedPath()[0];
+    // A click in an already focused sensor field reopens its suggestions.
+    if (first?.dataset?.picker && this._picker?.key !== first.dataset.picker) {
+      this._openPicker(first.dataset.picker, first.value, false);
+      return;
+    }
     if (first && first.tagName === "DIALOG" && this._confirm) {
       // Click on the backdrop (outside the dialog content) cancels.
       this._confirm = null;
@@ -2960,8 +3228,16 @@ class PumpSteerPanel extends HTMLElement {
         await this._downloadDebugData();
       } else if (a === "sources-save") {
         await this._saveSourceConfig();
+      } else if (a === "picker-pick") {
+        this._pickEntity(el.dataset.key, el.dataset.value);
+      } else if (a === "picker-clear") {
+        this._pickEntity(el.dataset.key, "");
+        this._openPicker(el.dataset.key, "", false);
       } else if (a === "sources-reset") {
+        // Cancel: return to the last saved values for this instance.
         if (this._sourceSnapshot) this._sourceDraft = { ...this._sourceSnapshot };
+        const resetEntry = this._entries?.[this._entryIndex]?.entry_id;
+        if (resetEntry) delete this._sourceStash[resetEntry];
         this._sourceFieldErrors = {};
         this._sourceError = "";
         this._sourceFeedback = "";
@@ -3038,6 +3314,8 @@ class PumpSteerPanel extends HTMLElement {
         this._hwHistLoading = false;
         this._hwHistPendingKey = null;
         this._hwLive = {};
+        this._stashSourceDraft();
+        this._picker = null;
         this._entryIndex = Number(el.dataset.value);
         this._sourceDraft = null;
         this._sourceSnapshot = null;
@@ -3199,7 +3477,7 @@ class PumpSteerPanel extends HTMLElement {
       .join("");
     const tiles = (sum, perDay) => `
       <div class="tiles">
-        <div class="tile"><div class="cap">${t.savedIn}, ${t.rangeName[this._range]}</div><div class="big" style="color:${SAVE_COLOR}">${sum}</div></div>
+        <div class="tile"><div class="cap">${t.savedIn}, ${t.rangeName[this._range]}</div><div class="big" style="color:${textColor(SAVE_COLOR)}">${sum}</div></div>
         <div class="tile"><div class="cap">${t.perDay}</div><div class="big">${perDay}</div></div>
         <div class="tile"><div class="cap">${t.total}</div><div class="big">${this._moneyAuto(sav.state)}</div></div>
         <div class="tile"><div class="cap">${t.shifted}</div><div class="big">${this._fmt(attrs.reduced_kwh, num(attrs.reduced_kwh) < 10 ? 1 : 0)} kWh</div></div>
@@ -3226,7 +3504,7 @@ class PumpSteerPanel extends HTMLElement {
           if (s.value === null) return `<div class="sb empty" title="${esc(label)}"></div>`;
           const top = Math.min(Y(s.value), zero);
           const h = Math.max(0.8, Math.abs(Y(s.value) - zero));
-          const color = s.value >= 0 ? SAVE_COLOR : "#ef5350";
+          const color = s.value >= 0 ? SAVE_COLOR : "var(--ps-error)";
           return `<div class="sb" title="${esc(label)} · ${this._moneyAuto(s.value)}"><div style="top:${top.toFixed(2)}%;height:${h.toFixed(2)}%;background:${color}"></div></div>`;
         })
         .join("");
@@ -3357,7 +3635,7 @@ class PumpSteerPanel extends HTMLElement {
           open = true;
         });
         if (open) d += ` H1000`;
-        return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="6 4"' : ""} vector-effect="non-scaling-stroke"></path>`;
+        return `<path d="${d}" fill="none" style="stroke:${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="6 4"' : ""} vector-effect="non-scaling-stroke"></path>`;
       })
       .join("");
     const grid = [hi, (hi + lo) / 2, lo];
@@ -3417,7 +3695,7 @@ class PumpSteerPanel extends HTMLElement {
       const chart = this._lineChart(
         [
           { name: t.sIndoor, color: "var(--primary-text-color)", points: R.map((r) => [r.t, num(r.a.indoor_temperature)]), width: 2.5 },
-          { name: t.sTarget, color: "#3ecf8e", points: R.map((r) => [r.t, num(r.a.target_temperature)]), dash: true },
+          { name: t.sTarget, color: "var(--ps-ok)", points: R.map((r) => [r.t, num(r.a.target_temperature)]), dash: true },
         ],
         { t0: h.t0, t1: h.t1, height: 220, unit: "°", bands }
       );
@@ -3505,13 +3783,17 @@ class PumpSteerPanel extends HTMLElement {
     const source = el?.dataset?.source;
     if (source && this._sourceDraft && Object.hasOwn(this._sourceDraft, source)) {
       this._sourceDraft[source] = el.type === "checkbox" ? el.checked : el.value;
-      delete this._sourceFieldErrors[source];
-      this._sourceError = "";
-      this._sourceFeedback = "";
-      if (ev.type === "change") {
+      this._sourceFieldEdited(source);
+      if (el.type === "checkbox") {
+        // Checkboxes can change the layout (e.g. WaterSteer fields): rebuild
+        // once; focus is restored by the render.
         this._lastSig = null;
         this._scheduleRender();
+        return;
       }
+      // Text, numbers and selects are patched in place, so focus, caret and
+      // an open suggestion list survive while the user types or pastes.
+      if (ev.type === "input" && el.dataset?.picker) this._openPicker(source, el.value, true);
       return;
     }
     const field = el?.dataset?.field;
@@ -3526,6 +3808,153 @@ class PumpSteerPanel extends HTMLElement {
         this._confirm.error = "";
         this.shadowRoot.querySelector(".modal .err")?.remove();
       }
+    }
+  }
+
+  _sourceFieldEdited(key) {
+    // The user's own edit clears that field's save error, nothing else.
+    const hadError = Object.hasOwn(this._sourceFieldErrors, key);
+    delete this._sourceFieldErrors[key];
+    if (hadError && !Object.keys(this._sourceFieldErrors).length) this._sourceError = "";
+    this._sourceFeedback = "";
+    const root = this.shadowRoot;
+    const all = (selector) => (typeof root.querySelectorAll === "function" ? [...root.querySelectorAll(selector)] : []);
+    if (hadError) {
+      root.querySelector(`[data-error-field="${key}"]`)?.remove();
+      root.querySelector(`#ps-source-${key}`)?.removeAttribute?.("aria-invalid");
+    }
+    for (const message of all("[data-source-message]")) {
+      if (message.classList?.contains("source-success") || !this._sourceError) message.remove();
+    }
+    const dirty = this._sourceDirty();
+    for (const button of all('[data-action="sources-save"], [data-action="sources-reset"]')) {
+      button.disabled = !dirty || this._sourceSaving;
+    }
+    const noSensor = root.querySelector("[data-hw-nosensor]");
+    if (noSensor) noSensor.hidden = !!String(this._sourceDraft?.hot_water_temperature_entity ?? "").trim();
+    this._updateSourceHealth();
+  }
+
+  _stashSourceDraft() {
+    // Keep unsaved edits per integration instance when the user switches.
+    const entryId = this._entries?.[this._entryIndex]?.entry_id;
+    if (!entryId || !this._sourceDraft || !this._sourceSnapshot) return;
+    const changes = {};
+    for (const key of Object.keys(this._sourceDraft)) {
+      if (this._sourceEdited(key)) changes[key] = this._sourceDraft[key];
+    }
+    if (Object.keys(changes).length) this._sourceStash[entryId] = changes;
+    else delete this._sourceStash[entryId];
+  }
+
+  _pickerMatches(key, query) {
+    const tokens = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    return this._sourceCandidates(key).filter((state) => {
+      const text = `${state.attributes?.friendly_name || ""} ${state.entity_id}`.toLowerCase();
+      return tokens.every((token) => text.includes(token));
+    });
+  }
+
+  _openPicker(key, query, typed, active = -1) {
+    const input = this.shadowRoot.querySelector(`#ps-source-${key}`);
+    const list = this.shadowRoot.querySelector(`#ps-list-${key}`);
+    if (!input || !list || input.disabled) return;
+    // On focus every suggestion is listed; typing filters on name and entity_id.
+    const filter = typed ? String(query ?? "") : "";
+    const matches = this._pickerMatches(key, filter);
+    const items = matches.slice(0, PICKER_LIMIT).map((state) => state.entity_id);
+    this._picker = { key, query: filter, typed, items, more: matches.length > items.length, active: Math.min(active, items.length - 1) };
+    this._paintPicker();
+  }
+
+  _paintPicker() {
+    const p = this._picker;
+    if (!p) return;
+    const input = this.shadowRoot.querySelector(`#ps-source-${p.key}`);
+    const list = this.shadowRoot.querySelector(`#ps-list-${p.key}`);
+    if (!input || !list) return;
+    const t = this._t;
+    const current = String(this._sourceDraft?.[p.key] ?? "").trim();
+    const options = p.items.map((entityId, i) => {
+      const st = this._hass?.states?.[entityId];
+      const name = st?.attributes?.friendly_name || entityId;
+      const unit = st?.attributes?.unit_of_measurement || "";
+      const value = st ? ` · ${st.state}${unit ? " " + unit : ""}` : "";
+      return `<li id="ps-opt-${p.key}-${i}" role="option" class="picker-option${i === p.active ? " active" : ""}${entityId === current ? " current" : ""}" data-action="picker-pick" data-key="${p.key}" data-value="${esc(entityId)}" aria-selected="${i === p.active}"><span class="picker-name">${esc(name)}</span><span class="picker-meta">${esc(entityId)}${esc(value)}</span></li>`;
+    }).join("");
+    const note = !p.items.length ? t.pickerNone : p.more ? t.pickerMore : "";
+    list.innerHTML = `${options}${note ? `<li class="picker-note" role="presentation">${esc(note)}</li>` : ""}`;
+    list.hidden = false;
+    input.setAttribute?.("aria-expanded", "true");
+    if (p.active >= 0) {
+      input.setAttribute?.("aria-activedescendant", `ps-opt-${p.key}-${p.active}`);
+      this.shadowRoot.querySelector(`#ps-opt-${p.key}-${p.active}`)?.scrollIntoView?.({ block: "nearest" });
+    } else {
+      input.removeAttribute?.("aria-activedescendant");
+    }
+  }
+
+  _closePicker(key = this._picker?.key) {
+    if (!key) return;
+    const list = this.shadowRoot.querySelector(`#ps-list-${key}`);
+    const input = this.shadowRoot.querySelector(`#ps-source-${key}`);
+    if (list) list.hidden = true;
+    input?.setAttribute?.("aria-expanded", "false");
+    input?.removeAttribute?.("aria-activedescendant");
+    if (this._picker?.key === key) this._picker = null;
+  }
+
+  _pickEntity(key, entityId) {
+    if (!this._sourceDraft || !Object.hasOwn(this._sourceDraft, key)) return;
+    const input = this.shadowRoot.querySelector(`#ps-source-${key}`);
+    if (input) {
+      input.value = entityId;
+      input.focus?.();
+    }
+    this._sourceDraft[key] = entityId;
+    this._closePicker(key);
+    this._sourceFieldEdited(key);
+  }
+
+  _onPickerFocus(ev, entering) {
+    const el = ev.composedPath()[0];
+    const key = el?.dataset?.picker;
+    if (!key) return;
+    if (entering) {
+      if (!this._restoringFocus) this._openPicker(key, el.value, false);
+      return;
+    }
+    // Delay so a tap on a suggestion is handled before the list closes.
+    setTimeout(() => {
+      if (this.shadowRoot.activeElement?.dataset?.picker !== key) this._closePicker(key);
+    }, 150);
+  }
+
+  _onPickerKey(ev) {
+    const el = ev.composedPath()[0];
+    const key = el?.dataset?.picker;
+    if (!key) return;
+    const p = this._picker?.key === key ? this._picker : null;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (!p) {
+        this._openPicker(key, el.value, false, 0);
+        return;
+      }
+      const n = p.items.length;
+      if (!n) return;
+      p.active = ev.key === "ArrowDown" ? (p.active + 1) % n : (p.active <= 0 ? n - 1 : p.active - 1);
+      this._paintPicker();
+    } else if (ev.key === "Enter" && p) {
+      ev.preventDefault();
+      if (p.active >= 0) this._pickEntity(key, p.items[p.active]);
+      else this._closePicker(key);
+    } else if (ev.key === "Escape" && p) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this._closePicker(key);
+    } else if (ev.key === "Tab") {
+      this._closePicker(key);
     }
   }
 
@@ -3774,7 +4203,7 @@ class PumpSteerPanel extends HTMLElement {
         <div class="tiles kpis">
           <div class="card tile">
             <div class="cap">${t.toPump}</div>
-            <div class="huge" style="color:${color}">${this._fmt(fake)}°</div>
+            <div class="huge" style="color:${textColor(color)}">${this._fmt(fake)}°</div>
             <div class="small muted">${t.realOut} ${this._fmt(out)}° · ${diff(fake, out)}</div>
           </div>
           <div class="card tile">
@@ -3786,7 +4215,7 @@ class PumpSteerPanel extends HTMLElement {
           <div class="card tile">
             <div class="cap">${t.priceNow}</div>
             <div class="huge">${this._fmt(a.current_price, 2)}<span class="unit"> ${priceUnit}</span></div>
-            <div class="small" style="color:${CAT_COLOR[a.price_category] || "var(--secondary-text-color)"}">${catTxt} · P30 ${this._fmt(a.p30, 2)} / P80 ${this._fmt(a.p80, 2)}</div>
+            <div class="small" style="color:${CAT_COLOR[a.price_category] ? textColor(CAT_COLOR[a.price_category]) : "var(--secondary-text-color)"}">${catTxt} · P30 ${this._fmt(a.p30, 2)} / P80 ${this._fmt(a.p80, 2)}</div>
           </div>
           ${outlook ? `
           <div class="card tile">
@@ -3836,7 +4265,7 @@ class PumpSteerPanel extends HTMLElement {
   _header(info) {
     const t = this._t;
     const pill = info
-      ? `<div class="pill" style="color:${info.color};border-color:${info.color}"><span class="dot" style="background:${info.color}"></span>${esc(t.modes[info.mode] || info.mode)}</div>`
+      ? `<div class="pill" style="color:${textColor(info.color)};border-color:${info.color}"><span class="dot" style="background:${info.color}"></span>${esc(t.modes[info.mode] || info.mode)}</div>`
       : "";
     return `
       <header>
@@ -3854,12 +4283,28 @@ class PumpSteerPanel extends HTMLElement {
         display: block;
         --ps-card: var(--card-background-color, #1c1f24);
         --ps-track: var(--secondary-background-color, #2a2e35);
+        /* Semantic colors follow Home Assistant's theme variables first. */
+        --ps-ok: var(--success-color, #3ecf8e);
+        --ps-warn: var(--warning-color, #ff9f43);
+        --ps-error: var(--error-color, #ef5350);
+        --ps-info: var(--info-color, #4fa3ff);
+        --ps-neutral: var(--secondary-text-color, #8a929c);
+        --ps-violet: #a78bfa;
+        --ps-cheap: var(--ps-info);
+        --ps-expensive: var(--ps-warn);
+        --ps-text-mix: 100%;
+        --ps-ok-text: color-mix(in srgb, var(--ps-ok) var(--ps-text-mix), var(--primary-text-color));
+        --ps-warn-text: color-mix(in srgb, var(--ps-warn) var(--ps-text-mix), var(--primary-text-color));
+        --ps-error-text: color-mix(in srgb, var(--ps-error) var(--ps-text-mix), var(--primary-text-color));
+        color-scheme: dark;
         --ps-radius: var(--ha-card-border-radius, 14px);
         background: var(--primary-background-color);
         color: var(--primary-text-color);
         min-height: 100vh;
         font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif);
       }
+      /* Light mode: darker text shades keep semantic text readable on light cards. */
+      :host([data-theme="light"]) { --ps-text-mix: 62%; --ps-violet: #7c4dff; --ps-card: var(--card-background-color, #fff); --ps-track: var(--secondary-background-color, #eef0f3); color-scheme: light; }
       * { box-sizing: border-box; }
       .page { max-width: 1360px; margin: 0 auto; padding: clamp(12px, 3vw, 32px); display: flex; flex-direction: column; gap: 16px; }
       header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -3912,17 +4357,40 @@ class PumpSteerPanel extends HTMLElement {
       .source-row p { line-height: 1.55; margin: 4px 0 12px; }
       .source-input { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--divider-color); color: var(--primary-text-color); background: var(--ps-track); font: inherit; margin-bottom: 7px; }
       .source-input:focus { outline: 2px solid var(--primary-color); outline-offset: 1px; }
-      .source-input[aria-invalid="true"] { border-color: var(--error-color, #e55); }
-      .source-error { color: var(--error-color, #e55); }
-      .source-success { color: var(--success-color, #3ecf8e); }
+      .source-input[aria-invalid="true"] { border-color: var(--ps-error); }
+      .entity-picker { position: relative; }
+      .weight-preview { margin: 4px 0 8px; padding: 14px; border-radius: 10px; background: var(--ps-track); }
+      .weight-preview h4 { margin: 0 0 6px; font-size: 14px; }
+      .weight-preview p { margin: 4px 0 8px; line-height: 1.5; }
+      .wp-table { display: grid; gap: 6px; margin: 8px 0; }
+      .wp-row { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--ps-card); font-size: 13px; }
+      .wp-row small { display: block; font-size: 11px; color: var(--secondary-text-color); }
+      .wp-row.off { opacity: 0.75; }
+      .wp-row.off span:nth-child(3) { color: var(--ps-warn-text); }
+      .wp-name { overflow-wrap: anywhere; font-weight: 600; }
+      .wp-result { font-size: 14px; }
+      @media (max-width: 560px) { .wp-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .wp-name { grid-column: 1 / -1; } }
+      .picker-input { padding-right: 40px; }
+      .picker-clear { position: absolute; right: 6px; top: 6px; width: 32px; height: 32px; border: none; border-radius: 50%; background: transparent; color: var(--secondary-text-color); font-size: 20px; line-height: 1; cursor: pointer; }
+      .picker-clear:hover, .picker-clear:focus-visible { background: var(--ps-card); color: var(--primary-text-color); }
+      .picker-input:placeholder-shown ~ .picker-clear { visibility: hidden; }
+      .picker-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% - 3px); max-height: min(320px, 50vh); overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--ps-card); border: 1px solid var(--divider-color); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+      .picker-option { display: flex; flex-direction: column; gap: 2px; padding: 9px 10px; border-radius: 7px; cursor: pointer; }
+      .picker-option.active, .picker-option:hover { background: var(--ps-track); }
+      .picker-option.current .picker-name::after { content: " ✓"; color: var(--primary-color); }
+      .picker-name { font-weight: 600; overflow-wrap: anywhere; }
+      .picker-meta { font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+      .picker-note { padding: 9px 10px; font-size: 12px; line-height: 1.45; color: var(--secondary-text-color); }
+      .source-error { color: var(--ps-error-text); }
+      .source-success { color: var(--ps-ok-text); }
       .source-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
       .source-actions button:disabled { opacity: .55; cursor: not-allowed; }
       .config-group { margin: 20px 0 30px; border-top: 1px solid var(--divider-color); }
       .config-group h3 { margin: 18px 0 8px; font-size: 15px; }
       .source-status { display: inline-flex; gap: 6px; align-items: center; font-weight: 500; }
-      .source-status.valid { color: var(--success-color, #3ecf8e); }
-      .source-status.warning { color: var(--warning-color, #eab308); }
-      .source-status.invalid { color: var(--error-color, #e55); }
+      .source-status.valid { color: var(--ps-ok-text); }
+      .source-status.warning { color: var(--ps-warn-text); }
+      .source-status.invalid { color: var(--ps-error-text); }
       .source-status.neutral { color: var(--secondary-text-color); }
       .source-template { width: 100%; font-family: monospace; resize: vertical; }
 
@@ -3930,17 +4398,17 @@ class PumpSteerPanel extends HTMLElement {
       .live-control-name { font-weight: 500; }
       .live-control-side { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; }
       .live-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 100px; min-height: 42px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; cursor: pointer; }
-      .live-toggle.on { border-color: var(--success-color, #2e9b67); }
+      .live-toggle.on { border-color: var(--ps-ok); }
       .live-toggle:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
       .live-toggle:disabled { opacity: .8; cursor: not-allowed; }
       .live-toggle-track { display: block; width: 40px; height: 22px; background: var(--disabled-color, #7d858d); border-radius: 999px; padding: 3px; transition: background .15s ease; flex: none; }
       .live-toggle-thumb { display: block; width: 16px; height: 16px; background: white; border-radius: 50%; transition: transform .15s ease; }
-      .live-toggle.on .live-toggle-track { background: var(--success-color, #2e9b67); }
+      .live-toggle.on .live-toggle-track { background: var(--ps-ok); }
       .live-toggle.on .live-toggle-thumb { transform: translateX(18px); }
       .live-message { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; max-width: 330px; }
-      .live-message.pending { color: var(--warning-color, #c99b25); }
-      .live-message.error { color: var(--error-color, #d64b4b); }
-      .live-message.success { color: var(--success-color, #2e9b67); }
+      .live-message.pending { color: var(--ps-warn-text); }
+      .live-message.error { color: var(--ps-error-text); }
+      .live-message.success { color: var(--ps-ok-text); }
       .live-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ps-live-spin .8s linear infinite; }
       @keyframes ps-live-spin { to { transform: rotate(360deg); } }
       .debug-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
@@ -4017,30 +4485,30 @@ class PumpSteerPanel extends HTMLElement {
       .hw-lane-empty { position: absolute; inset: 14px 0 0 4px; display: flex; align-items: center; }
       .hw-gl em { position: absolute; right: 2px; top: -15px; font-size: 10px; font-style: normal; color: var(--secondary-text-color); white-space: nowrap; }
       .hw-th { border-top-style: dashed; }
-      .hw-th.th-abs { border-top-color: var(--error-color, #e55); }
-      .hw-th.th-comfort { border-top-color: var(--warning-color, #eab308); }
-      .hw-th.th-normal { border-top-color: var(--success-color, #3ecf8e); }
-      .hw-th.th-precharge { border-top-color: #4fa3ff; }
+      .hw-th.th-abs { border-top-color: var(--ps-error); }
+      .hw-th.th-comfort { border-top-color: var(--ps-warn); }
+      .hw-th.th-normal { border-top-color: var(--ps-ok); }
+      .hw-th.th-precharge { border-top-color: var(--ps-info); }
       .hw-th.th-active { border-top-color: var(--secondary-text-color); }
       .hw-line { fill: none; stroke-width: 2; }
       .hw-line.measured { stroke: var(--primary-text-color); stroke-width: 2.2; }
       .hw-line.forecast { stroke: var(--primary-color, #4dabf7); stroke-dasharray: 6 4; stroke-width: 2.2; }
       .hw-line.baseline { stroke: var(--secondary-text-color); stroke-dasharray: 2 4; stroke-width: 1.5; }
-      .hw-line.power { stroke: #ff9f43; }
-      .hw-line.price { stroke: #8a929c; }
+      .hw-line.power { stroke: var(--ps-warn); }
+      .hw-line.price { stroke: var(--ps-neutral); }
       .hw-band { position: absolute; top: 0; bottom: 0; }
       .hw-band span { position: absolute; top: 2px; left: 4px; font-size: 10px; font-weight: 600; white-space: nowrap; }
-      .hw-window { background: rgba(62, 207, 142, 0.16); border-left: 2px solid #3ecf8e; border-right: 2px solid #3ecf8e; z-index: 0; }
-      .hw-window span { color: #2e9b67; top: auto; bottom: 2px; }
-      .hw-hold, .hw-row .hw-hold { background: repeating-linear-gradient(135deg, rgba(255, 159, 67, 0.28) 0 6px, rgba(255, 159, 67, 0.1) 6px 12px); }
-      .hw-hold span { color: #d9822b; }
+      .hw-window { background: color-mix(in srgb, var(--ps-ok) 16%, transparent); border-left: 2px solid var(--ps-ok); border-right: 2px solid var(--ps-ok); z-index: 0; }
+      .hw-window span { color: var(--ps-ok-text); top: auto; bottom: 2px; }
+      .hw-hold, .hw-row .hw-hold { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ps-warn) 28%, transparent) 0 6px, color-mix(in srgb, var(--ps-warn) 10%, transparent) 6px 12px); }
+      .hw-hold span { color: var(--ps-warn-text); }
       .hw-plot > .hw-band { z-index: 0; pointer-events: none; }
       .hw-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; }
-      .hw-heat-step { background: #3ecf8e; opacity: .8; }
-      .hw-active { background: rgba(255, 159, 67, 0.35); }
-      .hw-active-soft { background: rgba(255, 159, 67, 0.12); }
-      .hw-extra { background: rgba(79, 163, 255, 0.5); }
-      .hw-hygiene { background: rgba(167, 112, 255, 0.5); }
+      .hw-heat-step { background: var(--ps-ok); opacity: .8; }
+      .hw-active { background: color-mix(in srgb, var(--ps-warn) 35%, transparent); }
+      .hw-active-soft { background: color-mix(in srgb, var(--ps-warn) 12%, transparent); }
+      .hw-extra { background: color-mix(in srgb, var(--ps-info) 50%, transparent); }
+      .hw-hygiene { background: color-mix(in srgb, var(--ps-violet) 50%, transparent); }
       .hw-advisory { background: var(--ps-track); border-radius: 6px; margin-top: 14px; }
       .hw-row { position: absolute; left: 0; right: 0; border-top: 1px solid var(--divider-color); }
       .hw-row:first-child { border-top: none; }
@@ -4061,15 +4529,15 @@ class PumpSteerPanel extends HTMLElement {
       .hw-key.measured { height: 0 !important; border-top: 2px solid var(--primary-text-color); border-radius: 0 !important; }
       .hw-key.forecast { height: 0 !important; border-top: 2px dashed var(--primary-color, #4dabf7); border-radius: 0 !important; }
       .hw-key.baseline { height: 0 !important; border-top: 2px dotted var(--secondary-text-color); border-radius: 0 !important; }
-      .hw-key.power { height: 0 !important; border-top: 2px solid #ff9f43; border-radius: 0 !important; }
-      .hw-key.price { height: 0 !important; border-top: 2px solid #8a929c; border-radius: 0 !important; }
+      .hw-key.power { height: 0 !important; border-top: 2px solid var(--ps-warn); border-radius: 0 !important; }
+      .hw-key.price { height: 0 !important; border-top: 2px solid var(--ps-neutral); border-radius: 0 !important; }
       .hw-key.dot { width: 10px !important; border-radius: 50% !important; background: var(--primary-text-color); }
-      .hw-key.heat { background: #3ecf8e; height: 5px; }
-      .hw-key.window { background: rgba(62, 207, 142, 0.35); border: 1px solid #3ecf8e; }
-      .hw-key.hold { background: repeating-linear-gradient(135deg, rgba(255, 159, 67, 0.6) 0 3px, rgba(255, 159, 67, 0.2) 3px 6px); }
-      .hw-key.active { background: rgba(255, 159, 67, 0.45); }
-      .hw-key.extra { background: rgba(79, 163, 255, 0.6); }
-      .hw-key.hygiene { background: rgba(167, 112, 255, 0.6); }
+      .hw-key.heat { background: var(--ps-ok); height: 5px; }
+      .hw-key.window { background: color-mix(in srgb, var(--ps-ok) 35%, transparent); border: 1px solid var(--ps-ok); }
+      .hw-key.hold { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ps-warn) 60%, transparent) 0 3px, color-mix(in srgb, var(--ps-warn) 20%, transparent) 3px 6px); }
+      .hw-key.active { background: color-mix(in srgb, var(--ps-warn) 45%, transparent); }
+      .hw-key.extra { background: color-mix(in srgb, var(--ps-info) 60%, transparent); }
+      .hw-key.hygiene { background: color-mix(in srgb, var(--ps-violet) 60%, transparent); }
       @media (max-width: 600px) { .hw-gl em { display: none; } }
       dialog.modal { background: var(--ps-card); color: var(--primary-text-color); border: 1px solid var(--divider-color); border-radius: var(--ps-radius); padding: 0; max-width: min(420px, calc(100vw - 32px)); width: 100%; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); }
       dialog.modal::backdrop { background: rgba(0, 0, 0, .55); }
@@ -4084,7 +4552,7 @@ class PumpSteerPanel extends HTMLElement {
       .date-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 10px; }
       .date-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
       .date-grid input { min-height: 44px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--ps-track); color: var(--primary-text-color); font: inherit; padding: 0 10px; color-scheme: dark light; }
-      .modal .err { color: #ef5350; }
+      .modal .err { color: var(--ps-error-text); }
       .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
       .btn { min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); font: inherit; font-weight: 600; cursor: pointer; }
       .btn.primary { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }

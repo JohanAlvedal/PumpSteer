@@ -132,7 +132,7 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
     type: "change",
     composedPath: () => [{ dataset: { source: "outdoor_temp_entity_2" }, value: "sensor.backup" }],
   });
-  assert.match(panel._configInput("real_outdoor_entity"), /value="sensor.outdoor" selected/);
+  assert.match(panel._configInput("real_outdoor_entity"), /value="sensor.outdoor"/);
   await panel._saveSourceConfig();
   assert.equal(writes.at(-1).values.real_outdoor_entity, "sensor.outdoor");
   assert.equal(writes.at(-1).values.outdoor_temp_entity_2, "sensor.backup");

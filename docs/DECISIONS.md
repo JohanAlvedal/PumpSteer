@@ -484,3 +484,62 @@ on Debug without gaining administrative rights. WaterSteer is shown to
 non-administrators only when it is enabled. The internal view keys
 (`sources`, `debug`, `hot_water`) are unchanged.
 
+### Why settings are edited freely and validated on save
+
+**Decision:** Every settings form in the panel (PumpSteer and WaterSteer)
+follows three rules: validate on save, edit freely, and never rebuild a form
+while the user works in it.
+
+- Edits live in a draft that is separate from the saved configuration. Empty
+  and partial values are allowed while typing; numbers accept both `2.5` and
+  the Swedish `2,5`.
+- An unsaved value is not judged while it is edited ("Changed – checked when
+  you save"). Save checks every field, marks each invalid field, moves focus
+  to the first one and sends nothing. The backend keeps all authoritative
+  validation; its field errors are shown the same way. Cancel restores the
+  last saved values.
+- Operating warnings for saved values (for example an unavailable sensor) are
+  still shown; only validation of input in progress is deferred.
+- Sensor fields are searchable pickers: search on friendly name or
+  `entity_id`, type or paste a full `entity_id`, clear optional fields, and
+  use the keyboard. Suggestions are filtered by domain, unit and sensor type.
+  A configured sensor that is missing or unavailable is shown as-is and is
+  never cleared or replaced automatically.
+- Home Assistant state updates patch status badges and previews in place.
+  They never overwrite a draft, move focus or caret, or close an open
+  suggestion list. Drafts survive switching between Settings, Debug and
+  WaterSteer, and are kept per integration instance.
+
+**Reason:** Field testing showed that immediate validation and full
+re-renders made the forms hard to use (an error appeared as soon as a weight
+was cleared, and sensors could only be picked from a fixed list).
+
+### Why weights are explained with a live, read-only preview
+
+**Decision:** Weighted indoor sensors show a plain-language explanation
+("a weight of 1 and 3 gives 25% and 75%; weights need not add up to 100"),
+how weights are shared out again when a sensor has no valid reading, and a
+preview of configured weights, effective shares and the calculated
+temperature. The preview runs in the browser from the unsaved draft and never
+reaches the controller; control uses the saved settings until they are saved.
+A weighted outdoor temperature is a separate proposal that needs its own
+analysis and approval.
+
+### Why the panel follows Home Assistant's light and dark themes
+
+**Decision:** The whole panel, including WaterSteer, Settings, Debug, pickers,
+dialogs and every chart, uses Home Assistant's theme variables
+(`--primary-text-color`, `--card-background-color`, `--success-color`,
+`--warning-color`, `--error-color`, `--info-color`, …) instead of fixed light
+or dark colors. Semantic colors (cheap/expensive price, braking, preheating,
+warnings, status) map to panel variables (`--ps-ok`, `--ps-warn`, …) that
+resolve to those theme variables. The panel reads `hass.themes.darkMode` and
+sets `data-theme` on its host; in light mode semantic text colors are mixed
+toward the theme's text color for contrast. Theme changes apply without a
+reload and without touching unsaved edits. Information is never carried by
+color alone: charts keep legends and labels, and status rows keep text and
+symbols (✓, ⚠, ✕).
+
+**Reason:** Users run PumpSteer in light, dark and custom themes; hardcoded
+colors gave poor contrast in light mode and ignored user themes.
+

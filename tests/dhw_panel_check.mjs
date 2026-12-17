@@ -250,17 +250,15 @@ scenarios.form_stays_mounted = async () => {
   assert.match(status.innerHTML, /Väntar på lägre pris/);
   assert.equal(root.fullWrites, writes);
 
-  // 2./3. The user selects another sensor: one rebuild, focus restored, edit kept.
-  panel._onInput({ type: "change", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "select-one" }] });
+  // 2./3. The user types another sensor: patched in place, no rebuild, focus and edit kept.
+  panel._onInput({ type: "input", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity", picker: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "text" }] });
   panel._render();
-  assert.equal(root.fullWrites, writes + 1);
-  assert.equal(root.activeElement?.key, "#ps-source-hot_water_temperature_entity", "focus returns to the edited field");
-  const afterChange = root.fullWrites;
+  assert.equal(root.fullWrites, writes, "typing never rebuilds the form");
+  assert.equal(root.activeElement, select, "focus stays in the edited field");
   for (let tick = 27; tick <= 40; tick += 1) update(panel, tick);
-  assert.equal(root.fullWrites, afterChange);
+  assert.equal(root.fullWrites, writes);
   assert.equal(panel._sourceDraft.hot_water_temperature_entity, "sensor.tank2", "unsaved edit is kept");
-  assert.match(root.innerHTML, /<option value="sensor\.tank2"\s+selected>/);
-  assert.match(root.innerHTML, /data-action="sources-save"\s*>/, "save stays enabled for unsaved edits");
+  assert.equal(panel._sourceDirty(), true, "save stays enabled for unsaved edits");
 
   // 5. Disabling hides the sensor fields; enabling shows them again.
   root.querySelector("#ps-source-hot_water_enabled").focus();
@@ -291,15 +289,15 @@ scenarios.save_and_reset = async () => {
   panel._render();
   const root = panel.shadowRoot;
   assert.match(root.innerHTML, /data-action="sources-save" disabled/);
-  panel._onInput({ type: "change", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "select-one" }] });
+  panel._onInput({ type: "input", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "text" }] });
   panel._render();
   update(panel, 3);
-  assert.match(root.innerHTML, /data-action="sources-reset"\s*>/);
+  assert.equal(panel._sourceDirty(), true);
   await panel._onClick({ composedPath: () => [{ dataset: { action: "sources-reset" } }] });
   panel._render();
   assert.equal(panel._sourceDraft.hot_water_temperature_entity, "sensor.tank");
   assert.match(root.innerHTML, /data-action="sources-save" disabled/);
-  panel._onInput({ type: "change", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "select-one" }] });
+  panel._onInput({ type: "input", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "text" }] });
   await panel._onClick({ composedPath: () => [{ dataset: { action: "sources-save" } }] });
   panel._render();
   assert.equal(saved.hot_water_temperature_entity, "sensor.tank2");
