@@ -18,6 +18,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, SHOW_PANEL_OPTION
 from .settings import PUMPSTEER_VERSION
+from .outdoor_temperature import OUTDOOR_MODE_KEY, outdoor_mode
 from .panel_options import (
     OPTION_FIELD_SET,
     configured_options,
@@ -179,7 +180,11 @@ def _ws_sensor_config_save(
     backup = entry.options.get(
         "outdoor_temp_entity_2", entry.data.get("outdoor_temp_entity_2")
     )
-    errors = validate_sensor_fields(hass, values)
+    # The outdoor source mode decides which outdoor fields are required.
+    mode = outdoor_mode({**entry.data, **entry.options})
+    errors = validate_sensor_fields(hass, {**values, OUTDOOR_MODE_KEY: mode})
+    if backup and not values["real_outdoor_entity"]:
+        errors["real_outdoor_entity"] = "required"
     if backup and values["real_outdoor_entity"] == backup:
         errors["real_outdoor_entity"] = "duplicate_outdoor_sensor"
     if errors:

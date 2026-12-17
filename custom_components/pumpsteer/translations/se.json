@@ -25,6 +25,9 @@
           "indoor_temp_entity": "Inomhustemperatursensor",
           "real_outdoor_entity": "Utomhustemperatursensor",
           "outdoor_temp_entity_2": "Reservsensor för utomhustemperatur (valfri)",
+          "outdoor_source_mode": "Källa för utomhustemperatur",
+          "outdoor_sensor_weight": "Utomhusvikt – egna givare",
+          "outdoor_weather_weight": "Utomhusvikt – väder",
           "electricity_price_entity": "Elprisensor (idag)",
           "price_tomorrow_entity": "Elprisensor (imorgon)",
           "pid_kp": "Temperaturrespons (Kp)",
@@ -82,7 +85,10 @@
           "hot_water_temperature_entity": "Välj en givare i °C. Utan givare begärs aldrig blockering.",
           "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
           "hot_water_production_change_driven": "Av (standard): signalen måste rapportera minst varannan timme, annars räknas den som otillgänglig. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat 'ingen produktion' kan då tillåta blockering medan värmepumpen värmer.",
-          "hot_water_hygiene_entity": "Valfri signal som är på under hygienprogrammet. Okänd signal stoppar blockeringsbegäran."
+          "hot_water_hygiene_entity": "Valfri signal som är på under hygienprogrammet. Okänd signal stoppar blockeringsbegäran.",
+          "outdoor_source_mode": "Egna givare (standard) använder primär- och reservgivaren. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman båda.",
+          "outdoor_sensor_weight": "Relativ vikt för de egna utomhusgivarna i viktat läge.",
+          "outdoor_weather_weight": "Relativ vikt för vädertemperaturen i viktat läge."
         }
       }
     },
@@ -94,7 +100,10 @@
       "duplicate_outdoor_sensor": "Reservgivaren måste skilja sig från den primära utegivaren",
       "invalid_notification_setting": "Ogiltig notisinställning",
       "duplicate_indoor_sensor": "Varje inomhusgivare kan bara väljas en gång",
-      "invalid_weight": "Vikten måste vara ett positivt tal"
+      "invalid_weight": "Vikten måste vara ett positivt tal",
+      "invalid_outdoor_mode": "Okänd källa för utomhustemperatur",
+      "required_for_outdoor_mode": "Den här källan för utomhustemperatur kräver en väderentitet",
+      "backup_requires_primary": "En reservgivare för utomhus kräver en primär utomhusgivare"
     }
   },
   "entity": {
@@ -122,9 +131,24 @@
       }
     },
     "binary_sensor": {
-      "block_requested": { "name": "WaterSteer begär blockering" },
-      "extra_requested": { "name": "WaterSteer begär extra varmvatten" },
-      "safety": { "name": "WaterSteer-säkerhet" }
+      "block_requested": {
+        "name": "WaterSteer begär blockering"
+      },
+      "extra_requested": {
+        "name": "WaterSteer begär extra varmvatten"
+      },
+      "safety": {
+        "name": "WaterSteer-säkerhet"
+      }
+    }
+  },
+  "selector": {
+    "outdoor_source_mode": {
+      "options": {
+        "sensor": "Egna givare",
+        "weather": "Endast väder",
+        "weighted": "Viktad kombination"
+      }
     }
   }
 }

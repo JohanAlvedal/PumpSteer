@@ -17,6 +17,8 @@ const SETTINGS_VIEWS = ["sources", "debug"];
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const REQUIRED_SOURCES = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity"];
 const PICKER_LIMIT = 50;
+const OUTDOOR_MODES = ["sensor", "weather", "weighted"];
+const OUTDOOR_WEIGHT_KEYS = ["outdoor_sensor_weight", "outdoor_weather_weight"];
 const THEME_KEY = "pumpsteer.theme";
 const THEME_PREFS = ["auto", "light", "dark"];
 
@@ -267,6 +269,27 @@ const TEXT = {
       none: "Ingen av givarna har ett giltigt värde just nu.",
       note: "Förhandsvisningen räknas i webbläsaren från aktuella värden och dina osparade inställningar. Regleringen fortsätter med de sparade inställningarna tills du sparar och kontrollerar dessutom att mätvärdena är färska.",
     },
+    outdoor: {
+      modes: { sensor: "Egna givare", weather: "Endast väder", weighted: "Viktad kombination" },
+      title: "Utomhustemperatur – förhandsvisning",
+      explain: {
+        weather: "Väderentitetens aktuella temperatur används som utomhustemperatur. Egna givare används som reserv om vädret saknas eller är äldre än 2 timmar.",
+        weighted: "Egna givare (primär eller reserv) och väderentitetens aktuella temperatur vägs samman. En högre vikt ger källan större inflytande. Med vikt 1 och 3 får källorna 25 respektive 75 procents inflytande.",
+      },
+      redistribute: "Om en källa blir otillgänglig, saknar giltigt värde eller är för gammal räknas den bort och den andra källan får 100 %. Saknas båda går PumpSteer i säkert läge som i dag.",
+      own: "Egna givare", weather: "Väder",
+      fallback: "reserv – används om vädret saknas",
+      unused: "används inte i detta läge",
+      calculated: "Beräknad utomhustemperatur (förhandsvisning)",
+      none: "Ingen källa har ett giltigt värde just nu.",
+      diff: "Skillnad väder – egen givare",
+      diffNote: "Den virtuella temperaturen till värmepumpen utgår från det valda värdet. Om vädret skiljer sig från husets egen givare förskjuts värmepumpens kurva med motsvarande skillnad, även när PumpSteer inte justerar.",
+      noFallback: "Ingen egen utomhusgivare är vald som reserv. Om väderdata uteblir (till exempel vid internetavbrott) går PumpSteer i säkert läge. En egen givare som reserv rekommenderas.",
+      noWeather: "Välj en väderentitet under Väderprognos för att använda vädret som utomhuskälla.",
+      suggest: "Väderprognosen har en aktuell temperatur ({temp}). Du kan använda den som utomhuskälla.",
+      suggestButton: "Använd väderprognosens temperatur",
+      learning: "Inlärningen nollställs inte vid byte av källa. Den termiska modellen anpassar sig gradvis om vädret skiljer sig systematiskt från din egen givare.",
+    },
     sourceTurnOffWarning: "Om du stänger av panelen försvinner PumpSteer från sidomenyn. Du kan aktivera den igen i integrationens inställningar.",
     sourceSavedHint: "Inställningar sparas för den valda PumpSteer-instansen. Övriga inställningar bevaras.",
     sourceControls: "Direktreglage",
@@ -288,6 +311,9 @@ const TEXT = {
       indoor_temp_weight_1: "Vikt – primär inomhusgivare",
       indoor_temp_weight_2: "Vikt – extra givare 2",
       indoor_temp_weight_3: "Vikt – extra givare 3",
+      outdoor_source_mode: "Källa för utomhustemperatur",
+      outdoor_sensor_weight: "Utomhusvikt – egna givare",
+      outdoor_weather_weight: "Utomhusvikt – väder",
       notify_service: "Notifieringstjänst",
       notification_level: "Prisnotiser",
       notification_cooldown_minutes: "Upprepa notiser efter",
@@ -306,6 +332,9 @@ const TEXT = {
       indoor_temp_weight_1: "En högre vikt ger givaren större inflytande över den beräknade temperaturen. Om en givare har vikt 1 och en annan vikt 3 får de 25 respektive 75 procents inflytande. Vikterna behöver inte summera till 100.",
       indoor_temp_weight_2: "Vikten används bara när extra givare 2 är vald. Standardvärdet är 1.",
       indoor_temp_weight_3: "Vikten används bara när extra givare 3 är vald. Standardvärdet är 1.",
+      outdoor_source_mode: "Egna givare (standard) använder primär- och reservgivaren som tidigare. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman egna givare och vädret.",
+      outdoor_sensor_weight: "Inflytande för egna utomhusgivare (primär eller reserv) i viktat läge. Standardvärdet är 1.",
+      outdoor_weather_weight: "Inflytande för väderentitetens temperatur i viktat läge. Standardvärdet är 1.",
       notify_service: "Exempel: notify.mobile_app_min_telefon. Lämna tomt för Home Assistants permanenta notiser.",
       notification_level: "Välj om du vill få alla prisnotiser, endast bromsnotiser eller inga prisnotiser.",
       notification_cooldown_minutes: "Spärrtid mellan upprepade notiser av samma typ. 60 minuter rekommenderas.",
@@ -329,10 +358,10 @@ const TEXT = {
     sourceHelp: {
       indoor_temp_entity: "Använd en representativ inomhusgivare i °C. Den avgör hur PI-regulatorn håller komforten och när prisbromsningen måste släppa.",
       outdoor_temp_entity_2: "Valfri givare i °C som används när ordinarie utegivare saknas.",
-      real_outdoor_entity: "Det verkliga utomhusvärdet är grunden för den virtuella temperaturen som skickas till värmepumpen. Välj en tillförlitlig temperaturgivare i °C.",
+      real_outdoor_entity: "Det verkliga utomhusvärdet är grunden för den virtuella temperaturen som skickas till värmepumpen. Välj en tillförlitlig temperaturgivare i °C. I läget Endast väder är givaren en valfri reserv.",
       electricity_price_entity: "Välj en sensor som ger dagens prislista via today eller raw_today. PumpSteer kontrollerar tidsintervallen innan prisstyrning tillåts.",
       price_tomorrow_entity: "Välj sensorn med morgondagens prislista (tomorrow eller raw_tomorrow). Det kan vara samma sensor som används för idag.",
-      weather_entity: "Väderintegrationen ger en prognos för kommande temperaturer och förvärmning. Den ersätter inte utomhusgivaren i denna version.",
+      weather_entity: "Väderintegrationen ger en prognos för kommande temperaturer och förvärmning. Dess aktuella temperatur kan också användas som utomhuskälla, se Källa för utomhustemperatur.",
     },
     sourceErrors: {
       required: "Välj en sensor.",
@@ -355,6 +384,9 @@ const TEXT = {
       invalid_fields: "Konfigurationen innehåller oväntade fält.",
       invalid_format: "Ogiltigt värde.",
       invalid_entity_id: "Ange ett entity_id i formatet domän.namn, till exempel sensor.inne.",
+      invalid_outdoor_mode: "Välj en giltig källa för utomhustemperatur.",
+      required_for_outdoor_mode: "Den valda källan för utomhustemperatur kräver en väderentitet.",
+      backup_requires_primary: "En reservgivare kräver en primär utomhusgivare.",
     },
     aggressiveness: "Aggressivitet",
     aggrNames: ["Av – bara komfort", "Mycket försiktig", "Försiktig", "Balanserad", "Sparsam", "Max besparing"],
@@ -661,6 +693,27 @@ const TEXT = {
       none: "None of the sensors has a valid reading right now.",
       note: "The preview is calculated in the browser from current readings and your unsaved settings. Control keeps using the saved settings until you save, and also checks that readings are fresh.",
     },
+    outdoor: {
+      modes: { sensor: "Own sensors", weather: "Weather only", weighted: "Weighted combination" },
+      title: "Outdoor temperature – preview",
+      explain: {
+        weather: "The weather entity's current temperature is used as the outdoor temperature. Own sensors are used as a fallback if the weather is missing or older than 2 hours.",
+        weighted: "Own sensors (primary or backup) and the weather entity's current temperature are combined. A higher weight gives the source more influence. With weights 1 and 3 the sources get 25% and 75% influence.",
+      },
+      redistribute: "If a source becomes unavailable, has no valid reading or is too old, it is left out and the other source gets 100%. If both are missing, PumpSteer enters safe mode as today.",
+      own: "Own sensors", weather: "Weather",
+      fallback: "fallback – used if weather is missing",
+      unused: "not used in this mode",
+      calculated: "Calculated outdoor temperature (preview)",
+      none: "No source has a valid reading right now.",
+      diff: "Difference weather – own sensor",
+      diffNote: "The virtual temperature sent to the heat pump is based on the selected value. If the weather differs from the house's own sensor, the heat pump curve shifts by that difference, even when PumpSteer is not adjusting.",
+      noFallback: "No own outdoor sensor is selected as fallback. If weather data stops (for example during an internet outage), PumpSteer enters safe mode. An own sensor as fallback is recommended.",
+      noWeather: "Select a weather entity under Weather forecast to use the weather as outdoor source.",
+      suggest: "The weather forecast has a current temperature ({temp}). You can use it as the outdoor source.",
+      suggestButton: "Use the weather forecast temperature",
+      learning: "Learning is not reset when the source changes. The thermal model adapts gradually if the weather differs systematically from your own sensor.",
+    },
     sourceTurnOffWarning: "Disabling the panel removes PumpSteer from the sidebar. You can enable it again from the integration options.",
     sourceSavedHint: "Settings are saved for this PumpSteer instance. Unrelated settings are preserved.",
     sourceControls: "Live controls",
@@ -682,6 +735,9 @@ const TEXT = {
       indoor_temp_weight_1: "Primary indoor sensor weight",
       indoor_temp_weight_2: "Additional sensor 2 weight",
       indoor_temp_weight_3: "Additional sensor 3 weight",
+      outdoor_source_mode: "Outdoor temperature source",
+      outdoor_sensor_weight: "Outdoor weight – own sensors",
+      outdoor_weather_weight: "Outdoor weight – weather",
       notify_service: "Notification service",
       notification_level: "Price alert level",
       notification_cooldown_minutes: "Repeat notification cooldown",
@@ -700,6 +756,9 @@ const TEXT = {
       indoor_temp_weight_1: "A higher weight gives the sensor more influence over the calculated temperature. If one sensor has a weight of 1 and another has a weight of 3, their influence is 25% and 75%, respectively. Weights do not need to add up to 100.",
       indoor_temp_weight_2: "Used only when additional sensor 2 is configured. Default 1.",
       indoor_temp_weight_3: "Used only when additional sensor 3 is configured. Default 1.",
+      outdoor_source_mode: "Own sensors (default) uses the primary and backup sensors as before. Weather only uses the weather entity's current temperature, with own sensors as an optional fallback. Weighted combination combines own sensors and the weather.",
+      outdoor_sensor_weight: "Influence of the own outdoor sensors (primary or backup) in weighted mode. Default 1.",
+      outdoor_weather_weight: "Influence of the weather entity's temperature in weighted mode. Default 1.",
       notify_service: "For example, notify.mobile_app_my_phone. Leave blank for Home Assistant persistent notifications.",
       notification_level: "Send all price alerts, braking-only alerts, or none.",
       notification_cooldown_minutes: "Minimum time between repeated alerts of the same kind; 60 minutes is recommended.",
@@ -723,10 +782,10 @@ const TEXT = {
     sourceHelp: {
       indoor_temp_entity: "Use a representative indoor sensor reporting °C. It determines comfort control and when price braking must be released.",
       outdoor_temp_entity_2: "Optional °C sensor used when the primary outdoor sensor is unavailable.",
-      real_outdoor_entity: "The real outdoor reading is the reference for the virtual temperature sent to the heat pump. Choose a reliable °C sensor.",
+      real_outdoor_entity: "The real outdoor reading is the reference for the virtual temperature sent to the heat pump. Choose a reliable °C sensor. In Weather only mode the sensor is an optional fallback.",
       electricity_price_entity: "Choose a sensor providing today's price list through today or raw_today. PumpSteer validates price slots before optimizing.",
       price_tomorrow_entity: "Choose a sensor with tomorrow or raw_tomorrow prices. It may be the same entity as today's price sensor.",
-      weather_entity: "Weather forecasts support preheating decisions. They do not replace the real outdoor sensor in this version.",
+      weather_entity: "Weather forecasts support preheating decisions. The current temperature can also be used as the outdoor source, see Outdoor temperature source.",
     },
     sourceErrors: {
       required: "Select a sensor.",
@@ -749,6 +808,9 @@ const TEXT = {
       invalid_fields: "Unexpected configuration fields.",
       invalid_format: "Invalid value.",
       invalid_entity_id: "Enter an entity_id like domain.name, for example sensor.indoor.",
+      invalid_outdoor_mode: "Choose a valid outdoor temperature source.",
+      required_for_outdoor_mode: "The selected outdoor temperature source requires a weather entity.",
+      backup_requires_primary: "A backup sensor requires a primary outdoor sensor.",
     },
     aggressiveness: "Aggressiveness",
     aggrNames: ["Off – comfort only", "Very gentle", "Gentle", "Balanced", "Saving", "Max saving"],
@@ -1198,7 +1260,8 @@ class PumpSteerPanel extends HTMLElement {
         "indoor_temp_entity", "indoor_temp_weight_1",
         "indoor_temp_entity_2", "indoor_temp_weight_2",
         "indoor_temp_entity_3", "indoor_temp_weight_3",
-        "real_outdoor_entity", "outdoor_temp_entity_2",
+        "outdoor_source_mode", "real_outdoor_entity", "outdoor_temp_entity_2",
+        "outdoor_sensor_weight", "outdoor_weather_weight",
       ] },
       { id: "prices", fields: ["electricity_price_entity", "price_tomorrow_entity", "weather_entity"] },
       { id: "notifications", fields: ["notify_service", "notification_level", "notification_cooldown_minutes"] },
@@ -1256,7 +1319,7 @@ class PumpSteerPanel extends HTMLElement {
   }
 
   _numericSourceKey(key) {
-    return key.endsWith("interval_minutes") || key.startsWith("indoor_temp_weight") || key === "savings_kwh_per_c_hour";
+    return key.endsWith("interval_minutes") || key.startsWith("indoor_temp_weight") || OUTDOOR_WEIGHT_KEYS.includes(key) || key === "savings_kwh_per_c_hour";
   }
 
   _parseSourceNumber(value) {
@@ -1313,7 +1376,7 @@ class PumpSteerPanel extends HTMLElement {
       if (this._sourceKind(key)) {
         const id = String(value ?? "").trim();
         if (!id) {
-          if (REQUIRED_SOURCES.includes(key)) errors[key] = "required";
+          if (this._sourceRequired(key)) errors[key] = key === "weather_entity" ? "required_for_outdoor_mode" : "required";
         } else if (!ENTITY_ID_RE.test(id)) {
           errors[key] = "invalid_entity_id";
         }
@@ -1321,9 +1384,13 @@ class PumpSteerPanel extends HTMLElement {
       }
       if (!this._numericSourceKey(key)) continue;
       const n = this._parseSourceNumber(value);
-      if (key.startsWith("indoor_temp_weight") && !(Number.isFinite(n) && n >= 0.1 && n <= 100)) errors[key] = "invalid_weight";
+      if ((key.startsWith("indoor_temp_weight") || OUTDOOR_WEIGHT_KEYS.includes(key)) && !(Number.isFinite(n) && n >= 0.1 && n <= 100)) errors[key] = "invalid_weight";
       if (key.endsWith("interval_minutes") && !(Number.isInteger(n) && n >= 1 && n <= 60)) errors[key] = "invalid_interval";
       if (key === "savings_kwh_per_c_hour" && !(Number.isFinite(n) && n >= 0 && n <= 1)) errors[key] = "invalid_savings";
+    }
+    if (Object.hasOwn(draft, "outdoor_source_mode") && !OUTDOOR_MODES.includes(draft.outdoor_source_mode)) errors.outdoor_source_mode = "invalid_outdoor_mode";
+    if (String(draft.outdoor_temp_entity_2 ?? "").trim() && !String(draft.real_outdoor_entity ?? "").trim() && !errors.outdoor_temp_entity_2) {
+      errors.outdoor_temp_entity_2 = "backup_requires_primary";
     }
     const service = String(draft.modbus_service ?? "").trim();
     if (service) {
@@ -1390,6 +1457,136 @@ class PumpSteerPanel extends HTMLElement {
       <p class="small muted">${esc(t.note)}</p>`;
   }
 
+  _outdoorMode() {
+    const mode = this._sourceDraft?.outdoor_source_mode;
+    return OUTDOOR_MODES.includes(mode) ? mode : "sensor";
+  }
+
+  _sourceRequired(key) {
+    // Mirrors sensor_config.validate_sensor_fields for the outdoor source mode.
+    const mode = this._outdoorMode();
+    if (key === "real_outdoor_entity") return mode !== "weather";
+    if (key === "weather_entity") return mode !== "sensor";
+    return REQUIRED_SOURCES.includes(key);
+  }
+
+  _weatherTemperature(entityId) {
+    // Browser mirror of outdoor_temperature.read_weather_temperature, without
+    // the report-age check (the backend rejects weather older than 2 hours).
+    const st = this._hass?.states?.[String(entityId ?? "").trim()];
+    if (!st || ["unknown", "unavailable", ""].includes(st.state) || st.attributes?.restored) return null;
+    let temp = Number(st.attributes?.temperature);
+    if (st.attributes?.temperature == null || !Number.isFinite(temp)) return null;
+    const unit = st.attributes?.temperature_unit;
+    if (unit === "°F" || unit === "F") temp = (temp - 32) * 5 / 9;
+    else if (unit != null && !["", "°C", "C"].includes(unit)) return null;
+    return temp >= -50 && temp <= 50 ? temp : null;
+  }
+
+  _ownOutdoorReading() {
+    // Primary first, then backup, like the primary/backup failover.
+    const draft = this._sourceDraft || {};
+    for (const key of ["real_outdoor_entity", "outdoor_temp_entity_2"]) {
+      const entityId = String(draft[key] ?? "").trim();
+      if (!entityId) continue;
+      const st = this._hass?.states?.[entityId];
+      const unit = st?.attributes?.unit_of_measurement;
+      const temp = st && !["unknown", "unavailable", ""].includes(st.state) && !st.attributes?.restored && (unit == null || unit === "°C") ? Number(st.state) : NaN;
+      if (Number.isFinite(temp)) return { entityId, name: st.attributes?.friendly_name || entityId, temp };
+    }
+    const entityId = String(draft.real_outdoor_entity ?? "").trim();
+    return entityId ? { entityId, name: this._hass?.states?.[entityId]?.attributes?.friendly_name || entityId, temp: null } : null;
+  }
+
+  _outdoorPreview() {
+    // Read-only mirror of outdoor_temperature.combine_outdoor_temperature for
+    // the unsaved draft. It never reaches the controller.
+    const draft = this._sourceDraft;
+    if (!draft) return null;
+    const mode = this._outdoorMode();
+    const own = this._ownOutdoorReading();
+    const weatherId = String(draft.weather_entity ?? "").trim();
+    const weatherState = weatherId ? this._hass?.states?.[weatherId] : null;
+    const weather = weatherId ? { entityId: weatherId, name: weatherState?.attributes?.friendly_name || weatherId, temp: this._weatherTemperature(weatherId) } : null;
+    const ownTemp = own?.temp ?? null;
+    const weatherTemp = weather?.temp ?? null;
+    let ownShare = null;
+    let weatherShare = null;
+    let ownWeight = null;
+    let weatherWeight = null;
+    if (mode === "weather") {
+      if (weatherTemp !== null) weatherShare = 1;
+      else if (ownTemp !== null) ownShare = 1;
+    } else if (mode === "weighted") {
+      ownWeight = this._parseSourceNumber(draft.outdoor_sensor_weight);
+      weatherWeight = this._parseSourceNumber(draft.outdoor_weather_weight);
+      const ownOk = ownTemp !== null && Number.isFinite(ownWeight) && ownWeight > 0;
+      const weatherOk = weatherTemp !== null && Number.isFinite(weatherWeight) && weatherWeight > 0;
+      if (ownOk && weatherOk) {
+        ownShare = ownWeight / (ownWeight + weatherWeight);
+        weatherShare = 1 - ownShare;
+      } else if (ownOk) ownShare = 1;
+      else if (weatherOk) weatherShare = 1;
+    } else if (ownTemp !== null) ownShare = 1;
+    const parts = [[ownShare, ownTemp], [weatherShare, weatherTemp]].filter(([share]) => share !== null);
+    const temperature = parts.length ? parts.reduce((sum, [share, temp]) => sum + share * temp, 0) : null;
+    const diff = ownTemp !== null && weatherTemp !== null ? weatherTemp - ownTemp : null;
+    return { mode, own, weather, ownShare, weatherShare, ownWeight, weatherWeight, temperature, diff };
+  }
+
+  _outdoorPreviewBlock() {
+    const html = this._outdoorPreviewHtml();
+    return `<div class="weight-preview" data-outdoor-preview aria-live="polite"${html ? "" : " hidden"}>${html}</div>`;
+  }
+
+  _outdoorPreviewHtml() {
+    const preview = this._outdoorPreview();
+    if (!preview || preview.mode === "sensor") return "";
+    const t = this._t.outdoor;
+    const w = this._t.weight;
+    const pct = (share) => `${this._fmt(share * 100, 0)} %`;
+    const fmtWeight = (n) => (Number.isFinite(n) ? this._fmt(n, n % 1 ? 2 : 0) : "—");
+    const row = (label, source, share, weight, idleText) => {
+      const status = share !== null ? pct(share) : source?.temp == null ? w.excluded : idleText;
+      return `<div class="wp-row${share === null ? " off" : ""}">
+        <span class="wp-name">${esc(label)}<small>${esc(source ? `${source.name} · ${source.entityId}` : this._t.sourceNoEntity)}</small></span>
+        <span><small>${esc(w.weight)}</small>${esc(preview.mode === "weighted" ? fmtWeight(weight) : "—")}</span>
+        <span><small>${esc(w.share)}</small>${esc(status)}</span>
+        <span><small>${esc(w.value)}</small>${source?.temp != null ? `${this._fmt(source.temp, 1)} °C` : "—"}</span>
+      </div>`;
+    };
+    const ownIdle = preview.mode === "weather" ? t.fallback : w.invalidWeight;
+    const weatherIdle = w.invalidWeight;
+    const diff = preview.diff !== null
+      ? `<p class="small"><strong>${esc(t.diff)}:</strong> ${preview.diff > 0 ? "+" : preview.diff < 0 ? "−" : "±"}${this._fmt(Math.abs(preview.diff), 1)} °C</p>
+        <p class="small muted">${esc(t.diffNote)}</p>`
+      : "";
+    return `<h4>${esc(t.title)}</h4>
+      <p class="small muted">${esc(t.explain[preview.mode])}</p>
+      <p class="small muted">${esc(t.redistribute)}</p>
+      ${preview.weather ? "" : `<p class="small source-status warning">⚠ ${esc(t.noWeather)}</p>`}
+      ${preview.mode === "weather" && !preview.own ? `<p class="small source-status warning">⚠ ${esc(t.noFallback)}</p>` : ""}
+      <div class="wp-table">${row(t.own, preview.own, preview.ownShare, preview.ownWeight, ownIdle)}${row(t.weather, preview.weather, preview.weatherShare, preview.weatherWeight, weatherIdle)}</div>
+      <p class="wp-result">${preview.temperature !== null ? `${esc(t.calculated)}: <strong>${this._fmt(preview.temperature, 1)} °C</strong>` : esc(t.none)}</p>
+      ${diff}
+      <p class="small muted">${esc(t.learning)}</p>
+      <p class="small muted">${esc(w.note)}</p>`;
+  }
+
+  _outdoorSuggestHtml() {
+    // New configuration: a weather entity is chosen but no own outdoor sensor.
+    // Nothing changes until the user picks the suggestion and saves.
+    const draft = this._sourceDraft;
+    if (!draft || this._outdoorMode() !== "sensor" || String(draft.real_outdoor_entity ?? "").trim()) return "";
+    const temp = this._weatherTemperature(draft.weather_entity);
+    if (temp === null) return "";
+    const t = this._t.outdoor;
+    return `<div class="outdoor-suggest">
+      <p class="small">${esc(t.suggest.replace("{temp}", `${this._fmt(temp, 1)} °C`))}</p>
+      <button type="button" class="btn" data-action="outdoor-use-weather" ${this._sourceSaving ? "disabled" : ""}>${esc(t.suggestButton)}</button>
+    </div>`;
+  }
+
   _sourceLabel(key) {
     const t = this._t;
     const hw = { hot_water_temperature_entity: t.hotWater.temperature, hot_water_production_entity: t.hotWater.production, hot_water_hygiene_entity: t.hotWater.hygiene };
@@ -1414,8 +1611,9 @@ class PumpSteerPanel extends HTMLElement {
     if (error) return { state: "invalid", text: t.sourceErrors[error] || error };
     if (kind) {
       if (!value) {
-        const required = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity"].includes(key);
-        return { state: required ? "invalid" : "neutral", text: required ? t.sourceErrors.required : t.sourceNoEntity };
+        const required = this._sourceRequired(key);
+        const text = key === "weather_entity" ? t.sourceErrors.required_for_outdoor_mode : t.sourceErrors.required;
+        return { state: required ? "invalid" : "neutral", text: required ? text : t.sourceNoEntity };
       }
       const st = this._hass?.states?.[String(value).trim()];
       if (!st) return { state: "invalid", text: t.sourceNotFound };
@@ -1430,6 +1628,12 @@ class PumpSteerPanel extends HTMLElement {
           : { state: "warning", text: t.sourcePricePending };
       }
       if (kind === "temperature" && !Number.isFinite(Number(st.state))) return { state: "warning", text: t.sourceWarning };
+      if (kind === "weather" && this._outdoorMode() !== "sensor") {
+        const temp = this._weatherTemperature(st.entity_id);
+        return temp === null
+          ? { state: "warning", text: t.sourceWarning }
+          : { state: "valid", text: `${t.sourceValid}: ${this._fmt(temp, 1)} °C` };
+      }
       const unit = st.attributes?.unit_of_measurement || "";
       return { state: "valid", text: `${t.sourceValid}: ${st.state}${unit ? " " + unit : ""}` };
     }
@@ -1439,7 +1643,12 @@ class PumpSteerPanel extends HTMLElement {
         ? { state: "valid", text: `${t.sourceValid}: ${n} min` }
         : { state: "invalid", text: t.sourceErrors.invalid_interval };
     }
-    if (key.startsWith("indoor_temp_weight")) {
+    if (key === "outdoor_source_mode") {
+      return OUTDOOR_MODES.includes(value)
+        ? { state: "valid", text: t.outdoor.modes[value] }
+        : { state: "invalid", text: t.sourceErrors.invalid_outdoor_mode };
+    }
+    if (key.startsWith("indoor_temp_weight") || OUTDOOR_WEIGHT_KEYS.includes(key)) {
       const n = this._parseSourceNumber(value);
       return Number.isFinite(n) && n >= 0.1 && n <= 100
         ? { state: "valid", text: t.sourceValid }
@@ -1494,7 +1703,7 @@ class PumpSteerPanel extends HTMLElement {
       // filtered suggestions. A configured entity is shown as-is even when it
       // is missing or unavailable, so it is never cleared or replaced silently.
       const t = this._t;
-      const optional = !REQUIRED_SOURCES.includes(key);
+      const optional = !this._sourceRequired(key);
       const invalid = this._sourceFieldErrors[key] ? ' aria-invalid="true"' : "";
       return `<div class="entity-picker">
         <input id="${id}" class="source-input picker-input" data-source="${key}" data-picker="${key}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ps-list-${key}" value="${esc(value ?? "")}" placeholder="${esc(t.pickerPlaceholder)}" autocomplete="off" autocapitalize="off" spellcheck="false"${invalid} ${disabled}>
@@ -1512,6 +1721,7 @@ class PumpSteerPanel extends HTMLElement {
       notification_cooldown_minutes: [
         ["0", "Ingen begränsning / No limit"], ["30", "30 min"], ["60", "60 min"], ["120", "120 min"],
       ],
+      outdoor_source_mode: OUTDOOR_MODES.map((mode) => [mode, this._t.outdoor.modes[mode]]),
     };
     if (choices[key]) return `<select id="${id}" data-source="${key}" class="source-input" ${disabled}>
       ${choices[key].map(([val, label]) => `<option value="${val}" ${String(value) === val ? "selected" : ""}>${esc(label)}</option>`).join("")}
@@ -1533,6 +1743,10 @@ class PumpSteerPanel extends HTMLElement {
     return this._configGroups().map(({ id, fields }) => `<section class="config-group">
       <h3>${esc(t.configSections[id])}</h3>
       ${fields.map((key) => {
+        // Outdoor weights only matter in weighted mode; a save error keeps them visible.
+        if (OUTDOOR_WEIGHT_KEYS.includes(key) && this._outdoorMode() !== "weighted" && !this._sourceFieldErrors[key]) {
+          return key === "outdoor_weather_weight" ? this._outdoorPreviewBlock() : "";
+        }
         const label = t.sourceLabels[key] || t.sourceLabelsExtra[key] || key;
         const help = t.sourceHelp[key] || t.sourceHelpExtra[key] || "";
         const error = this._sourceFieldErrors[key];
@@ -1543,7 +1757,8 @@ class PumpSteerPanel extends HTMLElement {
           <div class="small" data-status-field="${key}">${this._sourceStatus(key)}</div>
           ${error ? `<div class="small source-error" role="alert" data-error-field="${key}">${esc(t.sourceErrors[error] || error)}</div>` : ""}
           ${key === "show_panel" && this._sourceDraft?.show_panel === false ? `<p class="small muted">${esc(t.sourceTurnOffWarning)}</p>` : ""}
-        </div>${key === "indoor_temp_weight_3" ? `<div class="weight-preview" data-weight-preview aria-live="polite">${this._weightPreviewHtml()}</div>` : ""}`;
+          ${key === "outdoor_source_mode" ? `<div data-outdoor-suggest>${this._outdoorSuggestHtml()}</div>` : ""}
+        </div>${key === "indoor_temp_weight_3" ? `<div class="weight-preview" data-weight-preview aria-live="polite">${this._weightPreviewHtml()}</div>` : ""}${key === "outdoor_weather_weight" ? this._outdoorPreviewBlock() : ""}`;
       }).join("")}
     </section>`).join("");
   }
@@ -1693,6 +1908,17 @@ class PumpSteerPanel extends HTMLElement {
     if (preview) {
       const html = this._weightPreviewHtml();
       if (preview.innerHTML !== html) preview.innerHTML = html;
+    }
+    const outdoor = this.shadowRoot.querySelector("[data-outdoor-preview]");
+    if (outdoor) {
+      const html = this._outdoorPreviewHtml();
+      if (outdoor.innerHTML !== html) outdoor.innerHTML = html;
+      outdoor.hidden = !html;
+    }
+    const suggest = this.shadowRoot.querySelector("[data-outdoor-suggest]");
+    if (suggest) {
+      const html = this._outdoorSuggestHtml();
+      if (suggest.innerHTML !== html) suggest.innerHTML = html;
     }
   }
 
@@ -2876,6 +3102,7 @@ class PumpSteerPanel extends HTMLElement {
       result.sources = sources;
       const numberKeys = [
         "indoor_temp_weight_1", "indoor_temp_weight_2", "indoor_temp_weight_3",
+        "outdoor_sensor_weight", "outdoor_weather_weight",
         "ohmigo_interval_minutes", "modbus_interval_minutes",
       ];
       const numericOptions = {};
@@ -2887,6 +3114,7 @@ class PumpSteerPanel extends HTMLElement {
       }
       result.options = {
         values: numericOptions,
+        outdoor_source_mode: OUTDOOR_MODES.includes(config.outdoor_source_mode) ? config.outdoor_source_mode : "sensor",
         generic_output_enabled: !!config.modbus_service,
         ohmigo_output_enabled: !!config.ohmigo_entity,
         relay_configured: !!config.ohmigo_relay_entity,
@@ -3298,6 +3526,14 @@ class PumpSteerPanel extends HTMLElement {
         await this._saveSourceConfig();
       } else if (a === "picker-pick") {
         this._pickEntity(el.dataset.key, el.dataset.value);
+      } else if (a === "outdoor-use-weather") {
+        if (this._sourceDraft && Object.hasOwn(this._sourceDraft, "outdoor_source_mode")) {
+          this._sourceDraft.outdoor_source_mode = "weather";
+          this._sourceFieldEdited("outdoor_source_mode");
+          this._focusAfterRender = "ps-source-outdoor_source_mode";
+          this._lastSig = null;
+          this._scheduleRender();
+        }
       } else if (a === "picker-clear") {
         this._pickEntity(el.dataset.key, "");
         this._openPicker(el.dataset.key, "", false);
@@ -3852,7 +4088,7 @@ class PumpSteerPanel extends HTMLElement {
     if (source && this._sourceDraft && Object.hasOwn(this._sourceDraft, source)) {
       this._sourceDraft[source] = el.type === "checkbox" ? el.checked : el.value;
       this._sourceFieldEdited(source);
-      if (el.type === "checkbox") {
+      if (el.type === "checkbox" || source === "outdoor_source_mode") {
         // Checkboxes can change the layout (e.g. WaterSteer fields): rebuild
         // once; focus is restored by the render.
         this._lastSig = null;
@@ -4454,6 +4690,8 @@ class PumpSteerPanel extends HTMLElement {
       .wp-row { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--ps-card); font-size: 13px; }
       .wp-row small { display: block; font-size: 11px; color: var(--secondary-text-color); }
       .wp-row.off { opacity: 0.75; }
+      .outdoor-suggest { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--ps-track); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+      .outdoor-suggest p { margin: 0; flex: 1 1 220px; }
       .wp-row.off span:nth-child(3) { color: var(--ps-warn-text); }
       .wp-name { overflow-wrap: anywhere; font-weight: 600; }
       .wp-result { font-size: 14px; }

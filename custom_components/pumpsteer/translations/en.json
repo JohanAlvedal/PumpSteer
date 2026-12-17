@@ -24,6 +24,9 @@
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
           "outdoor_temp_entity_2": "Backup outdoor temperature sensor (optional)",
+          "outdoor_source_mode": "Outdoor temperature source",
+          "outdoor_sensor_weight": "Outdoor weight – own sensors",
+          "outdoor_weather_weight": "Outdoor weight – weather",
           "electricity_price_entity": "Electricity price sensor",
           "price_tomorrow_entity": "Tomorrow electricity price sensor",
           "pid_kp": "Temperature response strength (Kp)",
@@ -81,7 +84,10 @@
           "hot_water_temperature_entity": "Select a sensor in °C. Without one, blocking is never requested.",
           "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water.",
           "hot_water_production_change_driven": "Off (default): the signal must report at least every two hours, otherwise it is treated as unavailable. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck 'not producing' value can then allow a hold while the heat pump heats.",
-          "hot_water_hygiene_entity": "Optional on/off signal that is on during the heat pump's hygiene program. An unknown signal prevents blocking."
+          "hot_water_hygiene_entity": "Optional on/off signal that is on during the heat pump's hygiene program. An unknown signal prevents blocking.",
+          "outdoor_source_mode": "Own sensors (default) uses the primary and backup sensors. Weather only uses the current temperature of the weather entity, with own sensors as an optional fallback. Weighted combines both.",
+          "outdoor_sensor_weight": "Relative weight for the own outdoor sensors in weighted mode.",
+          "outdoor_weather_weight": "Relative weight for the weather temperature in weighted mode."
         }
       }
     },
@@ -93,7 +99,10 @@
       "duplicate_outdoor_sensor": "Backup outdoor sensor must differ from the primary outdoor sensor",
       "invalid_notification_setting": "Invalid notification setting",
       "duplicate_indoor_sensor": "Each indoor sensor can only be selected once",
-      "invalid_weight": "Weight must be a positive number"
+      "invalid_weight": "Weight must be a positive number",
+      "invalid_outdoor_mode": "Unknown outdoor temperature source",
+      "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
+      "backup_requires_primary": "A backup outdoor sensor requires a primary outdoor sensor"
     }
   },
   "entity": {
@@ -121,9 +130,24 @@
       }
     },
     "binary_sensor": {
-      "block_requested": { "name": "WaterSteer block requested" },
-      "extra_requested": { "name": "WaterSteer extra hot water requested" },
-      "safety": { "name": "WaterSteer safety" }
+      "block_requested": {
+        "name": "WaterSteer block requested"
+      },
+      "extra_requested": {
+        "name": "WaterSteer extra hot water requested"
+      },
+      "safety": {
+        "name": "WaterSteer safety"
+      }
+    }
+  },
+  "selector": {
+    "outdoor_source_mode": {
+      "options": {
+        "sensor": "Own sensors",
+        "weather": "Weather only",
+        "weighted": "Weighted combination"
+      }
     }
   }
 }

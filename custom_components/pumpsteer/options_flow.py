@@ -14,7 +14,14 @@ from .const import (
     SAVINGS_KWH_OPTION,
     SHOW_PANEL_OPTION,
 )
-from .outdoor_temperature import OUTDOOR_BACKUP_KEY
+from .outdoor_temperature import (
+    OUTDOOR_BACKUP_KEY,
+    OUTDOOR_MODE_KEY,
+    OUTDOOR_MODE_SENSOR,
+    OUTDOOR_MODES,
+    OUTDOOR_SENSOR_WEIGHT_KEY,
+    OUTDOOR_WEATHER_WEIGHT_KEY,
+)
 from .indoor_temperature import INDOOR_KEYS, INDOOR_WEIGHT_KEYS
 from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_HOUR
 from .sensor_config import validate_sensor_fields
@@ -125,9 +132,13 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                             }
                         }
                     ),
-                    vol.Required(
+                    # Optional in the schema: weather-only mode may run without
+                    # own outdoor sensors. Shared validation enforces the rest.
+                    vol.Optional(
                         "real_outdoor_entity",
-                        default=current_data.get("real_outdoor_entity"),
+                        description={
+                            "suggested_value": current_data.get("real_outdoor_entity")
+                        },
                     ): selector(
                         {"entity": {"domain": "sensor", "device_class": "temperature"}}
                     ),
@@ -145,6 +156,46 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                             "suggested_value": current_data.get("weather_entity")
                         },
                     ): selector({"entity": {"domain": "weather"}}),
+                    vol.Optional(
+                        OUTDOOR_MODE_KEY,
+                        default=current_data.get(OUTDOOR_MODE_KEY)
+                        if current_data.get(OUTDOOR_MODE_KEY) in OUTDOOR_MODES
+                        else OUTDOOR_MODE_SENSOR,
+                    ): selector(
+                        {
+                            "select": {
+                                "options": list(OUTDOOR_MODES),
+                                "translation_key": OUTDOOR_MODE_KEY,
+                                "mode": "dropdown",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        OUTDOOR_SENSOR_WEIGHT_KEY,
+                        default=current_data.get(OUTDOOR_SENSOR_WEIGHT_KEY, 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
+                    vol.Optional(
+                        OUTDOOR_WEATHER_WEIGHT_KEY,
+                        default=current_data.get(OUTDOOR_WEATHER_WEIGHT_KEY, 1),
+                    ): selector(
+                        {
+                            "number": {
+                                "min": 0.1,
+                                "max": 100,
+                                "step": "any",
+                                "mode": "box",
+                            }
+                        }
+                    ),
                     vol.Required(
                         "electricity_price_entity",
                         default=current_data.get(
@@ -378,7 +429,11 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
             else:
                 seen_indoor.add(extra_indoor)
 
-        for weight_key in INDOOR_WEIGHT_KEYS:
+        for weight_key in (
+            *INDOOR_WEIGHT_KEYS,
+            OUTDOOR_SENSOR_WEIGHT_KEY,
+            OUTDOOR_WEATHER_WEIGHT_KEY,
+        ):
             if weight_key in user_input and user_input[weight_key] is not None:
                 weight = safe_float(user_input[weight_key])
                 if weight is None or weight <= 0:

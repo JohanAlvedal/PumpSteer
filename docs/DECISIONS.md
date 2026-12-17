@@ -451,6 +451,34 @@ trigger an integration reload.
 
 ---
 
+## Outdoor Temperature Source
+
+### Why the weather entity can be an outdoor source (2026-12-17)
+
+**Decision:** A new optional `outdoor_source_mode` offers *Own sensors*
+(default, unchanged primary/backup behavior), *Weather only* and *Weighted
+combination*. The weather source is the existing `weather_entity`; no new
+entity key is added. In weighted mode the weather is weighted against the
+primary/backup pair as one source, so Primary/Backup keeps its meaning.
+Weather only is allowed without an own sensor, with a warning in the panel;
+own sensors are then an optional fallback. Weather is treated as unavailable
+when its last report is older than 2 hours (weather integrations poll
+periodically, so report age reflects provider health), when restored, outside
+−50…+50 °C or in an unsupported unit. Weather rejoins after two healthy cycles
+when an own sensor is available, the same hysteresis as primary/backup
+failback. A change of contributing sources cancels an active thermal
+validation session; learning data is never reset or migrated. Relay Guard also
+watches the weather entity in weather and weighted modes. A missing mode means
+*Own sensors*, so existing installations are unaffected. Approved by the
+owner on 2026-12-17 (recommended options: pair weighted as one source,
+weather only allowed with a warning, 2 h freshness limit).
+
+**Reason:** Users without a reliable outdoor sensor, or with a sensor in sun
+or shelter, asked to use the forecast provider's current temperature. Keeping
+the default unchanged and reusing the weighting principle avoids surprises for
+existing users. The heat pump curve follows the selected value, so the panel
+shows the weather/own-sensor difference before saving.
+
 ## Panel naming and navigation
 
 ### Why WaterSteer is the visible name of the hot water feature

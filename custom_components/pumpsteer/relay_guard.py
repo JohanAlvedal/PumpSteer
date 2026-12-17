@@ -18,7 +18,12 @@ from homeassistant.helpers.event import (
 )
 
 from .const import DOMAIN, OHMIGO_RELAY_ENTITY
-from .outdoor_temperature import OUTDOOR_KEYS
+from .outdoor_temperature import (
+    OUTDOOR_KEYS,
+    OUTDOOR_MODE_SENSOR,
+    WEATHER_ENTITY_KEY,
+    outdoor_mode,
+)
 from .indoor_temperature import INDOOR_KEYS
 from .settings import OHMIGO_DEFAULT_INTERVAL_MINUTES
 from .utils import safe_float
@@ -132,6 +137,10 @@ class OhmigoRelayGuard:
         sources = [cfg[k] for k in INDOOR_KEYS if cfg.get(k)]
         outdoor = [cfg[k] for k in OUTDOOR_KEYS if cfg.get(k)]
         sources.extend([active_outdoor] if active_outdoor in outdoor else outdoor)
+        # A weather outdoor source is watched like an outdoor sensor.
+        weather = cfg.get(WEATHER_ENTITY_KEY)
+        if outdoor_mode(cfg) != OUTDOOR_MODE_SENSOR and weather:
+            sources.append(weather)
         unsubscribe = (
             async_track_state_change_event(self.hass, sources, changed)
             if sources

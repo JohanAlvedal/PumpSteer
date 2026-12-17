@@ -46,6 +46,18 @@ In **Configure** or the panel settings, you can optionally select a backup outdo
 - **Relay Guard:** The guard watches the outdoor sensor used for the current command and all configured indoor sensors. Standby outdoor reports do not interrupt the write. The controller evaluates failback on subsequent control cycles.
 - **Attributes on `outdoor_temperature`:** When a backup sensor is configured, `outdoor_temperature` exposes `primary_sensor`, `backup_sensor`, `active_sensor`, and `using_backup`.
 
+### Outdoor Temperature Source (Optional)
+
+`outdoor_source_mode` selects where the outdoor temperature comes from. It is set in **Configure** or in the panel under Settings → Sensors & Connections.
+
+- **Own sensors** (`sensor`, default): the primary/backup behavior above, unchanged. Installations without the option behave exactly as before.
+- **Weather only** (`weather`): the current `temperature` attribute of the configured weather entity is used. The primary and backup outdoor sensors become an optional fallback with the same failover. Without a fallback, PumpSteer enters Safe Mode when weather data is missing.
+- **Weighted combination** (`weighted`): the own sensors (primary or backup) and the weather temperature are combined with `outdoor_sensor_weight` and `outdoor_weather_weight` (0.1–100, default 1). A missing source is left out and the other gets 100 %.
+- **Weather freshness and plausibility:** weather is ignored when unavailable, restored, reported more than 2 hours ago, outside −50…+50 °C or in an unsupported unit (°F is converted). After a weather outage, weather is used again after two consecutive valid control cycles when an own sensor is available.
+- **Effect on control:** the selected value is the basis for the virtual temperature sent to the heat pump, so a systematic difference between weather and the house's own sensor shifts the heat pump curve. The panel preview shows that difference before saving. Learning data is not reset; a change of contributing sources only cancels an active thermal validation session.
+- **Suggestion:** when a weather entity is selected and no own outdoor sensor is configured, the panel suggests using the weather temperature. Nothing changes until the user saves.
+- **Attributes on `outdoor_temperature`:** in weather and weighted modes it exposes `outdoor_source_mode`, the primary/backup sensors, `weather_entity`, `weather_active`, `active_sources`, `configured_weights` and `effective_weights`.
+
 ### Weighted Indoor Sensors (Optional)
 
 In **Configure**, you can optionally add up to two additional indoor temperature sensors (`indoor_temp_entity_2`, `indoor_temp_entity_3`) and assign relative weights (`indoor_temp_weight_1..3`, default `1`).
