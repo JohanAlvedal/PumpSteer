@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from .const import ENABLED, HYGIENE_ENTITY, PRODUCTION_ENTITY, TEMPERATURE_ENTITY
+from .const import (
+    CONTROL_MODE,
+    CONTROL_MODES,
+    ENABLED,
+    HYGIENE_ENTITY,
+    PRODUCTION_ENTITY,
+    TEMPERATURE_ENTITY,
+)
 
 
 def validate_hot_water_options(hass: Any, values: dict[str, Any]) -> dict[str, str]:
@@ -12,6 +19,9 @@ def validate_hot_water_options(hass: Any, values: dict[str, Any]) -> dict[str, s
     if values.get(ENABLED) is not True:
         return {}
     errors: dict[str, str] = {}
+    mode = values.get(CONTROL_MODE)
+    if mode is not None and mode not in CONTROL_MODES:
+        errors[CONTROL_MODE] = "invalid_control_mode"
     temperature_id = values.get(TEMPERATURE_ENTITY)
     if temperature_id:
         if not isinstance(temperature_id, str) or not temperature_id.startswith(

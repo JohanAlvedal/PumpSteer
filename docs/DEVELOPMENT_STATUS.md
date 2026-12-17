@@ -1,5 +1,13 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 WaterSteer control modes: block only and block + extra hot water
+
+2026-12-17 · `feat/optional-hot-water-optimization`
+
+- New option `hot_water_control_mode`: `block_only` (default, unchanged behavior, also for missing or unknown values) and `block_and_extra`, which sets the existing `ChargeController.assist_planned` so price-planned charges the heat pump does not start within its learned start delay get extra hot water. No new optimization logic; proactive FORCE is not included.
+- Mode in the options dialog (select), the WaterSteer panel (select with a text warning about the immersion heater), the status sensor attribute `control_mode` and diagnostics `equipment.control_strategy`. A mode change restarts the module; learning and safety storage keys are unchanged.
+- Tests: new `tests/test_dhw_control_modes.py` and `tests/test_dhw_frontend_control_mode.py`.
+
 ## PR #314 outdoor temperature from the weather entity
 
 2026-12-17 · `feat/optional-hot-water-optimization`

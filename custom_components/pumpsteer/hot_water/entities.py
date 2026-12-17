@@ -121,6 +121,8 @@ class HotWaterSensor(_HotWaterEntity, SensorEntity):
                 "price_plan_reason": data.get("price_plan_reason"),
                 "learning_status": data.get("learning_status"),
                 "hygiene_status": data.get("hygiene_status"),
+                # How the advisory signals are meant to be used.
+                "control_mode": self.coordinator.control_mode,
                 "advisory_only": True,
                 # Last stage in the decision chain that changed the result.
                 "decision_stage": data.get("decision_stage"),

@@ -17,3 +17,18 @@ MIN_TEMPERATURE_C = 0.0
 MAX_TEMPERATURE_C = 95.0
 # Measured DHW production power above this value counts as active production.
 PRODUCTION_ACTIVE_THRESHOLD_W = 50.0
+
+# How the published advisory signals are meant to be used. Missing or unknown
+# values keep the original behavior (block only).
+CONTROL_MODE = "hot_water_control_mode"
+CONTROL_BLOCK_ONLY = "block_only"
+# Also requests extra hot water for price-planned charges the heat pump does
+# not take on its own. Extra hot water can engage an immersion heater.
+CONTROL_BLOCK_AND_EXTRA = "block_and_extra"
+CONTROL_MODES = (CONTROL_BLOCK_ONLY, CONTROL_BLOCK_AND_EXTRA)
+
+
+def control_mode(config: dict) -> str:
+    """Return the configured control mode, defaulting to block only."""
+    value = config.get(CONTROL_MODE)
+    return value if value in CONTROL_MODES else CONTROL_BLOCK_ONLY

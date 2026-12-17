@@ -18,14 +18,23 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "switch", "datetime", "binary_sensor"]
 
 
-def _hot_water_options(entry: ConfigEntry) -> tuple[bool, str, str, str]:
+def _hot_water_options(entry: ConfigEntry) -> tuple[bool, str, str, str, str]:
     cfg = {**entry.data, **entry.options}
     return (
         cfg.get("hot_water_enabled") is True,
         cfg.get("hot_water_temperature_entity") or "",
         cfg.get("hot_water_production_entity") or "",
         cfg.get("hot_water_hygiene_entity") or "",
+        # The control mode decides which entities exist and how charges are
+        # supervised, so a change restarts the module.
+        _hot_water_control_mode(cfg),
     )
+
+
+def _hot_water_control_mode(cfg: dict[str, Any]) -> str:
+    from .hot_water.const import control_mode
+
+    return control_mode(cfg)
 
 
 def _publish_hot_water_entities(runtime: dict[str, Any], entry: ConfigEntry) -> None:

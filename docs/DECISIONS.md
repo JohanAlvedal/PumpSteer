@@ -451,6 +451,22 @@ trigger an integration reload.
 
 ---
 
+### Why WaterSteer has control modes (2026-12-17)
+
+**Decision:** An optional `hot_water_control_mode` selects how the advisory
+signals are meant to be used. *Heat pump – block only* (`block_only`) is the
+default and is exactly the earlier behavior, including `extra_requested` for
+critical recovery, boost and comfort recovery the heat pump does not start on
+its own. *Heat pump – block and extra hot water* (`block_and_extra`) also lets
+the existing charge supervision request extra hot water for price-planned
+charges, after the heat pump has had its learned start delay to start by
+itself. The panel and the options dialog warn that this can engage the
+immersion heater. Missing or unknown values mean block only. Changing the mode
+restarts the module; learning and safety storage are kept. Proactive extra hot
+water before the heat pump's own start temperature is not part of this mode.
+
+---
+
 ## Outdoor Temperature Source
 
 ### Why the weather entity can be an outdoor source (2026-12-17)

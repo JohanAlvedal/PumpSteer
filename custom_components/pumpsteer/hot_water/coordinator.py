@@ -21,6 +21,7 @@ from .autonomy_model import estimate_autonomy
 from .capability_model import estimate_safe_margin
 from .chart import build_diagnostics, build_plan_snapshot
 from .const import (
+    CONTROL_BLOCK_AND_EXTRA,
     MAX_TEMPERATURE_C,
     MIN_TEMPERATURE_C,
     HYGIENE_ENTITY,
@@ -31,6 +32,7 @@ from .const import (
     STORAGE_VERSION,
     TEMPERATURE_ENTITY,
     UPDATE_INTERVAL,
+    control_mode,
 )
 from .controller import (
     DhwThresholds,
@@ -292,8 +294,11 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.demand_predictor = DhwDemandPredictor(enable_ml=False)
         self.safety = DhwSafetySupervisor()
         self.charge = ChargeController()
-        # Price-planned extra hot water can engage an immersion heater.
-        self.charge.assist_planned = False
+        # Read once: changing the mode reloads the module.
+        self.control_mode = control_mode(self._config())
+        # Price-planned extra hot water can engage an immersion heater, so it
+        # is only requested when the user chose that mode.
+        self.charge.assist_planned = self.control_mode == CONTROL_BLOCK_AND_EXTRA
         self._thermal_store = Store(
             hass, STORAGE_VERSION, f"pumpsteer.{entry.entry_id}.dhw_thermal"
         )
@@ -485,6 +490,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 generation=self._diagnostics_generation,
                 now=now,
                 control_mode=MODE_ADVISORY,
+                control_strategy=self.control_mode,
             )
         except Exception:
             _LOGGER.debug("Hot water diagnostics failed", exc_info=True)
@@ -962,6 +968,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "price_slots": len(prices.slots),
             "estimated_saving_percent": shadow.saving_percent if shadow else None,
             "control_intent": output.intent,
+            "control_mode": self.control_mode,
             "production_active": producing,
             "hygiene_status": hygiene_status,
             "heat_pump_starts_on_its_own": self.charge.pump_starts_on_its_own,

@@ -30,6 +30,7 @@
           "hot_water_production_entity": "Signal för varmvattenproduktion (valfri)",
           "hot_water_production_change_driven": "Produktionssignalen rapporterar bara vid ändring",
           "hot_water_hygiene_entity": "Signal för värmepumpens hygienprogram (valfri)",
+          "hot_water_control_mode": "WaterSteer-styrläge",
           "outdoor_source_mode": "Källa för utomhustemperatur",
           "outdoor_sensor_weight": "Utomhusvikt – egna givare",
           "outdoor_weather_weight": "Utomhusvikt – väder"
@@ -40,6 +41,7 @@
           "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
           "hot_water_production_change_driven": "Av (standard): signalen måste rapportera minst varannan timme, annars räknas den som otillgänglig. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat 'ingen produktion' kan då tillåta blockering medan värmepumpen värmer.",
           "hot_water_hygiene_entity": "Valfri signal som är på under hygienprogrammet. Okänd signal stoppar blockeringsbegäran.",
+          "hot_water_control_mode": "Värmepump – endast blockering (standard): WaterSteer begär bara blockering av varmvattenproduktionen medan det lönar sig att vänta. Extra varmvatten föreslås som tidigare vid säkerhetsåterhämtning. Värmepump – blockering och extra varmvatten: WaterSteer kan även begära extra varmvatten för planerade billiga laddningar som värmepumpen inte startar själv. Varning: på många värmepumpar startar extra varmvatten elpatronen, vilket kan kosta mer än det sparar.",
           "outdoor_source_mode": "Egna givare (standard) använder primär- och reservgivaren. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman båda. Varning: med Endast väder och ingen egen utomhusgivare går PumpSteer i säkert läge så fort väderdata saknas, till exempel vid internetavbrott.",
           "outdoor_sensor_weight": "Relativ vikt för de egna utomhusgivarna i viktat läge.",
           "outdoor_weather_weight": "Relativ vikt för vädertemperaturen i viktat läge."
@@ -47,12 +49,19 @@
       }
     },
     "error": {
+      "invalid_control_mode": "Okänt WaterSteer-styrläge",
       "invalid_outdoor_mode": "Okänd källa för utomhustemperatur",
       "required_for_outdoor_mode": "Den här källan för utomhustemperatur kräver en väderentitet",
       "backup_requires_primary": "En reservgivare för utomhus kräver en primär utomhusgivare"
     }
   },
   "selector": {
+    "hot_water_control_mode": {
+      "options": {
+        "block_only": "Värmepump – endast blockering",
+        "block_and_extra": "Värmepump – blockering och extra varmvatten"
+      }
+    },
     "outdoor_source_mode": {
       "options": {
         "sensor": "Egna givare",

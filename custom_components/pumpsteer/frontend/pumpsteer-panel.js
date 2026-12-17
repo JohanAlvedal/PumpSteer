@@ -19,6 +19,7 @@ const REQUIRED_SOURCES = ["indoor_temp_entity", "real_outdoor_entity", "electric
 const PICKER_LIMIT = 50;
 const OUTDOOR_MODES = ["sensor", "weather", "weighted"];
 const OUTDOOR_WEIGHT_KEYS = ["outdoor_sensor_weight", "outdoor_weather_weight"];
+const HW_CONTROL_MODES = ["block_only", "block_and_extra"];
 const THEME_KEY = "pumpsteer.theme";
 const THEME_PREFS = ["auto", "light", "dark"];
 
@@ -68,6 +69,10 @@ const TEXT = {
       temperature: "Varmvattentemperatur", production: "Varmvattenproduktion (valfri)", hygiene: "Hygienprogram (valfri skyddssignal)",
       temperatureHelp: "Välj en givare i °C. Utan giltig givare begär WaterSteer aldrig blockering.",
       productionHelp: "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
+      controlMode: "Styrläge",
+      controlModeHelp: "Bestämmer vilka rådgivande signaler WaterSteer publicerar. Standardläget är dagens beteende.",
+      controlModes: { block_only: "Värmepump – endast blockering", block_and_extra: "Värmepump – blockering och extra varmvatten" },
+      controlModeWarning: "Varning: WaterSteer kan nu begära extra varmvatten även för planerade billiga laddningar. På många värmepumpar startar extra varmvatten elpatronen, vilket kan kosta mer än det sparar.",
       productionChangeDriven: "Produktionssignalen rapporterar bara vid ändring",
       productionChangeDrivenHelp: "Av (standard): signalen måste rapportera minst varannan timme. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat ”ingen produktion” kan då tillåta blockering medan värmepumpen värmer.",
       hygieneHelp: "Välj en signal som är på när värmepumpens hygienprogram körs. Okänd signal stoppar blockeringsbegäran.",
@@ -385,6 +390,7 @@ const TEXT = {
       invalid_format: "Ogiltigt värde.",
       invalid_entity_id: "Ange ett entity_id i formatet domän.namn, till exempel sensor.inne.",
       invalid_outdoor_mode: "Välj en giltig källa för utomhustemperatur.",
+      invalid_control_mode: "Välj ett giltigt styrläge för WaterSteer.",
       required_for_outdoor_mode: "Den valda källan för utomhustemperatur kräver en väderentitet.",
       backup_requires_primary: "En reservgivare kräver en primär utomhusgivare.",
     },
@@ -504,6 +510,10 @@ const TEXT = {
       temperature: "Hot water temperature", production: "Hot water production (optional)", hygiene: "Hygiene program (optional protection signal)",
       temperatureHelp: "Select a sensor in °C. Without a valid sensor WaterSteer never requests blocking.",
       productionHelp: "Optional signal showing whether the heat pump is already producing hot water.",
+      controlMode: "Control mode",
+      controlModeHelp: "Decides which advisory signals WaterSteer publishes. The default is the existing behavior.",
+      controlModes: { block_only: "Heat pump – block only", block_and_extra: "Heat pump – block and extra hot water" },
+      controlModeWarning: "Warning: WaterSteer may now request extra hot water for planned cheap charges too. On many heat pumps extra hot water engages the immersion heater, which can cost more than it saves.",
       productionChangeDriven: "Production signal reports only on change",
       productionChangeDrivenHelp: "Off (default): the signal must report at least every two hours. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck “not producing” value can then allow a block while the heat pump heats.",
       hygieneHelp: "Select a signal that is on while the heat pump's hygiene program runs. An unknown signal prevents a block request.",
@@ -809,6 +819,7 @@ const TEXT = {
       invalid_format: "Invalid value.",
       invalid_entity_id: "Enter an entity_id like domain.name, for example sensor.indoor.",
       invalid_outdoor_mode: "Choose a valid outdoor temperature source.",
+      invalid_control_mode: "Choose a valid WaterSteer control mode.",
       required_for_outdoor_mode: "The selected outdoor temperature source requires a weather entity.",
       backup_requires_primary: "A backup sensor requires a primary outdoor sensor.",
     },
@@ -1232,7 +1243,9 @@ class PumpSteerPanel extends HTMLElement {
         if (first) this._focusAfterRender = `ps-source-${first}`;
       } else if (result.success) {
         delete this._sourceStash[entryId];
-        const hotWaterChanged = this._sourceSnapshot.hot_water_enabled !== result.values.hot_water_enabled;
+        // Enabling WaterSteer or changing its mode adds or removes entities.
+        const hotWaterChanged = this._sourceSnapshot.hot_water_enabled !== result.values.hot_water_enabled ||
+          this._sourceSnapshot.hot_water_control_mode !== result.values.hot_water_control_mode;
         this._sourceSnapshot = { ...result.values };
         this._sourceDraft = { ...result.values };
         if (this._entries?.[this._entryIndex]) {
@@ -1389,6 +1402,7 @@ class PumpSteerPanel extends HTMLElement {
       if (key === "savings_kwh_per_c_hour" && !(Number.isFinite(n) && n >= 0 && n <= 1)) errors[key] = "invalid_savings";
     }
     if (Object.hasOwn(draft, "outdoor_source_mode") && !OUTDOOR_MODES.includes(draft.outdoor_source_mode)) errors.outdoor_source_mode = "invalid_outdoor_mode";
+    if (Object.hasOwn(draft, "hot_water_control_mode") && !HW_CONTROL_MODES.includes(draft.hot_water_control_mode)) errors.hot_water_control_mode = "invalid_control_mode";
     if (String(draft.outdoor_temp_entity_2 ?? "").trim() && !String(draft.real_outdoor_entity ?? "").trim() && !errors.outdoor_temp_entity_2) {
       errors.outdoor_temp_entity_2 = "backup_requires_primary";
     }
@@ -1589,7 +1603,7 @@ class PumpSteerPanel extends HTMLElement {
 
   _sourceLabel(key) {
     const t = this._t;
-    const hw = { hot_water_temperature_entity: t.hotWater.temperature, hot_water_production_entity: t.hotWater.production, hot_water_hygiene_entity: t.hotWater.hygiene };
+    const hw = { hot_water_control_mode: t.hotWater.controlMode, hot_water_temperature_entity: t.hotWater.temperature, hot_water_production_entity: t.hotWater.production, hot_water_hygiene_entity: t.hotWater.hygiene };
     return hw[key] || t.sourceLabels[key] || t.sourceLabelsExtra[key] || key;
   }
 
@@ -1642,6 +1656,11 @@ class PumpSteerPanel extends HTMLElement {
       return Number.isInteger(n) && n >= 1 && n <= 60
         ? { state: "valid", text: `${t.sourceValid}: ${n} min` }
         : { state: "invalid", text: t.sourceErrors.invalid_interval };
+    }
+    if (key === "hot_water_control_mode") {
+      return HW_CONTROL_MODES.includes(value)
+        ? { state: "valid", text: t.hotWater.controlModes[value] }
+        : { state: "invalid", text: t.sourceErrors.invalid_control_mode };
     }
     if (key === "outdoor_source_mode") {
       return OUTDOOR_MODES.includes(value)
@@ -1722,6 +1741,7 @@ class PumpSteerPanel extends HTMLElement {
         ["0", "Ingen begränsning / No limit"], ["30", "30 min"], ["60", "60 min"], ["120", "120 min"],
       ],
       outdoor_source_mode: OUTDOOR_MODES.map((mode) => [mode, this._t.outdoor.modes[mode]]),
+      hot_water_control_mode: HW_CONTROL_MODES.map((mode) => [mode, this._t.hotWater.controlModes[mode]]),
     };
     if (choices[key]) return `<select id="${id}" data-source="${key}" class="source-input" ${disabled}>
       ${choices[key].map(([val, label]) => `<option value="${val}" ${String(value) === val ? "selected" : ""}>${esc(label)}</option>`).join("")}
@@ -2099,6 +2119,14 @@ class PumpSteerPanel extends HTMLElement {
     this._updateSourceHealth();
   }
 
+  _hotWaterModeNote() {
+    // The warning is text with a symbol, never colour alone.
+    const t = this._t.hotWater;
+    const mode = this._sourceDraft?.hot_water_control_mode;
+    const note = { block_and_extra: t.controlModeWarning }[mode];
+    return note ? `<p class="small source-status warning" role="note" data-hw-mode-note>⚠ ${esc(note)}</p>` : "";
+  }
+
   _renderHotWater() {
     const t = this._t.hotWater;
     const charts = this._hotWaterChartsOn();
@@ -2140,6 +2168,7 @@ class PumpSteerPanel extends HTMLElement {
         <div data-hw-live="history">${live.history}</div>
       </section>` : "";
     const fields = enabled ? [
+      ["hot_water_control_mode", t.controlMode, t.controlModeHelp],
       ["hot_water_temperature_entity", t.temperature, t.temperatureHelp],
       ["hot_water_production_entity", t.production, t.productionHelp],
       ["hot_water_production_change_driven", t.productionChangeDriven, t.productionChangeDrivenHelp],
@@ -2156,6 +2185,7 @@ class PumpSteerPanel extends HTMLElement {
           <p class="small muted">${esc(help)}</p>${this._configInput(key)}
           <div class="small" data-status-field="${key}">${this._sourceStatus(key)}</div>
           ${this._sourceFieldErrors[key] ? `<div class="small source-error" role="alert" data-error-field="${key}">${esc(this._t.sourceErrors[this._sourceFieldErrors[key]] || this._sourceFieldErrors[key])}</div>` : ""}
+          ${key === "hot_water_control_mode" ? this._hotWaterModeNote() : ""}
         </div>`).join("")}
         ${enabled ? `<p class="small muted" data-hw-nosensor ${String(this._sourceDraft.hot_water_temperature_entity ?? "").trim() ? "hidden" : ""}>${esc(t.noSensor)}</p>` : ""}
         ${this._sourceError ? `<p class="source-error" role="alert" data-source-message>${esc(this._sourceError)}</p>` : ""}
@@ -4088,7 +4118,7 @@ class PumpSteerPanel extends HTMLElement {
     if (source && this._sourceDraft && Object.hasOwn(this._sourceDraft, source)) {
       this._sourceDraft[source] = el.type === "checkbox" ? el.checked : el.value;
       this._sourceFieldEdited(source);
-      if (el.type === "checkbox" || source === "outdoor_source_mode") {
+      if (el.type === "checkbox" || source === "outdoor_source_mode" || source === "hot_water_control_mode") {
         // Checkboxes can change the layout (e.g. WaterSteer fields): rebuild
         // once; focus is restored by the render.
         this._lastSig = null;

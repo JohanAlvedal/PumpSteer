@@ -557,6 +557,7 @@ def build_diagnostics(
     generation: int,
     now: datetime,
     control_mode: str,
+    control_strategy: str | None = None,
 ) -> dict[str, Any]:
     """Return a JSON-safe explanation of exactly one published decision.
 
@@ -619,6 +620,8 @@ def build_diagnostics(
         "demand_risk": _rounded(getattr(horizon, "demand_risk", None), 3),
         "equipment": {
             "control_mode": control_mode,
+            # How the advisory signals are meant to be used (option value).
+            "control_strategy": control_strategy,
             "levers": {},
             "production_signal_configured": bool(get("production_configured")),
             "hygiene_signal_configured": get("hygiene_reason")

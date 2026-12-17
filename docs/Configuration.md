@@ -124,6 +124,7 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** to access 
 | **Hot water temperature sensor** | Optional tank sensor in °C. With no valid sensor, blocking is never requested. | None |
 | **Hot water production signal** | Optional binary or power entity indicating whether the heat pump is already producing hot water. | None |
 | **Heat pump hygiene program signal** | Optional on/off entity that is on during the heat pump's hygiene cycle. An active or unreliable configured signal prevents blocking. | None |
+| **WaterSteer control mode** | *Heat pump – block only* publishes block requests, plus extra hot water for safety recovery as before. *Heat pump – block and extra hot water* also requests extra hot water for planned cheap charges the heat pump does not start on its own; on many heat pumps this engages the immersion heater. Changing the mode restarts WaterSteer; learning data is kept. | Heat pump – block only |
 
 Hot water normally reuses the configured today/tomorrow electricity price
 sensors. The current day's list must pass the same completeness and timestamp

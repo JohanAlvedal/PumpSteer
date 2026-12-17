@@ -19,7 +19,8 @@
       "entity_not_found": "Entity not found",
       "entity_unavailable": "Entity unavailable",
       "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
-      "invalid_outdoor_mode": "Unknown outdoor temperature source"
+      "invalid_outdoor_mode": "Unknown outdoor temperature source",
+      "invalid_control_mode": "Unknown WaterSteer control mode"
     }
   },
   "options": {
@@ -61,7 +62,8 @@
           "hot_water_temperature_entity": "Hot water temperature sensor (optional)",
           "hot_water_production_entity": "Hot water production signal (optional)",
           "hot_water_production_change_driven": "Production signal reports only on change",
-          "hot_water_hygiene_entity": "Heat pump hygiene program signal (optional)"
+          "hot_water_hygiene_entity": "Heat pump hygiene program signal (optional)",
+          "hot_water_control_mode": "WaterSteer control mode"
         },
         "data_description": {
           "pid_kp": "How strongly PumpSteer reacts to current temperature error. Typical range: 2.0 to 5.0.",
@@ -91,6 +93,7 @@
           "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water.",
           "hot_water_production_change_driven": "Off (default): the signal must report at least every two hours, otherwise it is treated as unavailable. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck 'not producing' value can then allow a hold while the heat pump heats.",
           "hot_water_hygiene_entity": "Optional on/off signal that is on during the heat pump's hygiene program. An unknown signal prevents blocking.",
+          "hot_water_control_mode": "Heat pump – block only (default): WaterSteer only asks to block hot water production while it is cheaper to wait. Extra hot water is still suggested for safety recovery, as before. Heat pump – block and extra hot water: WaterSteer may also request extra hot water for planned cheap charges that the heat pump does not start on its own. Warning: on many heat pumps extra hot water engages the immersion heater, which can cost more than it saves.",
           "outdoor_source_mode": "Own sensors (default) uses the primary and backup sensors. Weather only uses the current temperature of the weather entity, with own sensors as an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage.",
           "outdoor_sensor_weight": "Relative weight for the own outdoor sensors in weighted mode.",
           "outdoor_weather_weight": "Relative weight for the weather temperature in weighted mode."
@@ -108,7 +111,8 @@
       "invalid_weight": "Weight must be a positive number",
       "invalid_outdoor_mode": "Unknown outdoor temperature source",
       "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
-      "backup_requires_primary": "A backup outdoor sensor requires a primary outdoor sensor"
+      "backup_requires_primary": "A backup outdoor sensor requires a primary outdoor sensor",
+      "invalid_control_mode": "Unknown WaterSteer control mode"
     }
   },
   "entity": {
@@ -153,6 +157,12 @@
         "sensor": "Own sensors",
         "weather": "Weather only",
         "weighted": "Weighted combination"
+      }
+    },
+    "hot_water_control_mode": {
+      "options": {
+        "block_only": "Heat pump – block only",
+        "block_and_extra": "Heat pump – block and extra hot water"
       }
     }
   }

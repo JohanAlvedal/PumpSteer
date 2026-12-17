@@ -32,6 +32,8 @@ from .outdoor_temperature import (
 from .sensor_config import SENSOR_FIELDS, validate_sensor_fields
 from .hot_water.config import validate_hot_water_options
 from .hot_water.const import (
+    CONTROL_BLOCK_ONLY,
+    CONTROL_MODE,
     ENABLED,
     HYGIENE_ENTITY,
     PRODUCTION_CHANGE_DRIVEN,
@@ -70,6 +72,7 @@ DEFAULTS: dict[str, Any] = {
     PRODUCTION_ENTITY: "",
     PRODUCTION_CHANGE_DRIVEN: False,
     HYGIENE_ENTITY: "",
+    CONTROL_MODE: CONTROL_BLOCK_ONLY,
 }
 
 OPTION_FIELDS = tuple(DEFAULTS)
@@ -91,6 +94,7 @@ TEXT_FIELDS = frozenset(
         TEMPERATURE_ENTITY,
         PRODUCTION_ENTITY,
         HYGIENE_ENTITY,
+        CONTROL_MODE,
     )
 )
 FLOAT_FIELDS = frozenset(

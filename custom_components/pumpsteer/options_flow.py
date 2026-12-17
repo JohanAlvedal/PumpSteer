@@ -27,6 +27,9 @@ from .savings import DEFAULT_KWH_PER_C_HOUR, MAX_KWH_PER_C_HOUR, MIN_KWH_PER_C_H
 from .sensor_config import validate_sensor_fields
 from .hot_water.config import validate_hot_water_options
 from .hot_water.const import (
+    CONTROL_BLOCK_ONLY,
+    CONTROL_MODE,
+    CONTROL_MODES,
     ENABLED,
     HYGIENE_ENTITY,
     PRODUCTION_CHANGE_DRIVEN,
@@ -372,6 +375,20 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                                     PRODUCTION_CHANGE_DRIVEN, False
                                 ),
                             ): selector({"boolean": {}}),
+                            vol.Optional(
+                                CONTROL_MODE,
+                                default=current_data.get(CONTROL_MODE)
+                                if current_data.get(CONTROL_MODE) in CONTROL_MODES
+                                else CONTROL_BLOCK_ONLY,
+                            ): selector(
+                                {
+                                    "select": {
+                                        "options": list(CONTROL_MODES),
+                                        "translation_key": CONTROL_MODE,
+                                        "mode": "dropdown",
+                                    }
+                                }
+                            ),
                             vol.Optional(
                                 HYGIENE_ENTITY,
                                 description={

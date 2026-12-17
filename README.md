@@ -60,6 +60,9 @@ means normal hot water production is allowed. This is a request, never proof
 that a physical output changed. `binary_sensor.pumpsteer_dhw_extra_requested`
 is only a suggestion; extra hot water can engage an immersion heater on some
 heat pumps. PumpSteer makes no physical DHW service calls.
+The WaterSteer control mode *Heat pump – block and extra hot water* also
+suggests extra hot water for planned cheap charges; the default *Heat pump –
+block only* keeps the behavior described above.
 
 Without a valid tank temperature, complete current-day prices, sufficient
 learning confidence or reliable safety state, blocking is not requested.
