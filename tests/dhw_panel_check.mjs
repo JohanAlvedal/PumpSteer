@@ -122,6 +122,7 @@ const CONFIG = {
   hot_water_temperature_entity: "sensor.tank",
   hot_water_production_entity: "sensor.dhw_power",
   hot_water_hygiene_entity: "",
+  electricity_price_entity: "sensor.price",
 };
 
 function makePanel({ admin = true, enabled = true, ws = {}, language = "sv" } = {}) {
@@ -224,13 +225,16 @@ const count = (html, re) => (html.match(re) || []).length;
 const scenarios = {};
 
 scenarios.form_stays_mounted = async () => {
+  // Settings → WaterSteer holds the form; the WaterSteer tab only status and charts.
   const panel = makePanel();
+  panel._view = "hot_water_settings";
   await panel._loadSourceConfig();
   await settle();
   panel._render();
   const root = panel.shadowRoot;
   const writes = root.fullWrites;
   assert.match(root.innerHTML, /id="ps-source-hot_water_temperature_entity"/);
+  assert.doesNotMatch(root.innerHTML, /data-hw-live="status"/, "no live status in the settings form");
 
   // 1. The user opens the temperature dropdown.
   const select = root.querySelector("#ps-source-hot_water_temperature_entity");
@@ -241,15 +245,6 @@ scenarios.form_stays_mounted = async () => {
   assert.equal(root.generation, generation);
   assert.equal(root.activeElement, select, "focus and open dropdown must survive updates");
 
-  // 4. Live information still refreshes without touching the form.
-  const status = root.querySelector('[data-hw-live="status"]');
-  assert.ok(status, "live status container exists");
-  assert.match(status.innerHTML, /54,5 °C/);
-  update(panel, 26, { tank: 47.3, status: "holding" });
-  assert.match(status.innerHTML, /47,3 °C/);
-  assert.match(status.innerHTML, /Väntar på lägre pris/);
-  assert.equal(root.fullWrites, writes);
-
   // 2./3. The user types another sensor: patched in place, no rebuild, focus and edit kept.
   panel._onInput({ type: "input", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity", picker: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "text" }] });
   panel._render();
@@ -258,7 +253,24 @@ scenarios.form_stays_mounted = async () => {
   for (let tick = 27; tick <= 40; tick += 1) update(panel, tick);
   assert.equal(root.fullWrites, writes);
   assert.equal(panel._sourceDraft.hot_water_temperature_entity, "sensor.tank2", "unsaved edit is kept");
-  assert.equal(panel._sourceDirty(), true, "save stays enabled for unsaved edits");
+  assert.equal(panel._sourceDirty("hot_water"), true, "save stays enabled for unsaved edits");
+  assert.equal(panel._sourceDirty("pumpsteer"), false, "the PumpSteer form is not affected");
+
+  // 4. The WaterSteer tab keeps the unsaved edit and refreshes live values in place.
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "view", value: "hot_water" } }] });
+  panel._render();
+  assert.doesNotMatch(root.innerHTML, /id="ps-source-hot_water_temperature_entity"/);
+  assert.match(root.innerHTML, /id="hw-open-settings"/);
+  const tabWrites = root.fullWrites;
+  const status = root.querySelector('[data-hw-live="status"]');
+  assert.ok(status, "live status container exists");
+  update(panel, 41, { tank: 47.3, status: "holding" });
+  assert.match(status.innerHTML, /47,3 °C/);
+  assert.match(status.innerHTML, /Väntar på lägre pris/);
+  assert.equal(root.fullWrites, tabWrites);
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "view", value: "hot_water_settings" } }] });
+  panel._render();
+  assert.equal(panel._sourceDraft.hot_water_temperature_entity, "sensor.tank2", "draft survives tab changes");
 
   // 5. Disabling hides the sensor fields; enabling shows them again.
   root.querySelector("#ps-source-hot_water_enabled").focus();
@@ -267,7 +279,7 @@ scenarios.form_stays_mounted = async () => {
   assert.doesNotMatch(root.innerHTML, /id="ps-source-hot_water_temperature_entity"/);
   assert.equal(root.activeElement?.key, "#ps-source-hot_water_enabled");
   const disabledWrites = root.fullWrites;
-  for (let tick = 41; tick <= 45; tick += 1) update(panel, tick);
+  for (let tick = 42; tick <= 45; tick += 1) update(panel, tick);
   assert.equal(root.fullWrites, disabledWrites);
   panel._onInput({ type: "change", composedPath: () => [{ dataset: { source: "hot_water_enabled" }, checked: true, type: "checkbox" }] });
   panel._render();
@@ -278,32 +290,46 @@ scenarios.save_and_reset = async () => {
   let saved = null;
   const panel = makePanel({
     ws: {
-      "pumpsteer/config/save": (msg) => {
-        saved = msg.values;
+      "pumpsteer/hot_water/config/save": (msg) => {
+        saved = msg;
         return { success: true, values: { ...msg.values } };
       },
+      "pumpsteer/config/save": () => { throw new Error("the PumpSteer form must not be saved"); },
     },
   });
+  panel._view = "hot_water_settings";
   await panel._loadSourceConfig();
   await settle();
   panel._render();
   const root = panel.shadowRoot;
-  assert.match(root.innerHTML, /data-action="sources-save" disabled/);
+  assert.match(root.innerHTML, /data-action="sources-save" data-scope="hot_water" disabled/);
+  // An unsaved edit in the PumpSteer form must survive the WaterSteer reset and save.
+  panel._onInput({ type: "input", composedPath: () => [{ dataset: { source: "electricity_price_entity" }, value: "sensor.price2", type: "text" }] });
   panel._onInput({ type: "input", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "text" }] });
   panel._render();
   update(panel, 3);
-  assert.equal(panel._sourceDirty(), true);
-  await panel._onClick({ composedPath: () => [{ dataset: { action: "sources-reset" } }] });
+  assert.equal(panel._sourceDirty("hot_water"), true);
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "sources-reset", scope: "hot_water" } }] });
   panel._render();
   assert.equal(panel._sourceDraft.hot_water_temperature_entity, "sensor.tank");
-  assert.match(root.innerHTML, /data-action="sources-save" disabled/);
+  assert.equal(panel._sourceDraft.electricity_price_entity, "sensor.price2", "the other form keeps its edit");
+  assert.match(root.innerHTML, /data-action="sources-save" data-scope="hot_water" disabled/);
   panel._onInput({ type: "input", composedPath: () => [{ dataset: { source: "hot_water_temperature_entity" }, value: "sensor.tank2", type: "text" }] });
-  await panel._onClick({ composedPath: () => [{ dataset: { action: "sources-save" } }] });
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "sources-save", scope: "hot_water" } }] });
   panel._render();
-  assert.equal(saved.hot_water_temperature_entity, "sensor.tank2");
+  assert.equal(saved.values.hot_water_temperature_entity, "sensor.tank2");
+  assert.ok(Object.keys(saved.values).every((key) => key.startsWith("hot_water_")), "only WaterSteer fields are sent");
+  assert.ok(Object.keys(saved.expected).every((key) => key.startsWith("hot_water_")));
   assert.equal(panel._sourceSnapshot.hot_water_temperature_entity, "sensor.tank2");
-  assert.match(root.innerHTML, /Sensorvalen har sparats/);
-  assert.match(root.innerHTML, /data-action="sources-save" disabled/);
+  assert.equal(panel._sourceSnapshot.electricity_price_entity, "sensor.price", "the other form stays unsaved");
+  assert.equal(panel._sourceDraft.electricity_price_entity, "sensor.price2");
+  assert.equal(panel._sourceDirty("pumpsteer"), true);
+  assert.match(root.innerHTML, /WaterSteer-inställningarna har sparats/);
+  assert.match(root.innerHTML, /data-action="sources-save" data-scope="hot_water" disabled/);
+  // The save result is not shown in the PumpSteer form.
+  await panel._onClick({ composedPath: () => [{ dataset: { action: "view", value: "sources" } }] });
+  panel._render();
+  assert.doesNotMatch(root.innerHTML, /WaterSteer-inställningarna har sparats/);
 };
 
 scenarios.loading_and_non_admin = async () => {
@@ -488,7 +514,7 @@ scenarios.history_auto_refresh = async () => {
     const root = panel.shadowRoot;
     assert.equal(calls.length, 1);
     assert.match(liveHtml(panel, "history"), /41,0|41°|data-series="tank"/);
-    const select = root.querySelector("#ps-source-hot_water_temperature_entity");
+    const select = root.querySelector("#hw-hist-range-24");
     select.focus();
     const writes = root.fullWrites;
     NOW = start + 4 * 60000;
@@ -502,7 +528,7 @@ scenarios.history_auto_refresh = async () => {
     assert.equal(calls.length, 2, "history refreshes after five minutes");
     assert.equal(panel._hwHist.t1, start + 5 * 60000 + 1000, "the chart window moves forward");
     assert.equal(panel._hwHist.rows["sensor.tank"][0].s, "42");
-    assert.equal(root.fullWrites, writes, "refresh never rebuilds the form");
+    assert.equal(root.fullWrites, writes, "refresh never rebuilds the tab");
     assert.equal(root.activeElement, select, "focus survives a history refresh");
     // Plan chart and live status keep updating independently.
     update(panel, 8, { tank: 44.4, status: "holding" });

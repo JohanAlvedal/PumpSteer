@@ -13,7 +13,14 @@ const PREHEAT_HEADROOM = [0, 0.3, 0.5, 0.7, 1.0, 1.5];
 const RAMP = { scale: 6, min: 15, max: 60, outFactor: 0.5 };
 const HOLIDAY_TEMP = 17;
 const HW_HISTORY_REFRESH_MS = 5 * 60 * 1000;
-const SETTINGS_VIEWS = ["sources", "debug"];
+const SETTINGS_VIEWS = ["sources", "hot_water_settings", "debug"];
+// WaterSteer's own form: saved with pumpsteer/hot_water/config/save, never
+// together with the PumpSteer settings, so the two saves cannot overwrite or
+// block each other.
+const HW_FIELDS = [
+  "hot_water_enabled", "hot_water_control_mode", "hot_water_temperature_entity",
+  "hot_water_production_entity", "hot_water_production_change_driven", "hot_water_hygiene_entity",
+];
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const REQUIRED_SOURCES = ["indoor_temp_entity", "real_outdoor_entity", "electricity_price_entity", "price_tomorrow_entity"];
 const PICKER_LIMIT = 50;
@@ -65,6 +72,8 @@ const TEXT = {
     sources: "Sensorer och anslutningar",
     hotWater: {
       title: "WaterSteer", enabled: "Aktivera WaterSteer",
+      settingsOpen: "WaterSteer-inställningar", settingsOff: "WaterSteer är avstängt. Slå på det under Inställningar → WaterSteer.",
+      settingsSaved: "WaterSteer-inställningarna har sparats.",
       intro: "WaterSteer optimerar varmvattnet separat från husets värme. Styrsignalerna är rådgivande och utför inga fysiska åtgärder.",
       temperature: "Varmvattentemperatur", production: "Varmvattenproduktion (valfri)", hygiene: "Hygienprogram (valfri skyddssignal)",
       temperatureHelp: "Välj en givare i °C. Utan giltig givare begär WaterSteer aldrig blockering.",
@@ -509,6 +518,8 @@ const TEXT = {
     sources: "Sensors & Connections",
     hotWater: {
       title: "WaterSteer", enabled: "Enable WaterSteer",
+      settingsOpen: "WaterSteer settings", settingsOff: "WaterSteer is off. Turn it on under Settings → WaterSteer.",
+      settingsSaved: "WaterSteer settings were saved.",
       intro: "WaterSteer optimizes hot water independently of house heating. Requests are advisory and never operate physical outputs.",
       temperature: "Hot water temperature", production: "Hot water production (optional)", hygiene: "Hygiene program (optional protection signal)",
       temperatureHelp: "Select a sensor in °C. Without a valid sensor WaterSteer never requests blocking.",
@@ -953,6 +964,7 @@ class PumpSteerPanel extends HTMLElement {
     this._sourceSaving = false;
     this._sourceError = "";
     this._sourceFeedback = "";
+    this._sourceMsgScope = null;
     this._sourceFieldErrors = {};
     this._liveControlPending = {};
     this._liveControlErrors = {};
@@ -1172,6 +1184,7 @@ class PumpSteerPanel extends HTMLElement {
     if (!inSettings) return main;
     const subTabs = [];
     if (admin) subTabs.push({ key: "sources", label: t.sources });
+    if (admin) subTabs.push({ key: "hot_water_settings", label: t.hotWater.title });
     subTabs.push({ key: "debug", label: t.debugSubTab });
     return `${main}<nav class="segs nav-tabs sub-tabs" aria-label="${esc(t.settings)}">${subTabs.map((tab) => {
       const on = this._view === tab.key;
@@ -1187,6 +1200,7 @@ class PumpSteerPanel extends HTMLElement {
     this._sourceDraft = null;
     this._sourceError = "";
     this._sourceFeedback = "";
+    this._sourceMsgScope = null;
     this._sourceFieldErrors = {};
     this._lastSig = null;
     this._scheduleRender();
@@ -1211,14 +1225,37 @@ class PumpSteerPanel extends HTMLElement {
     }
   }
 
-  async _saveSourceConfig() {
+  _sourceScope(key) {
+    return HW_FIELDS.includes(key) ? "hot_water" : "pumpsteer";
+  }
+
+  _scopeKeys(scope, values = this._sourceDraft) {
+    return Object.keys(values || {}).filter((key) => this._sourceScope(key) === scope);
+  }
+
+  _pick(values, keys) {
+    return Object.fromEntries(keys.map((key) => [key, values?.[key]]));
+  }
+
+  _sourceMessages(scope) {
+    // A save result belongs to the form that was saved; load messages to both.
+    if (this._sourceMsgScope && this._sourceMsgScope !== scope) return "";
+    return `${this._sourceError && this._sourceDraft ? `<p class="source-error" role="alert" data-source-message>${esc(this._sourceError)}</p>` : ""}
+        ${this._sourceFeedback ? `<p class="source-success" role="status" data-source-message>${esc(this._sourceFeedback)}</p>` : ""}`;
+  }
+
+  async _saveSourceConfig(scope = "pumpsteer") {
     if (!this._sourceDraft || !this._sourceSnapshot || this._sourceSaving) return;
     const entryId = this._entries?.[this._entryIndex]?.entry_id;
     if (!entryId || !this._hass?.user?.is_admin) return;
-    // Edits are free; every field is checked only when the user saves.
-    const clientErrors = this._sourceClientErrors();
+    const keys = this._scopeKeys(scope, this._sourceSnapshot);
+    const hotWater = scope === "hot_water";
+    // Edits are free; every field of this form is checked only on save.
+    const clientErrors = this._sourceClientErrors(scope);
+    for (const key of keys) delete this._sourceFieldErrors[key];
+    this._sourceMsgScope = scope;
     if (Object.keys(clientErrors).length) {
-      this._sourceFieldErrors = clientErrors;
+      Object.assign(this._sourceFieldErrors, clientErrors);
       this._sourceFeedback = "";
       this._sourceError = `${this._t.sourceFixErrors} ${Object.keys(clientErrors).map((key) => this._sourceLabel(key)).join(", ")}`;
       this._focusAfterRender = `ps-source-${Object.keys(clientErrors)[0]}`;
@@ -1229,39 +1266,47 @@ class PumpSteerPanel extends HTMLElement {
     this._sourceSaving = true;
     this._sourceError = "";
     this._sourceFeedback = "";
-    this._sourceFieldErrors = {};
     this._lastSig = null;
     this._scheduleRender();
     try {
       const result = await this._hass.callWS({
-        type: "pumpsteer/config/save",
+        type: hotWater ? "pumpsteer/hot_water/config/save" : "pumpsteer/config/save",
         entry_id: entryId,
-        expected: this._sourceSnapshot,
-        values: this._sourcePayload(),
+        expected: this._pick(this._sourceSnapshot, keys),
+        values: this._sourcePayload(scope),
       });
       if (this._entries?.[this._entryIndex]?.entry_id !== entryId) return;
+      this._sourceMsgScope = scope;
       if (result.conflict) {
         this._sourceError = this._t.sourceStale;
       } else if (result.errors) {
-        this._sourceFieldErrors = result.errors;
+        Object.assign(this._sourceFieldErrors, result.errors);
         this._sourceError = this._t.sourceFailed;
         const first = Object.keys(result.errors).find((key) => key !== "base");
         if (first) this._focusAfterRender = `ps-source-${first}`;
       } else if (result.success) {
-        delete this._sourceStash[entryId];
+        const stash = this._sourceStash[entryId];
+        if (stash) {
+          for (const key of keys) delete stash[key];
+          if (!Object.keys(stash).length) delete this._sourceStash[entryId];
+        }
         // Enabling WaterSteer or changing its mode adds or removes entities.
-        const hotWaterChanged = this._sourceSnapshot.hot_water_enabled !== result.values.hot_water_enabled ||
-          this._sourceSnapshot.hot_water_control_mode !== result.values.hot_water_control_mode;
-        this._sourceSnapshot = { ...result.values };
-        this._sourceDraft = { ...result.values };
-        if (this._entries?.[this._entryIndex]) {
+        const hotWaterChanged = hotWater && (
+          this._sourceSnapshot.hot_water_enabled !== result.values.hot_water_enabled ||
+          this._sourceSnapshot.hot_water_control_mode !== result.values.hot_water_control_mode);
+        // Only this form's fields change; unsaved edits in the other form stay.
+        for (const key of keys) {
+          this._sourceSnapshot[key] = result.values[key];
+          this._sourceDraft[key] = result.values[key];
+        }
+        if (hotWater && this._entries?.[this._entryIndex]) {
           this._entries[this._entryIndex].hot_water_enabled = result.values.hot_water_enabled === true;
         }
         if (hotWaterChanged) setTimeout(() => this._loadEntities(), 1000);
-        this._sourceFeedback = this._t.sourceSaved;
+        this._sourceFeedback = hotWater ? this._t.hotWater.settingsSaved : this._t.sourceSaved;
       }
     } catch (err) {
-      console.error("PumpSteer: sensor configuration save failed", err);
+      console.error("PumpSteer: configuration save failed", err);
       this._sourceError = this._t.sourceFailed;
     } finally {
       if (this._entries?.[this._entryIndex]?.entry_id === entryId) {
@@ -1271,7 +1316,6 @@ class PumpSteerPanel extends HTMLElement {
       }
     }
   }
-
 
   _configGroups() {
     return [
@@ -1365,14 +1409,16 @@ class PumpSteerPanel extends HTMLElement {
       !this._sourceValueEqual(key, this._sourceDraft[key], this._sourceSnapshot[key]);
   }
 
-  _sourceDirty() {
+  _sourceDirty(scope = null) {
+    // Without a scope: any unsaved edit in either form.
+    const keys = scope ? this._scopeKeys(scope) : Object.keys(this._sourceDraft || {});
     return !!(this._sourceSnapshot && this._sourceDraft) &&
-      Object.keys(this._sourceDraft).some((key) => this._sourceEdited(key));
+      keys.some((key) => this._sourceEdited(key));
   }
 
-  _sourcePayload() {
+  _sourcePayload(scope = "pumpsteer") {
     // Normalize free-form edits; the backend keeps the authoritative checks.
-    const values = { ...this._sourceDraft };
+    const values = this._pick(this._sourceDraft, this._scopeKeys(scope));
     for (const [key, value] of Object.entries(values)) {
       if (typeof value !== "string") continue;
       if (this._numericSourceKey(key)) {
@@ -1385,7 +1431,13 @@ class PumpSteerPanel extends HTMLElement {
     return values;
   }
 
-  _sourceClientErrors() {
+  _sourceClientErrors(scope = null) {
+    const errors = this._allSourceClientErrors();
+    if (!scope) return errors;
+    return Object.fromEntries(Object.entries(errors).filter(([key]) => this._sourceScope(key) === scope));
+  }
+
+  _allSourceClientErrors() {
     // Mirrors the backend's format and range rules so obvious mistakes are
     // shown at the field before anything is sent. Existence, domain and
     // unit checks stay in the backend.
@@ -1963,7 +2015,7 @@ class PumpSteerPanel extends HTMLElement {
       return;
     }
     this._lastSig = signature;
-    const dirty = this._sourceDirty();
+    const dirty = this._sourceDirty("pumpsteer");
     const focus = this._captureFocus();
     const content = this._sourceLoading
       ? `<div class="muted">${t.sourceLoading}</div>`
@@ -1972,8 +2024,8 @@ class PumpSteerPanel extends HTMLElement {
           <p class="small muted">${esc(t.sourceHint)}</p>
           ${this._liveControls()}
           <div class="source-actions">
-            <button class="btn" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceReset)}</button>
-            <button class="btn primary" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceSave)}</button>
+            <button class="btn" data-action="sources-reset" data-scope="pumpsteer" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceReset)}</button>
+            <button class="btn primary" data-action="sources-save" data-scope="pumpsteer" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(t.sourceSave)}</button>
           </div>`
         : `<div class="muted">${esc(this._sourceError || t.sourceFailed)}</div>
           <button class="btn" data-action="sources-reload">${esc(t.sourceLoading)}</button>`;
@@ -1984,8 +2036,7 @@ class PumpSteerPanel extends HTMLElement {
       <section class="card">
         <h2>${esc(t.sources)}</h2>
         <p class="muted">${esc(t.sourceIntro)}</p>
-        ${this._sourceError && this._sourceDraft ? `<p class="source-error" role="alert" data-source-message>${esc(this._sourceError)}</p>` : ""}
-        ${this._sourceFeedback ? `<p class="source-success" role="status" data-source-message>${esc(this._sourceFeedback)}</p>` : ""}
+        ${this._sourceMessages("pumpsteer")}
         ${content}
         <p class="small"><a href="/config/integrations">${esc(t.sourceNative)}</a></p>
       </section>
@@ -2014,10 +2065,16 @@ class PumpSteerPanel extends HTMLElement {
     return [
       "hot_water", this._entryIndex, this._narrow, this._hass?.language,
       this._hass?.user?.is_admin === true, this._hotWaterChartsOn(),
+      !!this._state("dhw_status"), this._hwPlanHours, this._hwHistHours,
+    ].join("#");
+  }
+
+  _hotWaterSettingsSignature() {
+    // Draft edits are patched in place; see _renderSources.
+    return [
+      "hot_water_settings", this._entryIndex, this._narrow, this._hass?.language,
       this._sourceLoading, this._sourceSaving, JSON.stringify(this._sourceSnapshot),
-      // Draft edits are patched in place; see _renderSources.
-      this._hotWaterEnabledDraft(), !!this._state("dhw_status"),
-      this._hwPlanHours, this._hwHistHours,
+      this._hotWaterEnabledDraft(),
     ].join("#");
   }
 
@@ -2106,7 +2163,7 @@ class PumpSteerPanel extends HTMLElement {
 
   _hotWaterLiveParts() {
     const charts = this._hotWaterChartsOn();
-    const statusShown = this._hotWaterEnabledDraft() && !!this._state("dhw_status");
+    const statusShown = this._hotWaterChartsOn() && !!this._state("dhw_status");
     return {
       status: statusShown ? this._hotWaterStatus() : "",
       plan: charts ? this._hwPlanBody() : "",
@@ -2152,9 +2209,10 @@ class PumpSteerPanel extends HTMLElement {
       return;
     }
     this._lastSig = signature;
-    const enabled = this._hotWaterEnabledDraft();
+    // The WaterSteer tab shows status and charts for the saved configuration;
+    // the settings form lives under Settings → WaterSteer.
+    const enabled = charts;
     const status = this._state("dhw_status");
-    const dirty = this._sourceDirty();
     const admin = this._hass?.user?.is_admin;
     const live = this._hotWaterLiveParts();
     this._hwLive = { ...live };
@@ -2179,6 +2237,32 @@ class PumpSteerPanel extends HTMLElement {
         </div>
         <div data-hw-live="history">${live.history}</div>
       </section>` : "";
+    const settingsButton = admin
+      ? `<button class="btn" id="hw-open-settings" data-action="view" data-value="hot_water_settings">${esc(t.settingsOpen)}</button>`
+      : "";
+    const settingsCard = !enabled
+      ? `<section class="card"><h2>${esc(t.title)}</h2><p class="muted">${esc(t.settingsOff)}</p>${settingsButton}</section>`
+      : settingsButton ? `<section class="card">${settingsButton}</section>` : "";
+    const focus = this._captureFocus();
+    this.shadowRoot.innerHTML = `${this._style()}<div class="page">
+      ${this._header(null)}${this._navigation()}${this._entryTabs()}
+      ${statusCard}${chartCards}${settingsCard}
+    </div>`;
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
+    this._restoreFocus(focus);
+  }
+
+  _renderHotWaterSettings() {
+    const t = this._t.hotWater;
+    const signature = this._hotWaterSettingsSignature();
+    if (signature === this._lastSig) {
+      this._updateSourceHealth();
+      return;
+    }
+    this._lastSig = signature;
+    const enabled = this._hotWaterEnabledDraft();
+    const dirty = this._sourceDirty("hot_water");
     const fields = enabled ? [
       ["hot_water_control_mode", t.controlMode, t.controlModeHelp],
       ["hot_water_temperature_entity", t.temperature, t.temperatureHelp],
@@ -2186,10 +2270,12 @@ class PumpSteerPanel extends HTMLElement {
       ["hot_water_production_change_driven", t.productionChangeDriven, t.productionChangeDrivenHelp],
       ["hot_water_hygiene_entity", t.hygiene, t.hygieneHelp],
     ] : [];
-    const config = admin ? `<section class="card">
+    const config = `<section class="card">
       <h2>${esc(t.title)}</h2>
       <p class="muted">${esc(t.intro)}</p>
-      ${this._sourceLoading || !this._sourceDraft ? `<p>${esc(this._t.sourceLoading)}</p>` : `
+      ${this._sourceLoading ? `<p>${esc(this._t.sourceLoading)}</p>` : !this._sourceDraft
+        ? `<div class="muted">${esc(this._sourceError || this._t.sourceFailed)}</div>
+          <button class="btn" data-action="sources-reload">${esc(this._t.sourceLoading)}</button>` : `
         <div class="source-row"><label for="ps-source-hot_water_enabled"><strong>${esc(t.enabled)}</strong></label>
           ${this._configInput("hot_water_enabled")}</div>
         ${fields.map(([key, label, help]) => `<div class="source-row">
@@ -2200,17 +2286,16 @@ class PumpSteerPanel extends HTMLElement {
           ${key === "hot_water_control_mode" ? this._hotWaterModeNote() : ""}
         </div>`).join("")}
         ${enabled ? `<p class="small muted" data-hw-nosensor ${String(this._sourceDraft.hot_water_temperature_entity ?? "").trim() ? "hidden" : ""}>${esc(t.noSensor)}</p>` : ""}
-        ${this._sourceError ? `<p class="source-error" role="alert" data-source-message>${esc(this._sourceError)}</p>` : ""}
-        ${this._sourceFeedback ? `<p class="source-success" role="status" data-source-message>${esc(this._sourceFeedback)}</p>` : ""}
+        ${this._sourceMessages("hot_water")}
         <div class="source-actions">
-          <button class="btn" id="hw-sources-reset" data-action="sources-reset" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceReset)}</button>
-          <button class="btn primary" id="hw-sources-save" data-action="sources-save" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceSave)}</button>
+          <button class="btn" id="hw-sources-reset" data-action="sources-reset" data-scope="hot_water" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceReset)}</button>
+          <button class="btn primary" id="hw-sources-save" data-action="sources-save" data-scope="hot_water" ${!dirty || this._sourceSaving ? "disabled" : ""}>${esc(this._t.sourceSave)}</button>
         </div>`}
-    </section>` : "";
+    </section>`;
     const focus = this._captureFocus();
     this.shadowRoot.innerHTML = `${this._style()}<div class="page">
       ${this._header(null)}${this._navigation()}${this._entryTabs()}
-      ${statusCard}${chartCards}${config}
+      ${config}
     </div>`;
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
@@ -3557,15 +3642,15 @@ class PumpSteerPanel extends HTMLElement {
         let view = el.dataset.value;
         // The Settings main tab opens its first sub-tab the user may see.
         if (view === "settings") view = SETTINGS_VIEWS.includes(this._view) ? this._view : hass?.user?.is_admin ? "sources" : "debug";
-        if (view === "sources" && !hass?.user?.is_admin) return;
-        this._view = ["sources", "debug", "hot_water"].includes(view) ? view : "overview";
+        if (["sources", "hot_water_settings"].includes(view) && !hass?.user?.is_admin) return;
+        this._view = ["sources", "hot_water_settings", "debug", "hot_water"].includes(view) ? view : "overview";
         this._lastSig = null;
-        if (["sources", "hot_water"].includes(this._view) && hass?.user?.is_admin && !this._sourceDraft) this._loadSourceConfig();
+        if (["sources", "hot_water_settings"].includes(this._view) && hass?.user?.is_admin && !this._sourceDraft) this._loadSourceConfig();
         this._scheduleRender();
       } else if (a === "download-debug") {
         await this._downloadDebugData();
       } else if (a === "sources-save") {
-        await this._saveSourceConfig();
+        await this._saveSourceConfig(el.dataset.scope === "hot_water" ? "hot_water" : "pumpsteer");
       } else if (a === "picker-pick") {
         this._pickEntity(el.dataset.key, el.dataset.value);
       } else if (a === "outdoor-use-weather") {
@@ -3580,13 +3665,23 @@ class PumpSteerPanel extends HTMLElement {
         this._pickEntity(el.dataset.key, "");
         this._openPicker(el.dataset.key, "", false);
       } else if (a === "sources-reset") {
-        // Cancel: return to the last saved values for this instance.
-        if (this._sourceSnapshot) this._sourceDraft = { ...this._sourceSnapshot };
+        // Cancel: return this form to the last saved values for this instance.
+        // Unsaved edits in the other settings form are kept.
+        const scope = el.dataset.scope === "hot_water" ? "hot_water" : "pumpsteer";
+        const keys = this._scopeKeys(scope, this._sourceSnapshot);
+        if (this._sourceSnapshot && this._sourceDraft) {
+          for (const key of keys) this._sourceDraft[key] = this._sourceSnapshot[key];
+        }
         const resetEntry = this._entries?.[this._entryIndex]?.entry_id;
-        if (resetEntry) delete this._sourceStash[resetEntry];
-        this._sourceFieldErrors = {};
+        const stash = resetEntry ? this._sourceStash[resetEntry] : null;
+        if (stash) {
+          for (const key of keys) delete stash[key];
+          if (!Object.keys(stash).length) delete this._sourceStash[resetEntry];
+        }
+        for (const key of keys) delete this._sourceFieldErrors[key];
         this._sourceError = "";
         this._sourceFeedback = "";
+        this._sourceMsgScope = null;
         this._lastSig = null;
         this._scheduleRender();
       } else if (a === "sources-reload") {
@@ -3665,7 +3760,7 @@ class PumpSteerPanel extends HTMLElement {
         this._entryIndex = Number(el.dataset.value);
         this._sourceDraft = null;
         this._sourceSnapshot = null;
-        if (["sources", "hot_water"].includes(this._view) && hass?.user?.is_admin) this._loadSourceConfig();
+        if (["sources", "hot_water_settings"].includes(this._view) && hass?.user?.is_admin) this._loadSourceConfig();
         this._stats = null;
         this._statsKey = null;
         this._hist = null;
@@ -4172,9 +4267,9 @@ class PumpSteerPanel extends HTMLElement {
     for (const message of all("[data-source-message]")) {
       if (message.classList?.contains("source-success") || !this._sourceError) message.remove();
     }
-    const dirty = this._sourceDirty();
     for (const button of all('[data-action="sources-save"], [data-action="sources-reset"]')) {
-      button.disabled = !dirty || this._sourceSaving;
+      const scope = button.dataset?.scope === "hot_water" ? "hot_water" : "pumpsteer";
+      button.disabled = !this._sourceDirty(scope) || this._sourceSaving;
     }
     const noSensor = root.querySelector("[data-hw-nosensor]");
     if (noSensor) noSensor.hidden = !!String(this._sourceDraft?.hot_water_temperature_entity ?? "").trim();
@@ -4497,6 +4592,10 @@ class PumpSteerPanel extends HTMLElement {
     }
     if (this._view === "sources" && this._hass?.user?.is_admin) {
       this._renderSources();
+      return;
+    }
+    if (this._view === "hot_water_settings" && this._hass?.user?.is_admin) {
+      this._renderHotWaterSettings();
       return;
     }
     if (this._view === "hot_water") {

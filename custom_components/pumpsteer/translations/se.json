@@ -113,7 +113,8 @@
       "invalid_outdoor_mode": "Okänd källa för utomhustemperatur",
       "required_for_outdoor_mode": "Den här källan för utomhustemperatur kräver en väderentitet",
       "backup_requires_primary": "En reservgivare för utomhus kräver en primär utomhusgivare",
-      "invalid_control_mode": "Okänt WaterSteer-styrläge"
+      "invalid_control_mode": "Okänt WaterSteer-styrläge",
+      "concurrent_change": "Inställningarna ändrades på annat ställe (till exempel i PumpSteer-panelen) medan dialogen var öppen. De aktuella värdena visas; gör din ändring igen."
     }
   },
   "entity": {

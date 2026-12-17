@@ -20,8 +20,8 @@ from custom_components.pumpsteer.hot_water.entities import sensor_entities
 from custom_components.pumpsteer.hot_water.horizon_optimizer import HorizonDecision
 from custom_components.pumpsteer.hot_water.thermal_model import ThermalEstimate
 from custom_components.pumpsteer.panel_options import (
-    configured_options,
-    normalize_options,
+    configured_hot_water_options,
+    normalize_hot_water_options,
 )
 
 _NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
@@ -106,9 +106,9 @@ def test_mode_is_validated_only_when_enabled():
 
 def test_existing_installation_defaults_to_block_only_in_the_panel():
     old_entry = SimpleNamespace(data={}, options={"hot_water_enabled": True})
-    values = configured_options(old_entry)
+    values = configured_hot_water_options(old_entry)
     assert values[CONTROL_MODE] == CONTROL_BLOCK_ONLY
-    assert normalize_options(values)[0][CONTROL_MODE] == CONTROL_BLOCK_ONLY
+    assert normalize_hot_water_options(values)[0][CONTROL_MODE] == CONTROL_BLOCK_ONLY
 
 
 def test_mode_change_restarts_the_module():

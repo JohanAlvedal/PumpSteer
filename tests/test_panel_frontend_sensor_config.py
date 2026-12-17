@@ -117,7 +117,10 @@ vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
   assert.equal(panel._sourceDraft.weather_entity, "");
   await panel._saveSourceConfig();
   assert.equal(writes.at(-1).type, "pumpsteer/config/save");
-  assert.equal(Object.keys(writes.at(-1).values).length, 25);
+  // The PumpSteer form sends only its own fields; WaterSteer saves separately.
+  assert.equal(Object.keys(writes.at(-1).values).length, 22);
+  assert(!Object.keys(writes.at(-1).values).some((key) => key.startsWith("hot_water_")));
+  assert(!Object.keys(writes.at(-1).expected).some((key) => key.startsWith("hot_water_")));
   assert.equal(writes.at(-1).values.show_panel, true);
   assert.equal(writes.at(-1).expected.weather_entity, "weather.home");
   assert.equal(writes.at(-1).values.weather_entity, "");

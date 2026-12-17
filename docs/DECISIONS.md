@@ -548,9 +548,11 @@ configuration keys (`hot_water_*`), storage keys and WebSocket commands
 ### Why the main menu is PumpSteer | WaterSteer | Settings
 
 **Decision:** The panel's main menu is **PumpSteer | WaterSteer | Settings**,
-with Settings always right-most. Settings has two sub-tabs: **Sensors &
-Connections** and **Debug**. The complete Debug view, including PumpSteer and
-WaterSteer diagnostics and the JSON export, lives under Settings → Debug.
+with Settings always right-most. Settings has three sub-tabs: **Sensors &
+Connections**, **WaterSteer** and **Debug** (WaterSteer added 2026-12-17, see
+"Why WaterSteer has its own settings form"). The complete Debug view,
+including PumpSteer and WaterSteer diagnostics and the JSON export, lives
+under Settings → Debug.
 
 **Reason:** Configuration and troubleshooting are secondary to the two
 products and belong together. Permissions are unchanged: Sensors &
@@ -558,7 +560,45 @@ Connections and its WebSocket actions remain administrator-only, Debug remains
 available to every panel user, and a non-administrator opening Settings lands
 on Debug without gaining administrative rights. WaterSteer is shown to
 non-administrators only when it is enabled. The internal view keys
-(`sources`, `debug`, `hot_water`) are unchanged.
+(`sources`, `debug`, `hot_water`) are unchanged; Settings → WaterSteer uses
+the new administrator-only key `hot_water_settings`.
+
+### Why WaterSteer has its own settings form (2026-12-17)
+
+**Decision:** WaterSteer's six options (`hot_water_enabled`,
+`hot_water_control_mode`, `hot_water_temperature_entity`,
+`hot_water_production_entity`, `hot_water_production_change_driven`,
+`hot_water_hygiene_entity`) are edited under **Settings → WaterSteer** and
+saved with their own administrator-only WebSocket commands
+`pumpsteer/hot_water/config/get` and `pumpsteer/hot_water/config/save`.
+`pumpsteer/config/save` now accepts only PumpSteer's own fields. The
+WaterSteer main tab shows status, plan and history for the *saved*
+configuration and, for administrators, a link to its settings. Each form has
+its own Save and Cancel; saving or cancelling one form never changes unsaved
+edits in the other, and a save result is shown only in the form that was
+saved. Drafts are still kept across tabs and per integration instance.
+
+**Concurrent saves:** Separate field sets are not enough on their own, so
+every writer does an atomic read-check-write:
+
+- Both panel save commands are synchronous `@callback` handlers. Reading the
+  current options, comparing them with the form's `expected` values,
+  validating and writing `{**entry.options, **own_fields}` happen in one
+  event-loop step, so no other save can interleave. A stale form gets a
+  conflict answer and nothing is written. No extra lock is needed.
+- The built-in Home Assistant options dialog remembers the values it showed.
+  On submit, a field the user did not touch keeps the value saved elsewhere
+  meanwhile, a field changed only in the dialog is taken from the dialog, and
+  a field changed in both places stops the save with the error
+  `concurrent_change` and re-shows the current values. Options the dialog
+  does not show (for example WaterSteer fields of a disabled module, or
+  future options) are kept instead of being dropped. Without concurrent
+  changes the stored result is exactly what the dialog stored before.
+
+**Reason:** The owner approved one pull request per stage, stage 1 being
+separate WaterSteer settings (PR #317). Separate forms make each product's
+settings easier to find, and the atomic check keeps panel saves, WaterSteer
+saves and the options dialog from silently overwriting each other.
 
 ### Why settings are edited freely and validated on save
 
@@ -636,6 +676,44 @@ unknown stored value falls back to *Auto*.
 Home Assistant (for example a light panel on a wall tablet with a dark HA
 theme) without changing their global theme.
 
+
+## WaterSteer settings, limits, feedback and notifications
+
+### Approved plan for the next stages (2026-12-17)
+
+**Decision:** The work from the analysis of separate WaterSteer settings is
+done as one pull request per stage against `develop`:
+
+1. Separate WaterSteer settings (PR #317, see "Why WaterSteer has its own
+   settings form").
+2. Configurable temperature limits as optional options read through the
+   shared threshold function. Ranges: absolute minimum 40–50 °C, comfort
+   42–55 °C, normal 45–60 °C, precharge 47–65 °C; defaults 40/45/50/55 °C;
+   at least 2 °C between consecutive limits. The ranges are verified against
+   the code before implementation. The existing fail-open
+   `invalid_threshold_configuration` is kept: invalid settings are stopped at
+   save, invalid stored values prevent economic blocking with clear
+   diagnostics, and there is no automatic fallback to defaults.
+3. Optional read-only physical feedback entities per signal.
+4. Passive monitoring that only observes and reports and never changes
+   decisions, plus `binary_sensor.pumpsteer_dhw_deviation`
+   (`device_class: problem`) built from the same monitoring result, with no
+   parallel logic. Requirements: block-stuck after 2 min; blocked below the
+   absolute minimum immediately with valid readings; a below-minimum
+   deviation even without feedback; hygiene active with an external block;
+   fallback active after 5 min; unexpectedly fast temperature loss, missing
+   production, missing prices and reached learning threshold (info); real
+   deviations are told apart from normal consumption and legitimate manual
+   control; an expired request never causes a remaining external block to be
+   ignored; critical verified deviations are not hidden during startup
+   verification; a Home Assistant switch state is never treated as definitive
+   proof of the physical state.
+5. Individually configurable notifications per event, off by default, with
+   in-memory deduplication and recovery messages; notification IDs and
+   deduplication are kept per integration instance.
+
+**Reason:** Owner decisions on the analysis (v2), 2026-12-17. No active
+physical control is added by these stages; advisory mode stays the default.
 
 ## Branch Strategy
 

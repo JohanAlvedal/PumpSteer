@@ -1216,16 +1216,18 @@ def test_switching_production_reporting_mode(monkeypatch):
 
 def test_production_reporting_mode_defaults_to_periodic():
     from custom_components.pumpsteer.panel_options import (
-        configured_options,
-        normalize_options,
+        configured_hot_water_options,
+        normalize_hot_water_options,
     )
 
     key = "hot_water_production_change_driven"
     old_entry = SimpleNamespace(data={}, options={"hot_water_enabled": True})
-    values = configured_options(old_entry)
+    values = configured_hot_water_options(old_entry)
     assert values[key] is False
-    assert normalize_options(values)[0][key] is False
-    assert normalize_options({**values, key: "on"})[1] == {key: "invalid_boolean"}
+    assert normalize_hot_water_options(values)[0][key] is False
+    assert normalize_hot_water_options({**values, key: "on"})[1] == {
+        key: "invalid_boolean"
+    }
 
 
 def _run_cycles_without_shutdown(monkeypatch, hours):

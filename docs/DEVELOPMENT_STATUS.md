@@ -1,5 +1,16 @@
 # PumpSteer – arbetsstatus
 
+## WaterSteer stage 1: separate settings (PR #317)
+
+2026-12-17 · `feat/watersteer-settings` (draft PR #317 against `develop`)
+
+- Panel: Settings → WaterSteer (administrators) holds the WaterSteer form with its own Save/Cancel; the WaterSteer tab shows status, plan and history for the saved configuration and links to the settings. Sensors & Connections no longer saves WaterSteer fields. Drafts, searchable entity pickers, free editing and theme support unchanged.
+- Backend: `pumpsteer/hot_water/config/get|save` (admin, allowlist of six fields, `expected` conflict check, existing WaterSteer validation); `pumpsteer/config/save` limited to PumpSteer's 25 fields. Both are synchronous callbacks, so read-check-write is atomic.
+- Options dialog: three-way merge against the values it showed; a field changed in both places gives `concurrent_change` (sv/en); options it does not show are kept.
+- No change to control or WaterSteer decision logic, entity IDs, storage keys or learning data. No release or version change.
+- Tests: new `tests/test_watersteer_settings_save.py`, updated panel/frontend tests. 1373 passed, ruff 0.15.8 clean.
+- Next decision: owner review of stage 1 before merge into `develop`. Stages 2–5 (limits, feedback, monitoring with `binary_sensor.pumpsteer_dhw_deviation`, notifications) follow as separate PRs, see `docs/DECISIONS.md` → "WaterSteer settings, limits, feedback and notifications".
+
 ## Branch strategy: `develop` and smaller pull requests
 
 2026-12-17 · `develop`, `feat/watersteer-settings`
