@@ -594,6 +594,15 @@ every writer does an atomic read-check-write:
   does not show (for example WaterSteer fields of a disabled module, or
   future options) are kept instead of being dropped. Without concurrent
   changes the stored result is exactly what the dialog stored before.
+  The comparison always includes WaterSteer's fields, so fields that appear
+  after enabling WaterSteer (or that the panel hides by disabling it) are
+  never mistaken for a conflict, and the same change made in both places is
+  not a conflict either.
+- Home Assistant's options flow has no suspension point between the step
+  that compares and returns the result and `async_update_entry`
+  (`_async_handle_step` → `OptionsFlowManager.async_finish_flow`, checked
+  against the Home Assistant source on 2026-12-17), and the step itself has
+  no `await`, so the check and the write are also atomic there.
 
 **Reason:** The owner approved one pull request per stage, stage 1 being
 separate WaterSteer settings (PR #317). Separate forms make each product's

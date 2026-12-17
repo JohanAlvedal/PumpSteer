@@ -9,6 +9,7 @@
 - Options dialog: three-way merge against the values it showed; a field changed in both places gives `concurrent_change` (sv/en); options it does not show are kept.
 - No change to control or WaterSteer decision logic, entity IDs, storage keys or learning data. No release or version change.
 - Tests: new `tests/test_watersteer_settings_save.py`, updated panel/frontend tests. 1373 passed, ruff 0.15.8 clean.
+- Owner review follow-up: the options dialog compared against a form without WaterSteer's fields when WaterSteer was disabled, so fields added after enabling it (or a disable from the panel while the dialog was open) caused a false `concurrent_change`, and an identical change in both places was a conflict. Reproduced with the real dialog schema and fixed; 6 regression tests with the real `_schema` (also checked locally with real voluptuous). HA lifecycle verified: no `await` between the conflict check and `async_update_entry`. 1379 passed, ruff clean.
 - Next decision: owner review of stage 1 before merge into `develop`. Stages 2–5 (limits, feedback, monitoring with `binary_sensor.pumpsteer_dhw_deviation`, notifications) follow as separate PRs, see `docs/DECISIONS.md` → "WaterSteer settings, limits, feedback and notifications".
 
 ## Branch strategy: `develop` and smaller pull requests

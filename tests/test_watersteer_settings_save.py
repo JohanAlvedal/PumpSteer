@@ -343,3 +343,212 @@ def test_options_dialog_without_concurrent_change_saves_the_form(monkeypatch):
         "hot_water_enabled": True,
         "hot_water_temperature_entity": "sensor.tank",
     }
+
+
+# ── Options dialog with the real form schema ────────────────────────────────
+#
+# These tests build the dialog's actual schema (``_schema``) with a minimal
+# voluptuous-compatible marker implementation, because the shared test stubs
+# reduce voluptuous markers to plain strings. Defaults behave like
+# voluptuous: ``marker.default`` is ``UNDEFINED`` or a factory.
+
+
+class _VolMarker:
+    def __init__(self, schema, default=_UNDEFINED, description=None):
+        self.schema = schema
+        self.default = (
+            default if default is _UNDEFINED or callable(default) else lambda: default
+        )
+        self.description = description
+
+    def __str__(self):
+        return str(self.schema)
+
+    def __hash__(self):
+        return hash(self.schema)
+
+    def __eq__(self, other):
+        return str(self) == str(other)
+
+
+class _VolSchema:
+    def __init__(self, schema):
+        self.schema = schema
+
+
+_REAL_FORM_VOL = SimpleNamespace(
+    UNDEFINED=_UNDEFINED,
+    Schema=_VolSchema,
+    Required=_VolMarker,
+    Optional=_VolMarker,
+)
+
+_BASE = {
+    "indoor_temp_entity": "sensor.indoor",
+    "real_outdoor_entity": "sensor.outdoor",
+    "electricity_price_entity": "sensor.price",
+    "price_tomorrow_entity": "sensor.price",
+    "weather_entity": "weather.home",
+    "aggressiveness": 3,
+    "future_option": 7,
+}
+
+
+def _real_dialog(monkeypatch, entry, errors_once=None):
+    monkeypatch.setattr(options_flow, "vol", _REAL_FORM_VOL)
+    flow = options_flow.PumpSteerOptionsFlowHandler()
+    flow.config_entry = entry
+    flow.hass = SimpleNamespace(states=SimpleNamespace(async_all=lambda domain: []))
+    pending = [errors_once] if errors_once else []
+    flow._validate_entities = lambda values: pending.pop() if pending else {}
+    flow.async_show_form = lambda **kwargs: {"type": "form", **kwargs}
+    flow.async_create_entry = lambda title, data: {"type": "create_entry", "data": data}
+    return flow
+
+
+def _submit(form, **changes):
+    """What Home Assistant passes after the user edits the shown form.
+
+    Every field with a default or a suggested value is sent; an empty
+    optional field is left out, like voluptuous does.
+    """
+    values = {}
+    for marker in form["data_schema"].schema:
+        key = str(marker)
+        if marker.default is not _UNDEFINED:
+            values[key] = marker.default()
+        elif (marker.description or {}).get("suggested_value") not in (None, ""):
+            values[key] = marker.description["suggested_value"]
+    for key, value in changes.items():
+        if value is None:
+            values.pop(key, None)
+        else:
+            values[key] = value
+    return values
+
+
+def _keys(form):
+    return {str(marker) for marker in form["data_schema"].schema}
+
+
+def _options_entry(**options):
+    return SimpleNamespace(data={}, options={**_BASE, **options})
+
+
+def test_dialog_enables_watersteer_and_keeps_other_options(monkeypatch):
+    entry = _options_entry(hot_water_enabled=False)
+    flow = _real_dialog(monkeypatch, entry)
+    form = _run(flow.async_step_init())
+    assert "hot_water_temperature_entity" not in _keys(form)
+    result = _run(flow.async_step_init(_submit(form, hot_water_enabled=True)))
+    assert result["type"] == "create_entry"
+    assert result["data"]["hot_water_enabled"] is True
+    for key, value in _BASE.items():
+        assert result["data"][key] == value
+
+
+def test_dialog_fields_added_after_validation_do_not_cause_a_conflict(monkeypatch):
+    entry = _options_entry(hot_water_enabled=False)
+    flow = _real_dialog(
+        monkeypatch, entry, errors_once={"weather_entity": "entity_not_found"}
+    )
+    form = _run(flow.async_step_init())
+    form = _run(flow.async_step_init(_submit(form, hot_water_enabled=True)))
+    # The failed submit re-shows the form with WaterSteer's fields added.
+    assert form["errors"] == {"weather_entity": "entity_not_found"}
+    assert "hot_water_control_mode" in _keys(form)
+    assert "hot_water_production_change_driven" in _keys(form)
+    result = _run(
+        flow.async_step_init(
+            _submit(
+                form,
+                hot_water_enabled=True,
+                hot_water_temperature_entity="sensor.tank",
+                hot_water_control_mode="block_and_extra",
+                hot_water_production_change_driven=True,
+            )
+        )
+    )
+    assert result["type"] == "create_entry", result.get("errors")
+    data = result["data"]
+    assert data["hot_water_enabled"] is True
+    assert data["hot_water_temperature_entity"] == "sensor.tank"
+    assert data["hot_water_control_mode"] == "block_and_extra"
+    assert data["hot_water_production_change_driven"] is True
+    assert data["future_option"] == 7
+
+
+def test_dialog_disable_and_enable_keep_watersteer_settings(monkeypatch):
+    saved = {
+        "hot_water_enabled": True,
+        "hot_water_temperature_entity": "sensor.tank",
+        "hot_water_control_mode": "block_and_extra",
+    }
+    entry = _options_entry(**saved)
+    flow = _real_dialog(monkeypatch, entry)
+    form = _run(flow.async_step_init())
+    result = _run(flow.async_step_init(_submit(form, hot_water_enabled=False)))
+    entry.options = result["data"]
+    assert entry.options["hot_water_enabled"] is False
+    assert entry.options["hot_water_temperature_entity"] == "sensor.tank"
+    assert entry.options["hot_water_control_mode"] == "block_and_extra"
+
+    flow = _real_dialog(monkeypatch, entry)
+    form = _run(flow.async_step_init())
+    assert "hot_water_temperature_entity" not in _keys(form)
+    result = _run(flow.async_step_init(_submit(form, hot_water_enabled=True)))
+    assert result["data"] == {**entry.options, "hot_water_enabled": True}
+
+
+def test_dialog_respects_watersteer_enabled_in_the_panel_meanwhile(monkeypatch):
+    entry = _options_entry(hot_water_enabled=False)
+    flow = _real_dialog(monkeypatch, entry)
+    form = _run(flow.async_step_init())
+    # The panel enables WaterSteer and picks a sensor while the dialog is open.
+    entry.options = {
+        **entry.options,
+        "hot_water_enabled": True,
+        "hot_water_temperature_entity": "sensor.tank",
+    }
+    result = _run(flow.async_step_init(_submit(form, weather_entity="weather.other")))
+    assert result["type"] == "create_entry"
+    assert result["data"]["hot_water_enabled"] is True
+    assert result["data"]["hot_water_temperature_entity"] == "sensor.tank"
+    assert result["data"]["weather_entity"] == "weather.other"
+
+
+def test_dialog_and_panel_making_the_same_change_is_not_a_conflict(monkeypatch):
+    entry = _options_entry(hot_water_enabled=False)
+    flow = _real_dialog(monkeypatch, entry)
+    form = _run(flow.async_step_init())
+    entry.options = {**entry.options, "hot_water_enabled": True}
+    result = _run(flow.async_step_init(_submit(form, hot_water_enabled=True)))
+    assert result["type"] == "create_entry"
+    assert result["data"]["hot_water_enabled"] is True
+
+
+def test_dialog_reports_watersteer_disabled_in_the_panel_meanwhile(monkeypatch):
+    entry = _options_entry(
+        hot_water_enabled=True, hot_water_temperature_entity="sensor.tank"
+    )
+    flow = _real_dialog(monkeypatch, entry)
+    form = _run(flow.async_step_init())
+    # The panel disables WaterSteer; the dialog user changes its sensor.
+    entry.options = {**entry.options, "hot_water_enabled": False}
+    before = dict(entry.options)
+    submitted = _submit(form, hot_water_temperature_entity="sensor.tank2")
+    result = _run(flow.async_step_init(submitted))
+    # Only the sensor was edited in the dialog: the panel's disable is kept.
+    assert result["type"] == "create_entry"
+    assert result["data"]["hot_water_enabled"] is False
+    assert result["data"]["hot_water_temperature_entity"] == "sensor.tank2"
+    # Both sides changing the same field is reported, nothing is written.
+    entry.options = {**before, "hot_water_enabled": True}
+    flow = _real_dialog(monkeypatch, entry)
+    form = _run(flow.async_step_init())
+    entry.options = {**before, "hot_water_temperature_entity": "sensor.other"}
+    result = _run(
+        flow.async_step_init(_submit(form, hot_water_temperature_entity="sensor.tank2"))
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"base": "concurrent_change"}

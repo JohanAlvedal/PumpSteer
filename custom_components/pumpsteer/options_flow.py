@@ -130,8 +130,11 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
             # No form was shown in this flow (direct submit): legacy behavior.
             self._form_keys = frozenset(user_input)
             return {**user_input}, []
+        # Build the comparison form with WaterSteer's fields always present:
+        # whether they are shown depends on the enabled flag, which the user
+        # or the panel may have changed since the form was shown.
         now = _displayed_values(
-            self._schema(current_data, None, number_entities), form_keys
+            self._schema(current_data, {ENABLED: True}, number_entities), form_keys
         )
         values: dict = {}
         conflicts: list[str] = []
@@ -146,6 +149,10 @@ class PumpSteerOptionsFlowHandler(config_entries.OptionsFlow):
                 saved = current_data.get(key)
                 if saved is not None:
                     values[key] = saved
+            elif _same_value(user_input.get(key), now.get(key)):
+                # Changed to the same value in both places: no conflict.
+                if key in user_input:
+                    values[key] = user_input[key]
             else:
                 conflicts.append(key)
         return values, conflicts
