@@ -173,6 +173,10 @@ class PumpSteerSensor(RestoreEntity):
         # Thermal Learning is observational and cannot change control output.
         self._thermal_learning_active: bool = False
         self._thermal_learning_reason: str = "not_evaluated"
+        from .forecast import WeatherCache
+
+        self._weather_cache = WeatherCache()
+        self._weather_source = self._cfg().get("weather_entity")
         self._last_outlook: Optional[Any] = None
         self._last_pi_result = None
 
@@ -448,6 +452,7 @@ class PumpSteerSensor(RestoreEntity):
 
     async def async_will_remove_from_hass(self) -> None:
         """Cancel options update listener on unload."""
+        self._weather_cache.clear()
         self._temperature_unloaded = True
         self._clear_input_temperatures()
         async_dispatcher_send(self.hass, self._input_temperature_signal)
@@ -464,6 +469,10 @@ class PumpSteerSensor(RestoreEntity):
     ) -> None:
         """Handle updated options."""
         self._config_entry = entry
+        weather_source = self._cfg().get("weather_entity")
+        if weather_source != self._weather_source:
+            self._weather_cache.clear()
+            self._weather_source = weather_source
         if self._update_in_progress:
             self._options_update_pending = True
             return
@@ -778,6 +787,7 @@ class PumpSteerSensor(RestoreEntity):
                 price_entity_id=price_entity,
                 weather_entity_id=weather_entity,
                 horizon_hours=PRECOOL_LOOKAHEAD,
+                cache=self._weather_cache,
             )
         except Exception as err:
             if self._forecast_available_last is not False:
@@ -1421,6 +1431,7 @@ class PumpSteerSensor(RestoreEntity):
 
         comfort_floor = self._comfort_floor(target, aggressiveness)
         comfort_floor_reached = indoor < comfort_floor
+        self._weather_cache.begin_cycle()
         forecast_temps = await self._forecast_temps()
 
         # Compute ThermalOutlook for preheat gating (block 5b).
@@ -1438,6 +1449,7 @@ class PumpSteerSensor(RestoreEntity):
                     price_entity_id=_cfg_price,
                     weather_entity_id=_cfg_weather,
                     horizon_hours=24,
+                    cache=self._weather_cache,
                 )
                 self._last_outlook = analyze_thermal_outlook(
                     _outlook_points,
@@ -2528,7 +2540,10 @@ class ThermalOutlookSensor(SensorEntity):
     _attr_icon = "mdi:weather-partly-cloudy"
     _attr_should_poll = True
 
-    def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+    def __init__(
+        self, hass: HomeAssistant, config_entry: ConfigEntry, weather_cache=None
+    ) -> None:
+        self._weather_cache = weather_cache
         self.hass = hass
         self._config_entry = config_entry
         self._attr_unique_id = f"{config_entry.entry_id}_thermal_outlook"
@@ -2602,6 +2617,8 @@ class ThermalOutlookSensor(SensorEntity):
                 price_entity_id=price_entity,
                 weather_entity_id=weather_entity,
                 horizon_hours=24,
+                cache=self._weather_cache,
+                diagnostic=True,
             )
             self._outlook = analyze_thermal_outlook(
                 points,
@@ -2623,7 +2640,7 @@ async def async_setup_entry(
     from .savings_sensor import PumpSteerSavingsSensor
 
     sensor = PumpSteerSensor(hass, config_entry)
-    outlook_sensor = ThermalOutlookSensor(hass, config_entry)
+    outlook_sensor = ThermalOutlookSensor(hass, config_entry, sensor._weather_cache)
     async_add_entities(
         [
             sensor,
