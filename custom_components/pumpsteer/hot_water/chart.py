@@ -148,9 +148,17 @@ def build_plan_snapshot(
         "advisory": {
             "block": bool(output.block),
             "extra_hot_water": bool(output.extra_hot_water),
+            # Direct ON/OFF control only; None in the heat pump modes.
+            "heating_requested": _flag(getattr(output, "heating_requested", None)),
             "intent": output.intent,
             "reason": output.reason,
-            "hold_until": _iso(hold_until) if output.block else None,
+            "hold_until": _iso(hold_until)
+            if output.block
+            or (
+                getattr(output, "heating_requested", None) is False
+                and output.intent == "hold"
+            )
+            else None,
         },
     }
 
@@ -334,7 +342,15 @@ def _age_seconds(reported: Any, now: datetime) -> float | None:
     return round(now.timestamp() - reported.timestamp(), 1)
 
 
+def _flag(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
 def _request_kind(published: dict[str, Any]) -> str:
+    heating = published.get("heating_requested")
+    if isinstance(heating, bool):
+        # Direct control: OFF is the decision that needs a request lease.
+        return "heating_on" if heating else "heating_off"
     block = bool(published.get("block"))
     extra = bool(published.get("extra_hot_water"))
     if block and extra:
@@ -535,6 +551,7 @@ def _decision_trace(
             status=output.status,
             block=bool(output.block),
             extra_hot_water=bool(output.extra_hot_water),
+            heating_requested=_flag(getattr(output, "heating_requested", None)),
         )
     # A fallback publishes no control intent; it always allows normal production.
     final_intent = published.get("control_intent") or "normal"
@@ -724,6 +741,7 @@ def build_diagnostics(
                 "kind": _request_kind(published),
                 "block": bool(published.get("block")),
                 "extra_hot_water": bool(published.get("extra_hot_water")),
+                "heating_requested": _flag(published.get("heating_requested")),
                 "valid_until": _text(published.get("valid_until")),
             },
             # No actuator exists: nothing is sent, read back or confirmed.

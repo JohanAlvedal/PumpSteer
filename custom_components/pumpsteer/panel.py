@@ -59,6 +59,7 @@ _ENTITY_MAP: dict[str, tuple[str, str]] = {
     "holiday_end": ("datetime", "_holiday_end"),
     "dhw_block_requested": ("binary_sensor", "_dhw_block_requested"),
     "dhw_extra_requested": ("binary_sensor", "_dhw_extra_requested"),
+    "dhw_heating_requested": ("binary_sensor", "_dhw_heating_requested"),
     "dhw_safety": ("binary_sensor", "_dhw_safety"),
     "dhw_temperature": ("sensor", "_dhw_temperature"),
     "dhw_status": ("sensor", "_dhw_status"),

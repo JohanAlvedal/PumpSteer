@@ -9,6 +9,8 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .const import CONTROL_DIRECT
+
 
 def _round(value: Any, digits: int) -> float | None:
     """Round a finite number; anything unknown stays None, never zero."""
@@ -59,6 +61,9 @@ class HotWaterBinarySensor(_HotWaterEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
+        if self._key == "heating_requested":
+            # Safe state is ON: only an explicit OFF decision turns it off.
+            return self._data.get("heating_requested") is not False
         field = {
             "block_requested": "block",
             "extra_requested": "extra_hot_water",
@@ -71,7 +76,7 @@ class HotWaterBinarySensor(_HotWaterEntity, BinarySensorEntity):
         data = self._data
         if self._key == "safety":
             return {"warnings": data.get("warnings", [])}
-        return {
+        attributes = {
             "reason": data.get("reason"),
             "control_intent": data.get("control_intent"),
             "decision_timestamp": data.get("decision_timestamp"),
@@ -79,6 +84,10 @@ class HotWaterBinarySensor(_HotWaterEntity, BinarySensorEntity):
             "advisory_only": True,
             "physical_state_confirmed": False,
         }
+        if self._key == "heating_requested":
+            # Automations must treat unavailable or unknown as ON as well.
+            attributes["fail_safe_state"] = "on"
+        return attributes
 
 
 class HotWaterSensor(_HotWaterEntity, SensorEntity):
@@ -159,11 +168,16 @@ class HotWaterSensor(_HotWaterEntity, SensorEntity):
 
 
 def binary_entities(coordinator: Any, entry: Any) -> list[HotWaterBinarySensor]:
-    return [
+    entities = [
         HotWaterBinarySensor(coordinator, entry, "block_requested"),
         HotWaterBinarySensor(coordinator, entry, "extra_requested"),
         HotWaterBinarySensor(coordinator, entry, "safety"),
     ]
+    # Only created in direct mode, so a heater can never be wired to a
+    # signal that stays OFF in the heat pump modes.
+    if getattr(coordinator, "control_mode", None) == CONTROL_DIRECT:
+        entities.append(HotWaterBinarySensor(coordinator, entry, "heating_requested"))
+    return entities
 
 
 def sensor_entities(coordinator: Any, entry: Any) -> list[HotWaterSensor]:

@@ -19,7 +19,7 @@ const REQUIRED_SOURCES = ["indoor_temp_entity", "real_outdoor_entity", "electric
 const PICKER_LIMIT = 50;
 const OUTDOOR_MODES = ["sensor", "weather", "weighted"];
 const OUTDOOR_WEIGHT_KEYS = ["outdoor_sensor_weight", "outdoor_weather_weight"];
-const HW_CONTROL_MODES = ["block_only", "block_and_extra"];
+const HW_CONTROL_MODES = ["block_only", "block_and_extra", "direct_on_off"];
 const THEME_KEY = "pumpsteer.theme";
 const THEME_PREFS = ["auto", "light", "dark"];
 
@@ -71,7 +71,10 @@ const TEXT = {
       productionHelp: "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
       controlMode: "Styrläge",
       controlModeHelp: "Bestämmer vilka rådgivande signaler WaterSteer publicerar. Standardläget är dagens beteende.",
-      controlModes: { block_only: "Värmepump – endast blockering", block_and_extra: "Värmepump – blockering och extra varmvatten" },
+      controlModes: { block_only: "Värmepump – endast blockering", block_and_extra: "Värmepump – blockering och extra varmvatten", direct_on_off: "Direkt ON/OFF-styrning (elektrisk varmvattenberedare)" },
+      controlModeDirect: "Direktstyrning: WaterSteer planerar när beredaren ska värma och publicerar signalen ”WaterSteer begär uppvärmning”. Signalen är rådgivande och säkert läge är PÅ: vid fel, avbrott eller om signalen är otillgänglig ska beredaren få ström så att dess egen termostat styr. Det kräver en oberoende watchdog som fungerar utan Home Assistant. Beredarens termostat, överhettningsskydd och hygienfunktioner har alltid företräde. Välj gärna beredarens effektsensor som produktionssignal. Blockering och extra varmvatten är alltid av i detta läge.",
+      heatingOn: "Uppvärmning begärs", heatingOff: "Ingen uppvärmning begärs",
+      advisoryDirect: "Rådgivande läge: signalen är endast en begäran. Otillgänglig signal ska tolkas som PÅ.",
       controlModeWarning: "Varning: WaterSteer kan nu begära extra varmvatten även för planerade billiga laddningar. På många värmepumpar startar extra varmvatten elpatronen, vilket kan kosta mer än det sparar.",
       productionChangeDriven: "Produktionssignalen rapporterar bara vid ändring",
       productionChangeDrivenHelp: "Av (standard): signalen måste rapportera minst varannan timme. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat ”ingen produktion” kan då tillåta blockering medan värmepumpen värmer.",
@@ -512,7 +515,10 @@ const TEXT = {
       productionHelp: "Optional signal showing whether the heat pump is already producing hot water.",
       controlMode: "Control mode",
       controlModeHelp: "Decides which advisory signals WaterSteer publishes. The default is the existing behavior.",
-      controlModes: { block_only: "Heat pump – block only", block_and_extra: "Heat pump – block and extra hot water" },
+      controlModes: { block_only: "Heat pump – block only", block_and_extra: "Heat pump – block and extra hot water", direct_on_off: "Direct ON/OFF control (electric water heater)" },
+      controlModeDirect: "Direct control: WaterSteer plans when the water heater should heat and publishes the “WaterSteer requests heating” signal. The signal is advisory and its safe state is ON: on errors, outages or an unavailable signal the heater must get power so its own thermostat decides. This requires an independent watchdog that works without Home Assistant. The heater's thermostat, overheating protection and hygiene functions always take precedence. Preferably select the heater's power sensor as the production signal. Block and extra hot water are always off in this mode.",
+      heatingOn: "Heating requested", heatingOff: "No heating requested",
+      advisoryDirect: "Advisory mode: the signal is only a request. Treat an unavailable signal as ON.",
       controlModeWarning: "Warning: WaterSteer may now request extra hot water for planned cheap charges too. On many heat pumps extra hot water engages the immersion heater, which can cost more than it saves.",
       productionChangeDriven: "Production signal reports only on change",
       productionChangeDrivenHelp: "Off (default): the signal must report at least every two hours. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck “not producing” value can then allow a block while the heat pump heats.",
@@ -2064,6 +2070,9 @@ class PumpSteerPanel extends HTMLElement {
     const attrs = status.attributes || {};
     const block = this._state("dhw_block_requested")?.state === "on";
     const extra = this._state("dhw_extra_requested")?.state === "on";
+    // Direct control publishes one ON/OFF request; anything but "off" is ON.
+    const direct = attrs.control_mode === "direct_on_off";
+    const heating = this._state("dhw_heating_requested")?.state !== "off";
     const safety = this._state("dhw_safety");
     const temperature = num(this._state("dhw_temperature")?.state);
     const remaining = num(this._state("dhw_remaining")?.state);
@@ -2077,8 +2086,11 @@ class PumpSteerPanel extends HTMLElement {
     return `
         <h2>${esc(stateLabel)}</h2>
         <p>${esc(explanation)}</p>
-        <p><strong>${esc(block ? t.blocked : t.allowed)}</strong> · ${esc(extra ? t.extra : t.noExtra)}</p>
-        <p class="small muted">${esc(t.advisory)}</p>
+        ${direct
+          ? `<p><strong>${esc(heating ? t.heatingOn : t.heatingOff)}</strong></p>
+        <p class="small muted">${esc(t.advisoryDirect)}</p>`
+          : `<p><strong>${esc(block ? t.blocked : t.allowed)}</strong> · ${esc(extra ? t.extra : t.noExtra)}</p>
+        <p class="small muted">${esc(t.advisory)}</p>`}
         <div class="config-group">
           <div>${esc(t.temperature)}: <strong>${temperature === null ? esc(t.unknown) : `${this._fmt(temperature, 1)} °C`}</strong></div>
           <div>${esc(t.next)}: <strong>${esc(next)}</strong></div>
@@ -2123,7 +2135,7 @@ class PumpSteerPanel extends HTMLElement {
     // The warning is text with a symbol, never colour alone.
     const t = this._t.hotWater;
     const mode = this._sourceDraft?.hot_water_control_mode;
-    const note = { block_and_extra: t.controlModeWarning }[mode];
+    const note = { block_and_extra: t.controlModeWarning, direct_on_off: t.controlModeDirect }[mode];
     return note ? `<p class="small source-status warning" role="note" data-hw-mode-note>⚠ ${esc(note)}</p>` : "";
   }
 

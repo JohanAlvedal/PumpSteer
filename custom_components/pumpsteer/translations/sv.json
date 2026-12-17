@@ -18,6 +18,7 @@
     "binary_sensor": {
       "block_requested": { "name": "WaterSteer begär blockering" },
       "extra_requested": { "name": "WaterSteer begär extra varmvatten" },
+      "heating_requested": { "name": "WaterSteer begär uppvärmning" },
       "safety": { "name": "WaterSteer-säkerhet" }
     }
   },
@@ -41,7 +42,7 @@
           "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
           "hot_water_production_change_driven": "Av (standard): signalen måste rapportera minst varannan timme, annars räknas den som otillgänglig. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat 'ingen produktion' kan då tillåta blockering medan värmepumpen värmer.",
           "hot_water_hygiene_entity": "Valfri signal som är på under hygienprogrammet. Okänd signal stoppar blockeringsbegäran.",
-          "hot_water_control_mode": "Värmepump – endast blockering (standard): WaterSteer begär bara blockering av varmvattenproduktionen medan det lönar sig att vänta. Extra varmvatten föreslås som tidigare vid säkerhetsåterhämtning. Värmepump – blockering och extra varmvatten: WaterSteer kan även begära extra varmvatten för planerade billiga laddningar som värmepumpen inte startar själv. Varning: på många värmepumpar startar extra varmvatten elpatronen, vilket kan kosta mer än det sparar.",
+          "hot_water_control_mode": "Värmepump – endast blockering (standard): WaterSteer begär bara blockering av varmvattenproduktionen medan det lönar sig att vänta. Extra varmvatten föreslås som tidigare vid säkerhetsåterhämtning. Värmepump – blockering och extra varmvatten: WaterSteer kan även begära extra varmvatten för planerade billiga laddningar som värmepumpen inte startar själv. Varning: på många värmepumpar startar extra varmvatten elpatronen, vilket kan kosta mer än det sparar. Direkt ON/OFF-styrning: för en vanlig elektrisk varmvattenberedare utan egen smart styrning. WaterSteer planerar när den ska värma och publicerar en separat uppvärmningsbegäran; blockering och extra är alltid av. Säkert läge är PÅ: en otillgänglig begäran ska ge beredaren ström så att dess egen termostat styr, och en oberoende watchdog som fungerar utan Home Assistant krävs. Beredarens termostat, överhettningsskydd och hygienfunktioner har alltid företräde.",
           "outdoor_source_mode": "Egna givare (standard) använder primär- och reservgivaren. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman båda. Varning: med Endast väder och ingen egen utomhusgivare går PumpSteer i säkert läge så fort väderdata saknas, till exempel vid internetavbrott.",
           "outdoor_sensor_weight": "Relativ vikt för de egna utomhusgivarna i viktat läge.",
           "outdoor_weather_weight": "Relativ vikt för vädertemperaturen i viktat läge."
@@ -59,7 +60,8 @@
     "hot_water_control_mode": {
       "options": {
         "block_only": "Värmepump – endast blockering",
-        "block_and_extra": "Värmepump – blockering och extra varmvatten"
+        "block_and_extra": "Värmepump – blockering och extra varmvatten",
+        "direct_on_off": "Direkt ON/OFF-styrning (elektrisk varmvattenberedare)"
       }
     },
     "outdoor_source_mode": {

@@ -93,7 +93,7 @@
           "hot_water_production_entity": "Optional signal showing whether the heat pump already produces hot water.",
           "hot_water_production_change_driven": "Off (default): the signal must report at least every two hours, otherwise it is treated as unavailable. On: an unchanged value is accepted without an age limit. Only turn on if the source integration reliably sets the entity unavailable when communication fails. Availability alone does not guarantee communication health: a source that loses contact without turning unavailable keeps its last value, and a stuck 'not producing' value can then allow a hold while the heat pump heats.",
           "hot_water_hygiene_entity": "Optional on/off signal that is on during the heat pump's hygiene program. An unknown signal prevents blocking.",
-          "hot_water_control_mode": "Heat pump – block only (default): WaterSteer only asks to block hot water production while it is cheaper to wait. Extra hot water is still suggested for safety recovery, as before. Heat pump – block and extra hot water: WaterSteer may also request extra hot water for planned cheap charges that the heat pump does not start on its own. Warning: on many heat pumps extra hot water engages the immersion heater, which can cost more than it saves.",
+          "hot_water_control_mode": "Heat pump – block only (default): WaterSteer only asks to block hot water production while it is cheaper to wait. Extra hot water is still suggested for safety recovery, as before. Heat pump – block and extra hot water: WaterSteer may also request extra hot water for planned cheap charges that the heat pump does not start on its own. Warning: on many heat pumps extra hot water engages the immersion heater, which can cost more than it saves. Direct ON/OFF control: for a plain electric water heater without its own smart control. WaterSteer plans when it should heat and publishes a separate heating request; block and extra are always off. The safe state is ON: an unavailable request must give the heater power so its own thermostat decides, and an independent watchdog that works without Home Assistant is required. The heater's thermostat, overheating protection and hygiene functions always take precedence.",
           "outdoor_source_mode": "Own sensors (default) uses the primary and backup sensors. Weather only uses the current temperature of the weather entity, with own sensors as an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage.",
           "outdoor_sensor_weight": "Relative weight for the own outdoor sensors in weighted mode.",
           "outdoor_weather_weight": "Relative weight for the weather temperature in weighted mode."
@@ -146,6 +146,9 @@
       "extra_requested": {
         "name": "WaterSteer extra hot water requested"
       },
+      "heating_requested": {
+        "name": "WaterSteer requests heating"
+      },
       "safety": {
         "name": "WaterSteer safety"
       }
@@ -162,7 +165,8 @@
     "hot_water_control_mode": {
       "options": {
         "block_only": "Heat pump – block only",
-        "block_and_extra": "Heat pump – block and extra hot water"
+        "block_and_extra": "Heat pump – block and extra hot water",
+        "direct_on_off": "Direct ON/OFF control (electric water heater)"
       }
     }
   }

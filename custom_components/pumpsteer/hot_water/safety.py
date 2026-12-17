@@ -307,6 +307,9 @@ SELF_START_HISTORY = 6
 STALL_RISE_C = 0.2
 MAX_CHARGE_HOURS = 3.0
 CHARGE_INTENTS = frozenset({"heat", "precharge"})
+# Direct control: observed heater power this long at zero while heating is
+# requested means the heater's own thermostat has switched off.
+THERMOSTAT_IDLE_MINUTES = 15.0
 COMFORT_RECOVERY_REASON = "comfort_recovery_requires_heat"
 
 
@@ -337,6 +340,13 @@ class ChargeController:
     * ``assist_planned`` = False never uses extra hot water for price-planned
       charges (only for comfort recovery). A planned charge the heat pump does
       not take is then given up until the plan asks for a new one.
+    * ``direct`` = True supervises a plain water heater that WaterSteer
+      switches itself: there is no self-start, no extra hot water and no
+      stall assist. A charge ends at its target, after ``MAX_CHARGE_HOURS``,
+      or when observed heater power has stayed at zero for
+      ``THERMOSTAT_IDLE_MINUTES`` (the heater's thermostat is satisfied).
+      A missing temperature rise alone never ends it. Start delays are kept
+      apart from the heat pump's.
 
     Only ever extends heating, so it is applied after the safety supervisor.
     """
@@ -349,6 +359,7 @@ class ChargeController:
         self.start_temperature: float | None = None
         self.assist = False
         self.assist_planned = True
+        self.direct = False
         self.planned = True
         self.self_start_history: list[bool] = []
         self.outcome_recorded = False
@@ -358,6 +369,8 @@ class ChargeController:
         self.start_delays: list[float] = []
         self.best_temperature: float | None = None
         self.best_since: float | None = None
+        self.direct_start_delays: list[float] = []
+        self.power_idle_since: float | None = None
 
     @property
     def pump_starts_on_its_own(self) -> bool | None:
@@ -374,6 +387,12 @@ class ChargeController:
     @property
     def start_delay_minutes(self) -> float:
         """Learned time from heating request until the tank starts warming."""
+        if self.direct:
+            # A switched heater starts at once unless its power shows otherwise.
+            if not self.direct_start_delays:
+                return 0.0
+            ordered = sorted(self.direct_start_delays)
+            return ordered[len(ordered) // 2]
         if not self.start_delays:
             return DEFAULT_START_DELAY_MINUTES
         ordered = sorted(self.start_delays)
@@ -444,6 +463,11 @@ class ChargeController:
             intent = self.intent
             reason = "finishing_planned_charge"
 
+        if self.direct:
+            return self._evaluate_direct(
+                now, intent, reason, producing, original_intent, original_reason
+            )
+
         # A production signal (power or on/off) shows the start directly;
         # otherwise a temperature rise is the evidence.
         warmed = producing is True or (
@@ -488,6 +512,37 @@ class ChargeController:
 
         return ChargeResult(intent, reason, self.assist, self.target)
 
+    def _evaluate_direct(
+        self,
+        now: float,
+        intent: str,
+        reason: str,
+        producing: bool | None,
+        original_intent: str,
+        original_reason: str,
+    ) -> ChargeResult:
+        """Supervise a charge of a directly switched water heater."""
+        if producing is True:
+            self.power_idle_since = None
+            if not self.warmed:
+                self.warmed = True
+                if self.heating_requested_since is not None:
+                    minutes = (now - self.heating_requested_since) / 60
+                    if 0 <= minutes <= 120:
+                        self.direct_start_delays = [
+                            *self.direct_start_delays,
+                            minutes,
+                        ][-MAX_START_DELAY_SAMPLES:]
+        elif producing is False:
+            if self.power_idle_since is None:
+                self.power_idle_since = now
+            elif now - self.power_idle_since >= THERMOSTAT_IDLE_MINUTES * 60:
+                return self._give_up(original_intent, original_reason)
+        else:
+            # Unknown power is no evidence either way.
+            self.power_idle_since = None
+        return ChargeResult(intent, reason, False, self.target)
+
     def _give_up(self, intent: str, reason: str) -> ChargeResult:
         self._reset()
         if intent in CHARGE_INTENTS:
@@ -516,6 +571,7 @@ class ChargeController:
         self.assist = False
         self.planned = True
         self.outcome_recorded = False
+        self.power_idle_since = None
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize charge state."""
@@ -535,6 +591,8 @@ class ChargeController:
             "start_delays": self.start_delays,
             "best_temperature": self.best_temperature,
             "best_since": self.best_since,
+            "direct_start_delays": self.direct_start_delays,
+            "power_idle_since": self.power_idle_since,
         }
 
     def restore(self, data: dict[str, Any] | None) -> None:
@@ -566,6 +624,8 @@ class ChargeController:
         self.warmed = data.get("warmed") is True
         self.best_temperature = _optional_float(data.get("best_temperature"))
         self.best_since = _optional_float(data.get("best_since"))
+        self.power_idle_since = _optional_float(data.get("power_idle_since"))
+        self.direct_start_delays = _delays(data.get("direct_start_delays"))
         delays = data.get("start_delays")
         self.start_delays = (
             [
@@ -579,6 +639,20 @@ class ChargeController:
             if isinstance(delays, list)
             else []
         )
+
+
+def _delays(value: Any) -> list[float]:
+    """Return stored start delays, dropping malformed values."""
+    if not isinstance(value, list):
+        return []
+    return [
+        float(item)
+        for item in value
+        if isinstance(item, int | float)
+        and not isinstance(item, bool)
+        and math.isfinite(item)
+        and 0 <= item <= 120
+    ][-MAX_START_DELAY_SAMPLES:]
 
 
 def _optional_float(value: Any) -> float | None:

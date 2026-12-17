@@ -16,7 +16,7 @@ water*.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 MODE_ADVISORY = "advisory"
@@ -61,6 +61,8 @@ class ControlOutput:
     explanation: str
     reason: str
     warnings: tuple[str, ...]
+    # Direct ON/OFF control only; None in the heat pump modes.
+    heating_requested: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,3 +216,93 @@ def _explain(status: str, reason: str, ctx: ExplanationContext) -> str:
     if reason == "external_heating_active":
         return f"Hot water is {temp}; another heat source is already heating."
     return f"Hot water is {temp}; normal operation, nothing to optimize now."
+
+
+# Optimizer results that mean "no heating needed now". Only these, at or above
+# the normal target, and a supervised hold turn a directly controlled water
+# heater OFF. Every other result, including every fail-open, guard, limit and
+# unknown reason, keeps it ON so the heater's own thermostat decides.
+DIRECT_IDLE_REASONS = frozenset(
+    {
+        "precharge_target_already_satisfied",
+        "precharge_wait_too_close_to_comfort",
+        "deficit_too_small_to_start_charge",
+        "hold_guard_too_close_to_comfort",
+        "no_optimized_action_required",
+    }
+)
+
+
+def direct_heating_requested(
+    *,
+    intent: str,
+    reason: str,
+    temperature: float | None,
+    normal_target: float,
+) -> bool:
+    """Decide whether a directly controlled water heater should heat now.
+
+    This is an active planning decision, not an inverted block request:
+    critical recovery, comfort recovery, planned charges and normal operation
+    below the normal target heat, a supervised hold waits for a cheaper period,
+    and a tank at or above the normal target rests. Anything uncertain heats,
+    which hands control back to the heater's own thermostat.
+    """
+    if intent == "hold":
+        return False
+    if (
+        intent == "normal"
+        and temperature is not None
+        and temperature >= normal_target
+        and reason in DIRECT_IDLE_REASONS
+    ):
+        return False
+    return True
+
+
+def apply_direct_control(
+    output: ControlOutput,
+    *,
+    context: ExplanationContext,
+) -> ControlOutput:
+    """Express a final output as one ON/OFF request for a plain water heater.
+
+    Block and extra hot water have no meaning for such a heater and are always
+    off, so two signals never control the same equipment.
+    """
+    heating = direct_heating_requested(
+        intent=output.intent,
+        reason=output.reason,
+        temperature=context.temperature,
+        normal_target=context.normal_target,
+    )
+    return replace(
+        output,
+        block=False,
+        extra_hot_water=False,
+        heating_requested=heating,
+        explanation=_explain_direct(output, heating, context),
+    )
+
+
+def _explain_direct(
+    output: ControlOutput, heating: bool, ctx: ExplanationContext
+) -> str:
+    temp = _fmt(ctx.temperature)
+    if not heating:
+        if output.status == STATUS_HOLDING:
+            return output.explanation
+        return f"Hot water is {temp}; no heating is needed now."
+    if output.status == STATUS_PROTECTING:
+        return (
+            f"Hot water is {temp}; heating is requested until it is back above "
+            f"{_fmt(ctx.comfort_minimum)}."
+        )
+    if output.status in {STATUS_HEATING, STATUS_PREHEATING}:
+        return output.explanation
+    if ctx.temperature is None:
+        return (
+            "The hot water temperature is unavailable; the water heater's own "
+            "thermostat controls heating."
+        )
+    return f"Hot water is {temp}; the water heater's own thermostat controls heating."

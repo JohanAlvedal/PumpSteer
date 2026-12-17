@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## PR #314 WaterSteer direct ON/OFF control
+
+2026-12-17 · `feat/optional-hot-water-optimization`
+
+- New `hot_water_control_mode` value `direct_on_off` for plain electric water heaters. The existing optimization chain is reused unchanged; `decision.apply_direct_control` turns the final supervised intent into `heating_requested` (active decision, not an inverted block). Block and extra are always off in this mode.
+- Fail-safe is ON: fallback, expiry, revoke, errors and every guard or limit reason request heating; only a hold or an idle optimizer reason at or above the normal target turns it off. The lease and the 12 h hold limit apply to OFF.
+- `binary_sensor.pumpsteer_dhw_heating_requested` is created only in direct mode (attribute `fail_safe_state: on`) and its registry entry is removed when leaving the mode. Panel: mode option with watchdog/thermostat note, status card shows the heating request.
+- `ChargeController.direct`: no self-start/assist, ends at target, 3 h, or 15 min of observed zero heater power; temperature rise alone is not evidence. New persisted keys `direct_start_delays` and `power_idle_since` (old storage restores to empty). Observed production does not cancel a direct hold.
+- Tests: new `tests/test_dhw_direct_control.py`, direct cases in `tests/test_dhw_frontend_control_mode.py`. Not yet tested with a real water heater or in a real Home Assistant installation.
+
 ## PR #314 WaterSteer control modes: block only and block + extra hot water
 
 2026-12-17 · `feat/optional-hot-water-optimization`

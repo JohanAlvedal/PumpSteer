@@ -465,6 +465,37 @@ immersion heater. Missing or unknown values mean block only. Changing the mode
 restarts the module; learning and safety storage are kept. Proactive extra hot
 water before the heat pump's own start temperature is not part of this mode.
 
+### Why direct ON/OFF control is a separate decision with ON as its safe state (2026-12-17)
+
+**Decision:** *Direct ON/OFF control* (`direct_on_off`) serves plain electric
+water heaters. It reuses the whole optimization chain (thermal model,
+learning, demand forecast, price plan, horizon optimizer, shadow veto, safety
+supervisor, request lease) and translates the final supervised intent into
+`binary_sensor.pumpsteer_dhw_heating_requested`. It is not an inverted block:
+critical and comfort recovery, planned charges and normal operation below the
+normal target request heating; a supervised hold and a tank at or above the
+normal target with an optimizer "nothing needed" reason request a pause. Every
+other reason, including every fail-open, guard, hold limit and unknown reason,
+requests heating so that the heater's own thermostat decides. Fallback,
+expiry, revoke and errors therefore publish ON, the 90-second lease applies to
+OFF decisions, and the 12-hour absolute hold limit applies to an OFF hold.
+
+Block and extra hot water are always off in this mode, and the heating entity
+exists only in this mode, so a heater can never be wired to a signal that
+stays off. Leaving the mode removes its registry entry, because an orphaned
+unavailable entity would have to be read as ON.
+
+In direct mode the charge supervision has no self-start learning, no extra hot
+water assist and no stall assist. A charge ends at its target, after 3 hours,
+or when the observed heater power has stayed at zero for 15 minutes. A missing
+temperature rise alone is never treated as proof that the thermostat has
+switched off. Start delays measured from heater power are stored apart from
+the heat pump's. Observed production does not cancel a hold in this mode; it
+still does in the heat pump modes, where a running heat pump cycle is never
+interrupted. The heater's thermostat, overheating protection, hygiene
+functions and an independent watchdog that works without Home Assistant
+remain required and are documented in the README.
+
 ---
 
 ## Outdoor Temperature Source

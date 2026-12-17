@@ -298,6 +298,7 @@ A dashboard view for the Nord Pool price sensors created by `nordpool.yaml`.
 |---|---|
 | `binary_sensor.pumpsteer_dhw_block_requested` | On requests blocking; off allows normal production. It does not confirm physical state. |
 | `binary_sensor.pumpsteer_dhw_extra_requested` | Advisory extra hot water request; never an automatic action. |
+| `binary_sensor.pumpsteer_dhw_heating_requested` | Direct ON/OFF control mode only. On requests heating of a plain electric water heater; off is a planned pause. Unavailable or unknown must be treated as on. It does not confirm physical state. |
 | `binary_sensor.pumpsteer_dhw_safety` | On when a safety warning or input fallback is active. |
 
 ### Numbers

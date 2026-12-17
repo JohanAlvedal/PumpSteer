@@ -67,6 +67,36 @@ for (const mode of MODES) {
   panel._sourceDraft.hot_water_control_mode = mode;
   assert.equal(panel._sourceClientErrors().hot_water_control_mode, undefined);
 }
+const sv = process.argv[3] === "sv";
+panel._sourceDraft.hot_water_control_mode = "direct_on_off";
+page = html();
+assert.match(page, /<option value="direct_on_off" selected>/);
+assert.match(page, sv ? /oberoende watchdog/ : /independent watchdog/);
+assert.match(page, sv ? /överhettningsskydd/ : /overheating protection/);
+
+// Status card: direct mode shows one heating request, never block/extra.
+panel._entries[0].entities = {
+  dhw_status: "sensor.status", dhw_heating_requested: "binary_sensor.heat",
+  dhw_block_requested: "binary_sensor.block", dhw_extra_requested: "binary_sensor.extra",
+};
+const states = (heat) => ({
+  "sensor.status": { state: "holding", attributes: { control_mode: "direct_on_off", reason: "safe_to_hold_for_price_plan" } },
+  "binary_sensor.block": { state: "off", attributes: {} },
+  "binary_sensor.extra": { state: "off", attributes: {} },
+  ...(heat === undefined ? {} : { "binary_sensor.heat": { state: heat, attributes: {} } }),
+});
+const t = panel._t.hotWater;
+panel._hass.states = states("off");
+let card = panel._hotWaterStatus();
+assert.ok(card.includes(t.heatingOff));
+assert.ok(!card.includes(t.blocked) && !card.includes(t.allowed));
+for (const value of ["on", "unavailable", undefined]) {
+  panel._hass.states = states(value);
+  assert.ok(panel._hotWaterStatus().includes(t.heatingOn), String(value));
+}
+panel._hass.states = { ...states("off"), "sensor.status": { state: "holding", attributes: { control_mode: "block_only" } } };
+card = panel._hotWaterStatus();
+assert.ok(card.includes(t.allowed) && !card.includes(t.heatingOff));
 console.log("ok");
 """
 

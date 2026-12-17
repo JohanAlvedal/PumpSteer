@@ -25,7 +25,10 @@ CONTROL_BLOCK_ONLY = "block_only"
 # Also requests extra hot water for price-planned charges the heat pump does
 # not take on its own. Extra hot water can engage an immersion heater.
 CONTROL_BLOCK_AND_EXTRA = "block_and_extra"
-CONTROL_MODES = (CONTROL_BLOCK_ONLY, CONTROL_BLOCK_AND_EXTRA)
+# Plans when a plain electric water heater without its own smart control
+# should heat. Its safe state is ON: the heater's own thermostat decides.
+CONTROL_DIRECT = "direct_on_off"
+CONTROL_MODES = (CONTROL_BLOCK_ONLY, CONTROL_BLOCK_AND_EXTRA, CONTROL_DIRECT)
 
 
 def control_mode(config: dict) -> str:

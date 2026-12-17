@@ -22,6 +22,7 @@ from .capability_model import estimate_safe_margin
 from .chart import build_diagnostics, build_plan_snapshot
 from .const import (
     CONTROL_BLOCK_AND_EXTRA,
+    CONTROL_DIRECT,
     MAX_TEMPERATURE_C,
     MIN_TEMPERATURE_C,
     HYGIENE_ENTITY,
@@ -39,7 +40,12 @@ from .controller import (
     apply_thermal_confidence_guard,
     classify_dhw_temperature,
 )
-from .decision import MODE_ADVISORY, ExplanationContext, arbitrate
+from .decision import (
+    MODE_ADVISORY,
+    ExplanationContext,
+    apply_direct_control,
+    arbitrate,
+)
 from .demand_predictor import DhwDemandPredictor
 from .horizon_optimizer import optimize_horizon
 from .price_planner import plan_price_window
@@ -299,6 +305,7 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Price-planned extra hot water can engage an immersion heater, so it
         # is only requested when the user chose that mode.
         self.charge.assist_planned = self.control_mode == CONTROL_BLOCK_AND_EXTRA
+        self.charge.direct = self.control_mode == CONTROL_DIRECT
         self._thermal_store = Store(
             hass, STORAGE_VERSION, f"pumpsteer.{entry.entry_id}.dhw_thermal"
         )
@@ -433,9 +440,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self._active:
             data = _fallback("module_stopped")
             discarded = "module_stopped"
-        requested = bool(data.get("block") or data.get("extra_hot_water"))
+        data = self._direct_defaults(data)
+        requested, holding = self._lease_needed(data)
         duration = REQUEST_VALIDITY_SECONDS
-        if data.get("block") and self.safety.hold_since is not None:
+        if holding and self.safety.hold_since is not None:
             duration = min(
                 duration,
                 self.safety.hold_since
@@ -443,7 +451,9 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 - now.timestamp(),
             )
             if duration <= 0:
-                data = _fallback("absolute_hold_duration_reached")
+                data = self._direct_defaults(
+                    _fallback("absolute_hold_duration_reached")
+                )
                 requested = False
                 discarded = "absolute_hold_duration_reached"
         result = {
@@ -469,6 +479,37 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.diagnostics.get("decision_stage") if self.diagnostics else None
         )
         return result
+
+    def _direct_defaults(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Give every published result its direct-control fail-safe.
+
+        In direct mode anything without an explicit OFF decision, including
+        every fallback, expiry and revoke, requests heating, so the water
+        heater's own thermostat decides. Block and extra are always off.
+        """
+        if self.control_mode != CONTROL_DIRECT:
+            return data
+        result = {**data, "block": False, "extra_hot_water": False}
+        result["heating_requested"] = data.get("heating_requested") is not False
+        if data.get("status") == "fallback":
+            result["explanation"] = (
+                "Hot water optimization is paused; the water heater's own "
+                "thermostat controls heating."
+            )
+        return result
+
+    def _lease_needed(self, data: dict[str, Any]) -> tuple[bool, bool]:
+        """Return whether the result is a bounded request, and a hold.
+
+        Heat pump modes lease block and extra requests. Direct control leases
+        OFF decisions instead, because ON is its safe state.
+        """
+        if self.control_mode == CONTROL_DIRECT:
+            off = data.get("heating_requested") is False
+            return off, off and data.get("control_intent") == "hold"
+        return bool(data.get("block") or data.get("extra_hot_water")), bool(
+            data.get("block")
+        )
 
     def _record_diagnostics(
         self,
@@ -843,7 +884,13 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             horizon = replace(
                 horizon, intent="normal", reason="production_signal_unavailable"
             )
-        elif producing is True and horizon.intent == "hold":
+        elif (
+            producing is True
+            and horizon.intent == "hold"
+            and self.control_mode != CONTROL_DIRECT
+        ):
+            # A heat pump cycle in progress is never interrupted. A directly
+            # switched heater is meant to be switched off by the plan.
             horizon = replace(horizon, intent="normal", reason="production_active")
         elif now.timestamp() < self._startup_block_until and horizon.intent == "hold":
             horizon = replace(horizon, intent="normal", reason="startup_verification")
@@ -884,6 +931,21 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if hold_reset:
             self.safety.hold_since = None
             self.safety.hold_counted_since = None
+        context = ExplanationContext(
+            temperature=temperature,
+            absolute_minimum=thresholds.absolute_minimum,
+            comfort_minimum=thresholds.comfort_minimum,
+            normal_target=thresholds.normal_target,
+            hold_minutes=supervised.hold_minutes,
+            max_hold_hours=self.safety.max_hold_hours,
+            next_charge=(
+                plan.next_charge.astimezone(now_local.tzinfo)
+                if plan.next_charge
+                else None
+            ),
+            thermal_confidence=thermal.loss_confidence,
+            minimum_confidence=_MIN_CONFIDENCE,
+        )
         output = arbitrate(
             heating_assist=charge.assist,
             mode=MODE_ADVISORY,
@@ -892,22 +954,10 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             warnings=supervised.warnings,
             external_heating_active=False,
             optimization_ready=thermal.loss_confidence >= _MIN_CONFIDENCE,
-            context=ExplanationContext(
-                temperature=temperature,
-                absolute_minimum=thresholds.absolute_minimum,
-                comfort_minimum=thresholds.comfort_minimum,
-                normal_target=thresholds.normal_target,
-                hold_minutes=supervised.hold_minutes,
-                max_hold_hours=self.safety.max_hold_hours,
-                next_charge=(
-                    plan.next_charge.astimezone(now_local.tzinfo)
-                    if plan.next_charge
-                    else None
-                ),
-                thermal_confidence=thermal.loss_confidence,
-                minimum_confidence=_MIN_CONFIDENCE,
-            ),
+            context=context,
         )
+        if self.control_mode == CONTROL_DIRECT:
+            output = apply_direct_control(output, context=context)
         try:
             # Deep copies taken before the storage awaits below, so a
             # concurrent revoke or update cannot change this cycle's state.
@@ -969,6 +1019,8 @@ class HotWaterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "estimated_saving_percent": shadow.saving_percent if shadow else None,
             "control_intent": output.intent,
             "control_mode": self.control_mode,
+            # Direct ON/OFF control only; None in the heat pump modes.
+            "heating_requested": output.heating_requested,
             "production_active": producing,
             "hygiene_status": hygiene_status,
             "heat_pump_starts_on_its_own": self.charge.pump_starts_on_its_own,

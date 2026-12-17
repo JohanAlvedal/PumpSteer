@@ -83,6 +83,27 @@ untrusted configured signal prevents blocking. Without that signal, PumpSteer
 cannot verify the hygiene program's state; the advisory request must not be
 treated as safe physical control without an independently verified override.
 
+**Direct ON/OFF control (electric water heater).** For a plain electric water
+heater without its own smart control, choose the WaterSteer control mode
+*Direct ON/OFF control*. WaterSteer then plans when the heater should heat,
+from the tank temperature, the learned thermal model, the expected use and the
+electricity price, and publishes `binary_sensor.pumpsteer_dhw_heating_requested`.
+Block and extra hot water are always off in this mode, and the heating entity
+exists only in this mode. The signal is advisory, and its safe state is **on**:
+every fallback, expiry, reload or error requests heating so that the heater's
+own thermostat decides. Before acting on it:
+
+- Treat `unavailable` or `unknown` as **on**, the opposite of the block request.
+- Wire the heater so that it gets power without Home Assistant, for example
+  with an independent watchdog relay that falls back to **on** when the
+  request stops being refreshed. A normally closed contact alone is not enough.
+- Keep the heater's own thermostat, overheating protection, hygiene program and
+  other independent safety functions in charge at all times. WaterSteer cannot
+  switch them on or off and does not provide legionella protection.
+- Prefer the heater's power sensor as the production signal. A charge then ends
+  when the power has stayed at zero for 15 minutes; a missing temperature rise
+  alone is never taken as proof that the thermostat has switched off.
+
 The reused calculation code and its GPL-3.0 provenance are documented in
 [`hot_water/NOTICE.md`](custom_components/pumpsteer/hot_water/NOTICE.md).
 

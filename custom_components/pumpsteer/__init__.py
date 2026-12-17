@@ -87,6 +87,31 @@ async def _async_stop_hot_water(runtime: dict[str, Any]) -> bool:
     return removed
 
 
+def _remove_unused_heating_entity(
+    hass: HomeAssistant, entry: ConfigEntry, mode: str
+) -> None:
+    """Drop the direct-control entity after leaving direct mode.
+
+    Otherwise Home Assistant keeps it as an unavailable entity, which a
+    heater automation must read as ON.
+    """
+    from .hot_water.const import CONTROL_DIRECT
+
+    if mode == CONTROL_DIRECT:
+        return
+    try:
+        from homeassistant.helpers import entity_registry as er
+
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{entry.entry_id}_dhw_heating_requested"
+        )
+        if entity_id:
+            registry.async_remove(entity_id)
+    except Exception:
+        _LOGGER.debug("Unused WaterSteer heating entity not removed", exc_info=True)
+
+
 async def _async_start_hot_water(
     hass: HomeAssistant, entry: ConfigEntry, runtime: dict[str, Any]
 ) -> None:
@@ -94,6 +119,7 @@ async def _async_start_hot_water(
 
     coordinator = HotWaterCoordinator(hass, entry)
     runtime["hot_water"] = coordinator
+    _remove_unused_heating_entity(hass, entry, coordinator.control_mode)
     try:
         await coordinator.async_initialize()
         if runtime.get("unloading"):
