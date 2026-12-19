@@ -68,6 +68,11 @@ approved. This entry summarizes everything since the last stable release
 - Relay Guard keeps valid writes across report-clock-only updates
   ([#312](https://github.com/JohanAlvedal/PumpSteer/pull/312)).
 - WaterSteer learning is kept across Home Assistant restarts.
+- The Home Assistant setup and options dialogs are fully translated into
+  Swedish (`sv`); labels for the weather entity and tomorrow's price sensor
+  and two error messages were missing in all languages.
+- The Lovelace example in `other/` no longer refers to entities that are not
+  created.
 
 ### Documentation
 - New [WaterSteer guide](WATERSTEER); README, Installation, Configuration,

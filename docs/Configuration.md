@@ -130,7 +130,7 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** to access 
 | **Hot water production signal** | Optional binary or power entity indicating whether the heat pump is already producing hot water. | None |
 | **Production signal reports only on change** | Off (default): the production signal must report at least every two hours. On: an unchanged value is accepted without an age limit; only for sources that reliably turn unavailable when communication fails. | Off |
 | **Heat pump hygiene program signal** | Optional on/off entity that is on during the heat pump's hygiene cycle. An active or unreliable configured signal prevents blocking. | None |
-| **WaterSteer control mode** | *Heat pump – block only* publishes block requests, plus extra hot water for safety recovery as before. *Heat pump – block and extra hot water* also requests extra hot water for planned cheap charges the heat pump does not start on its own; on many heat pumps this engages the immersion heater. Changing the mode restarts WaterSteer; learning data is kept. *Direct ON/OFF control* plans heating of a plain electric water heater through `binary_sensor.pumpsteer_dhw_heating_requested` (safe state on, independent watchdog required; see the README). | Heat pump – block only |
+| **WaterSteer control mode** | *Heat pump – block only* publishes block requests, plus extra hot water for safety recovery as before. *Heat pump – block and extra hot water* also requests extra hot water for planned cheap charges the heat pump does not start on its own; on many heat pumps this engages the immersion heater. Changing the mode restarts WaterSteer; learning data is kept. *Direct ON/OFF control* plans heating of a plain electric water heater through `binary_sensor.pumpsteer_dhw_heating_requested` (safe state on, independent watchdog required; see the [WaterSteer guide](WATERSTEER#control-modes)). | Heat pump – block only |
 
 {: .warning }
 WaterSteer is experimental and advisory only (Ghost Mode). Read the
@@ -199,6 +199,15 @@ unchanged.
 |---|---|
 | Higher | Summer mode activates later (more heating in spring/autumn) |
 | Lower | Summer mode activates earlier |
+
+{: .note }
+17 °C is the **initial value** of the number entity when it is first created; after
+that the entity keeps the value you set. The controller has a separate **fallback** of
+18 °C (`DEFAULT_SUMMER_THRESHOLD` in `settings.py`), used only when the entity value
+cannot be read. The Thermal Outlook sensor reads the threshold from the integration
+options and otherwise uses the same 18 °C fallback, so it does not follow the entity
+value. The difference is known and kept unchanged for 2.4.0; it is listed in the
+[Roadmap](ROADMAP).
 
 ---
 

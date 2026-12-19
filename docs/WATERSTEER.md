@@ -63,6 +63,13 @@ The same information is shown in the PumpSteer panel on the **WaterSteer** tab
 and under **Settings → WaterSteer**. It is information only: it adds no
 confirmation step, and it does not replace the safety logic described below.
 
+Nothing on this page is a guarantee of safe physical operation, and nothing
+here is an instruction for electrical installation. Requirements such as "use an
+independent watchdog" describe what a safe setup must achieve, not how to wire
+it. Any electrical work on a heat pump, water heater, relay or contactor must
+be designed and carried out by a qualified person according to local
+regulations and the manufacturer's instructions.
+
 ## Ghost Mode: advisory control only
 
 In this release WaterSteer always runs in advisory mode, here called
@@ -96,7 +103,16 @@ automation and its wiring are your responsibility. It must:
 - use an independent physical timeout or watchdog. A Home Assistant
   automation cannot release a relay if Home Assistant itself stops;
 - never assume that the heat pump really stopped or started because the
-  request changed.
+  request changed;
+- handle an entity that is **removed, missing or unavailable**. WaterSteer
+  removes its entities when it is disabled, and removes
+  `binary_sensor.pumpsteer_dhw_heating_requested` when you leave *Direct
+  ON/OFF control*. The automation, and the equipment it controls, must then
+  return to a safe state by itself. Removing an entity does **not** guarantee
+  that an external automation or physical equipment goes back to the right
+  state: a relay or switch keeps its last position until something changes it.
+  Check and adjust your automations before you change control mode or disable
+  WaterSteer.
 
 ### Validity of a control request
 
@@ -171,10 +187,12 @@ hygiene. Configurable limits are planned for a later release.
 **Direct ON/OFF control:** the heating request's safe state is **on**. Every
 fallback, expiry, reload, error, guard and hold limit requests heating so
 that the heater's own thermostat decides. Automations must treat
-`unavailable` and `unknown` as **on**. Wire the heater so that it gets power
-without Home Assistant, for example through an independent watchdog relay
-that falls back to on. The heater's thermostat, overheating protection and
-hygiene functions must stay in charge. Prefer the heater's power sensor as
+`unavailable` and `unknown` as **on**, and so must the installation as a whole:
+the heater needs a way to get power when Home Assistant or the automation
+stops, for example an independent watchdog that falls back to on. How that is
+achieved electrically is outside PumpSteer and must be designed by a qualified
+person. The heater's thermostat, overheating protection and hygiene functions
+must stay in charge. Prefer the heater's power sensor as
 production signal: a charge then ends at its target, after 3 hours, or after
 15 minutes of zero power. A missing temperature rise alone is never taken as
 proof that the thermostat has switched off.
@@ -226,6 +244,13 @@ comfort minimum), the sensor, price, hygiene and production checks, the
 therefore show a cheap window while the published request still says
 *normal production allowed*. `decision_stage` and Settings → Debug show
 which step decided.
+
+The opposite also happens. In real field testing, the plan showed a favorable
+charging window while WaterSteer kept requesting a block, because the hot
+water temperature was still high enough to wait. This is not automatically a
+fault in the control logic: the chart shows a **planning opportunity**, and
+the final control request is decided separately from the current
+temperature, the limits, the forecast and the safety checks.
 
 ## Learning
 
@@ -331,7 +356,9 @@ A signal that reports regularly avoids this.
 - **Changing the tank sensor:** learning starts over for the new sensor, and
   a 12-hour hold lockout applies when older stored data existed.
 - **Leaving direct ON/OFF mode** removes the heating request entity, so an
-  automation cannot be left reading an orphaned unavailable signal.
+  automation cannot be left reading an orphaned unavailable signal. Your
+  automation must handle the missing entity (see
+  [Responsibility of external automations](#responsibility-of-external-automations)).
 
 ## Troubleshooting
 

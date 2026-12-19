@@ -80,7 +80,8 @@ learning, confidence and the known limitations.
 > not be regarded as an independent safety system. Ghost Mode means that
 > WaterSteer does not perform any physical control itself; external Home
 > Assistant automations can still act on its advisory signals and thereby
-> affect the heat pump physically.
+> affect the heat pump physically. This information is not a guarantee of safe
+> physical operation and not an instruction for electrical installation.
 
 > ⚠️ **Säkerhet och ansvar.** WaterSteer är en experimentell funktion för
 > varmvattenoptimering. Fel i mjukvara, hårdvara, temperaturgivare,
@@ -92,7 +93,8 @@ learning, confidence and the known limitations.
 > ansvar och får inte betraktas som ett självständigt säkerhetssystem. Ghost
 > Mode innebär att WaterSteer inte själv utför fysisk styrning; externa Home
 > Assistant-automationer kan dock agera på de rådgivande signalerna och därmed
-> påverka värmepumpen fysiskt.
+> påverka värmepumpen fysiskt. Informationen är ingen garanti för säker fysisk
+> drift och ingen instruktion för elektrisk inkoppling.
 
 The reused calculation code and its GPL-3.0 provenance are documented in
 [`hot_water/NOTICE.md`](custom_components/pumpsteer/hot_water/NOTICE.md).

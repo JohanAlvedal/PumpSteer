@@ -189,6 +189,9 @@ a hardware requirement.
 
 ### Configuration and UX improvements
 
+- Align the summer threshold: the number entity starts at 17 °C, the controller
+  fallback (`DEFAULT_SUMMER_THRESHOLD`) is 18 °C, and Thermal Outlook does not read the
+  entity value. Unchanged in 2.4.0 by decision.
 - Continue simplifying user-facing option labels and descriptions
 - Keep advanced constants out of the normal UI unless they have a clear user benefit
 - Improve diagnostics before adding new tuning controls

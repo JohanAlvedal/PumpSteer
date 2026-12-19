@@ -8,7 +8,9 @@
 - Docs: new `docs/WATERSTEER.md`; README, index, Installation, Configuration, Dashboard, Troubleshooting, Architecture, Roadmap, Changelog (2.4.0 draft) and Decisions (safety information, adaptive learning principles with a status review) updated against `develop`.
 - No change to control logic, WaterSteer decisions, safety limits, entity IDs, storage keys or learning data. Version still `2.3.1-beta.4`; no tag or release.
 - Open findings reported to the owner: `hacs.json` minimum 2024.4.0 vs code needing 2024.11; incomplete `translations/sv.json` (Swedish setup/options dialog mostly English) next to an unused `se.json`; `DEFAULT_SUMMER_THRESHOLD` 18 vs entity default 17; Lovelace example entities not created by `packages.yaml`; panel screenshots in docs missing.
-- Next decision: owner review of the PR before merge into `develop`; release approval for 2.4.0.
+- Owner review follow-up (same PR): Home Assistant minimum raised to 2026.1.0 in `hacs.json` and docs (all 45 modules import against homeassistant 2026.1.0; used APIs present); `sv.json` completed from `se.json` (existing values identical and kept), missing weather/tomorrow-price labels and `invalid_domain`/`unknown` errors added in sv/en/strings, `tests/test_translations.py` builds the real dialog schemas; `se.json` left unchanged (removal proposed after 2.4.0); Lovelace example fixed; summer threshold initial value vs fallback documented and added to the roadmap; WaterSteer guide extended (field-test price window, removed entities, no guarantee/no wiring instruction).
+- Found while documenting: Thermal Outlook reads `summer_threshold` only from options (fallback 18 °C), not from the number entity. Reported, not changed.
+- Next decision: owner's final approval before merge into `develop`; release approval for 2.4.0.
 
 ## WaterSteer stage 1: separate settings (PR #317)
 
