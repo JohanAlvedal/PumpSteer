@@ -1,5 +1,42 @@
 # PumpSteer – arbetsstatus
 
+## Valid temperature reports and restart stability — follow-up to PR #322
+
+2026-12-19 · `fix/valid-temperature-reports` (PR against `develop`)
+
+- The reported four 27-second dropouts align with the configured three-minute
+  Ohmigo cadence. A simulation of the user's 3:1 source weighting reproduces
+  the failure with a valid 0.12 °C aggregate change during the number write.
+  The actual contributing source at the reported timestamps is not proven.
+- Audit of both #322 commits and temperature/Relay Guard changes #279/#280,
+  weighted indoor #299 and backup outdoor #300 found that a numeric mismatch
+  and a genuinely invalid source were treated identically. Ten new cases
+  failed before the fix, including repeated preheat/price dropouts.
+- Refresh the qualified input snapshot after price/forecast awaits; do not
+  use old data in comfort-floor or price decisions. During dispatch retain
+  the 0.1 °C threshold for stale-command authorization, but preserve mode,
+  numeric output, price attributes and regulator memory on valid drift.
+  Report `updated_during_dispatch` and an unverified receiver. Real
+  invalidation remains sticky even after drift, and no interrupted command
+  can obtain a new grant. No changes to Ohmigo/Relay Guard code, output
+  intervals, failback, comfort limits, price policy or PI gains.
+- Review also reproduced a 1.0 °C restart kick with optional Kd=2 and a
+  restored integral. Owner approved the targeted correction: establish the
+  derivative baseline on the first qualified step after restore, retaining
+  all normal derivative behavior. Default Kd=0 is unaffected.
+- Verified 1,431 offline tests, Ruff 0.15.8 lint/format, Node syntax and panel
+  render checks, version validation, and 720 identical stable-input control
+  cycles before #322, after #322 and with the numeric-report fix (all five
+  exercised operating modes; PI integral and both ramps identical).
+- Seven scenarios passed in isolated real Home Assistant Core 2026.10.1:
+  full 60-second startup delay, service failure, genuine source loss,
+  valid report during awaited number write, no stale ACTIVE grant and
+  clean-write recovery. Synthetic services and sources only; physical
+  receiver behavior and the actual installation remain unverified.
+- No version bump, production deployment or release. Verify GitHub CI matrix,
+  then owner approval for merge and a separate installation/restart test
+  before any 2.4.0 release.
+
 ## Startup and temperature-input stability regression
 
 2026-12-19 · `fix/startup-temperature-stability` (PR against `develop`)

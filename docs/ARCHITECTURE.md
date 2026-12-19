@@ -326,10 +326,20 @@ without sending a control output. It then uses qualified current non-restored
 temperature readings, retrying every 15 seconds until both inputs are available.
 Reloading PumpSteer while HA is running does not impose this delay.
 
-During calculation, changes of at most 0.1 °C in the same qualified source mix
-do not cause Safe Mode. The snapshot is refreshed before the control decision;
-output validation still rejects invalid sources, source changes and larger
-deviations. The Relay Guard's separate Active permission checks are unchanged.
+After asynchronous price/forecast preparation, valid readings from the same
+source mix refresh the snapshot before the control decision. Numeric movement
+alone is not a missing or invalid input, regardless of magnitude; all existing
+source qualification and control limits still apply.
+
+Once a control value has been calculated, physical output validation remains
+strict: a deviation greater than 0.1 °C invalidates pending writes for that
+cycle, but it does not invalidate the completed calculation. The published
+virtual temperature, mode and price category remain available. The status
+reports `temperature_input_status: updated_during_dispatch` and
+`receiver_state: unverified`; the next regular calculation uses live values.
+Invalidated commands cannot revive, and a real source loss observed after
+numeric drift still enters Safe Mode. The separate Relay Guard Active
+permission policy and service intervals are unchanged.
 
 When required control input is missing or invalid:
 
@@ -349,6 +359,9 @@ When required control input is missing or invalid:
   Extra restore data persists the PI integral, preheat ramp and last aggressiveness
   as well as brake history. A matching last regular snapshot can recover legacy
   diagnostic values when upgrading, but missing history cannot be reconstructed.
+  The first derivative step after restoring the integral uses the new error
+  as its baseline; an unknown previous error cannot create a restart kick.
+  Subsequent derivative steps use the existing gain and actual error changes.
 - `status` contains the specific failure reason. The independent
   `sensor.pumpsteer_controller_status` publishes `starting`, `safe_mode`,
   `error` or the regular operating mode even if the numeric output is unavailable.
