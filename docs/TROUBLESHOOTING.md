@@ -286,6 +286,10 @@ fresh install shows no savings bars during the first hour.
 
 ## Hot water is not optimising
 
+See also the [WaterSteer guide](WATERSTEER), in particular
+[Missing, old or unavailable data](WATERSTEER#missing-old-or-unavailable-data).
+If no hygiene signal reports for two hours, blocking stops by design.
+
 Open **Settings → Debug** in the PumpSteer sidebar. With hot water enabled,
 the hot water section shows the published decision, the stage that decided
 it, the full decision chain and why optimisation is not happening. Check
@@ -396,7 +400,8 @@ value. An integration reload while HA is running applies no report-time
 requirement: the source entities are already live.
 A report dated after the current time (clock moved backwards) is always rejected
 until the clock passes it.
-This requires Home Assistant 2024.4 or later, matching the minimum version in `hacs.json`.
+The `last_reported` timestamp exists from Home Assistant 2024.4; PumpSteer as a
+whole requires 2024.11 or later (see [Installation](INSTALLATION#requirements)).
 Missing timestamp metadata cannot qualify during the startup window. This is a
 HA-report barrier, **not proof of a fresh physical measurement**; a source may
 republish cache, and after the window an unmarked cached value is accepted.

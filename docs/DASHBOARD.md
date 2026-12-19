@@ -30,115 +30,33 @@ instead of `number.pumpsteer_brake_ramp_time`).
 
 ## Built-in sidebar panel
 
-### Guided settings and Diagnostics
-
-The panel's main menu is **PumpSteer | WaterSteer | Settings**, with Settings
-always right-most. Settings has two sub-tabs, **Sensors & Connections** and
-**Debug**. The built-in panel offers an admin-only
-**Settings → Sensors & Connections** page for the existing integration options:
-
-- Temperature and weighted indoor sources (up to three), outdoor temperature
-- Current/tomorrow electricity prices, weather forecast
-- Notification service, level and repeat cooldown
-- Ohmigo number output, optional physical relay and push interval
-- Generic Output System service, YAML/Jinja payload and send interval
-- Savings estimate coefficient and sidebar-panel visibility
-
-Sensor dropdowns only suggest entities whose domain and attributes match the
-requested use: real temperature sensors, recognized electricity price sources,
-weather entities, numbers or switches. Existing selections that are no longer
-compatible remain visible for correction. A green check reports an identified
-compatible source; yellow indicates unavailable/incomplete data or settings
-requiring manual review, while red indicates a configuration error. **A price
-sensor's green check does not guarantee its day-long slot/timestamp integrity**:
-the controller validates live price lists separately on every control cycle.
-
-Settings are saved through administrator-only WebSocket actions, reusing
-Home Assistant config-entry options. Writes use an explicit field allowlist and
-detect stale edits, and preserve unrelated options including future backup
-outdoor sensor settings. No changes are made to `settings.py` or to the
-controller. The existing native OptionsFlow remains available.
-
-The **Settings → Debug** page is read-only and available to every panel user. It displays the selected
-PumpSteer entity's state, operating mode, input temperatures, price/braking
-data, available Thermal Learning diagnostics and expandable raw attributes.
-
-The **Download debug data** button on that page saves a timestamped
-`pumpsteer-debug-*.json` file locally in the user's browser. The file is
-designed for GitHub issues or AI-assisted troubleshooting and includes a
-bounded, selected snapshot of control attributes, pricing-slot samples,
-thermal predictions, weighted sensor health, output statuses and (for HA
-administrators) anonymized summaries of configured input entities.
-
-**Privacy:** This is a deliberately allowlisted export, **not** a raw Home
-Assistant state/configuration or log dump. It excludes entity IDs, device names,
-notification recipients, MQTT/Modbus payload templates, authentication tokens
-and arbitrary attributes. It does not send anything to a server. Administrators'
-source IDs are used only locally to collect state, then discarded. Review the
-JSON before attaching it to a public issue. The snapshot represents the
-instant it was downloaded; it is not a historical event log.
-
-It does not issue service calls or modify the controller. In the option
-page, Notifications, Ohmigo Push and Relay Guard switches use existing
-Home Assistant entities; arming Relay Guard requires explicit confirmation.
-
-For an installation with the panel disabled, enable the sidebar option in
-Home Assistant's native **Settings → Devices & services → PumpSteer →
-Configure** dialog.
-
-### Optional WaterSteer tab
-
-Administrators can enable the independent hot water planner and select an
-optional tank temperature sensor and production signal. Entity suggestions
-come from Home Assistant's current state; nothing is selected automatically.
-The panel saves through the same validated, concurrent-edit-aware options
-path as the Sensors & Connections tab. Non-admin users see the WaterSteer tab
-only when the module is enabled.
-
-The tab shows the current tank reading, status, blocking request, reason,
-next planned heating, estimated remaining time, learning progress and safety
-warnings. It clearly labels requests as advisory. The extra hot water request
-is also advisory and can correspond to an immersion heater on some heat pumps.
-Price plans and capacity forecasts are estimates, not measured savings.
-
-### Sensor configuration in the sidebar panel (administrators)
-
-The built-in panel has a **Settings → Sensors & Connections** tab for Home Assistant
-administrators. It provides explanatory text and suggestions from currently
-registered sensor and weather entities. A suggestion is never automatically
-selected, and sensor IDs can be entered manually.
-
-The five existing configuration fields are editable: indoor temperature,
-real outdoor temperature, today's price source, tomorrow's price source and
-the optional weather entity. The fields retain their existing purpose. In
-particular, the weather entity is a forecast source, **not** an automatic
-replacement for an outdoor temperature sensor.
-
-The save operation uses Home Assistant's existing config-entry options,
-preserves every unrelated setting and checks for concurrent edits. Required
-sensor entities must exist and be available. Temperature sensors reporting
-Fahrenheit or Kelvin are rejected for safety, because PumpSteer expects
-Celsius values. Changes may temporarily pause optimization while the new
-sensor reports are qualified. More advanced settings (Ohmigo, Relay Guard,
-generic output and notification options) remain available in the normal
-**Settings → Devices & services → PumpSteer → Configure** flow.
-
-The panel remains visible to non-administrators, but the configuration tab
-and its WebSocket read/write actions require administrator rights. No
-settings file is edited. This first iteration intentionally leaves future
-optional weighted indoor sensors and backup outdoor sensors to their
-separate PRs (#299 and #300).
-
-
 PumpSteer can add its own page to the Home Assistant sidebar. No custom cards
 or HACS frontend plugins are needed, and it works fully locally.
 
 **Enable it:** Settings → Devices & services → PumpSteer → Configure →
 **Show PumpSteer panel in the sidebar**. Turning the option off removes the page.
-The panel is display only: settings changed there use the normal PumpSteer
-number and switch entities.
 
-The page shows:
+{: .note }
+Screenshots of the panel are not included on this page yet. The descriptions
+below follow the panel in this release.
+
+### Navigation
+
+The main menu is **PumpSteer | WaterSteer | Settings**, with Settings always
+right-most. Settings has three sub-tabs:
+
+| Sub-tab | Who sees it | Contents |
+|---|---|---|
+| **Sensors & Connections** | Administrators | All PumpSteer integration options, grouped and explained |
+| **WaterSteer** | Administrators | WaterSteer's own settings form |
+| **Debug** | Every panel user | Read-only diagnostics and the JSON export |
+
+The WaterSteer main tab is shown to administrators, and to other users only
+when WaterSteer is enabled. A non-administrator who opens Settings lands on
+Debug. With more than one PumpSteer instance, buttons below the menu select
+the instance.
+
+### PumpSteer tab
 
 - the signal sent to the heat pump next to the real outdoor temperature
 - indoor vs target temperature, current price and P30/P80 class
@@ -147,15 +65,110 @@ The page shows:
 - a plain-language explanation of the current mode
 - the **Estimated Savings** chart (7 days, 30 days, year) — beta, see below
 - a comfort history chart (indoor vs target with brake/preheat periods)
-- aggressiveness, target temperature, summer threshold, preheat, holiday mode
-  and Brake Ramp Time, each with a **?** explaining what it does
+- saving level, target temperature, summer threshold, preheat boost, holiday
+  mode and Brake Ramp Time, each with a **?** explaining what it does. These
+  controls change the normal PumpSteer number and switch entities.
 
 Turning on holiday mode from the panel asks for confirmation first, since it
 lowers the target to 17 °C. The dialog can also schedule a period using
 `datetime.pumpsteer_holiday_start` / `datetime.pumpsteer_holiday_end`.
 
+### WaterSteer tab
+
+Shows WaterSteer's status for the **saved** configuration: tank temperature,
+status, current request, decision reason, next planned heating, estimated
+remaining time, learning and confidence, hygiene status and safety warnings,
+plus the **WaterSteer Plan** and **WaterSteer History** charts. Requests are
+labelled as advisory. Administrators get a button to Settings → WaterSteer.
+A **Safety and responsibility** card explains the feature's limits. See the
+[WaterSteer guide](WATERSTEER) for details.
+
+### Settings → Sensors & Connections (administrators)
+
+All PumpSteer options from the integration's **Configure** dialog, in
+grouped sections:
+
+- indoor temperature, up to three weighted indoor sensors, with a plain-language
+  explanation of weights and a read-only preview of effective shares and the
+  calculated temperature;
+- outdoor temperature source (*Own sensors*, *Weather only* or *Weighted
+  combination*), primary and backup outdoor sensors, outdoor weights and a
+  preview of the weather/own-sensor difference;
+- today's and tomorrow's electricity prices and the weather entity;
+- notification service, level and repeat cooldown;
+- Ohmigo number output, optional Active/Bypass relay and push interval;
+- Generic Output System service, YAML/Jinja payload and interval;
+- savings estimate coefficient and sidebar-panel visibility;
+- live On/Off switches for price notifications, Ohmigo Push and Relay Guard
+  (arming Relay Guard asks for confirmation).
+
+### Settings → WaterSteer (administrators)
+
+WaterSteer's six options (enable, control mode, tank temperature, production
+signal, change-driven production reporting and hygiene signal) with their own
+**Save settings** and **Discard changes** buttons. Saving one form never
+changes unsaved edits in the other. A **Safety and responsibility** card is
+shown above the form.
+
+### How the settings forms work
+
+- **Free editing, validation on save.** Edits stay in a draft. Empty or
+  partial values are allowed while typing, and numbers accept both `2.5` and
+  `2,5`. **Save settings** checks every field, marks each invalid field,
+  moves focus to the first one and saves nothing until all are valid. The
+  backend validates again. **Discard changes** restores the saved values.
+- **Searchable sensor pickers.** Search by friendly name or `entity_id`, or
+  type/paste a full `entity_id`. Suggestions are filtered by domain, unit and
+  sensor type. A configured sensor that is missing or unavailable is shown
+  as it is and never cleared automatically. Status badges use text and
+  symbols (✓ compatible, ⚠ unavailable/incomplete or needs review,
+  ✕ configuration error). **A price sensor's ✓ does not guarantee its
+  day-long slot/timestamp integrity**; the controller validates live price
+  lists on every cycle.
+- **Drafts are kept** when you switch between tabs and are kept per
+  integration instance.
+- **Concurrent edits are detected.** If the same setting was changed
+  elsewhere meanwhile (another browser or the Configure dialog), the save is
+  refused with a conflict message and nothing is written. Unrelated options
+  are preserved. No settings file is edited.
+
+### Settings → Debug
+
+Read-only and available to every panel user: the selected PumpSteer entity's
+state, operating mode, input temperatures, price/braking data, Thermal
+Learning diagnostics and expandable raw attributes. With WaterSteer enabled,
+a **WaterSteer – decision details** section shows the latest published
+decision, the stage that decided it and the full decision chain.
+
+The **Download debug data** button saves a timestamped
+`pumpsteer-debug-*.json` file locally in your browser, for GitHub issues or
+AI-assisted troubleshooting. It is a bounded, allowlisted snapshot of
+control attributes, price-slot samples, thermal predictions, weighted sensor
+health, output statuses and WaterSteer diagnostics (and, for administrators,
+anonymized summaries of configured inputs).
+
+**Privacy:** the export is **not** a raw Home Assistant state, configuration or
+log dump. It excludes entity IDs, device names, notification recipients,
+MQTT/Modbus payload templates, authentication tokens and arbitrary
+attributes, and it is not sent anywhere. Review the JSON before attaching it
+to a public issue. It is a snapshot of the moment it was downloaded, not a
+historical log.
+
+### Light and dark theme
+
+The panel follows Home Assistant's light, dark and custom themes. A theme
+button at the top right offers **Auto – follows Home Assistant** (default),
+**Light** and **Dark** for the panel only. The choice is stored per browser and
+does not change Home Assistant's theme, other dashboards or other users.
+
+### Mobile
+
+The panel adapts to narrow screens; the Home Assistant menu button appears in
+the header on mobile.
+
 If the page looks outdated after an update, reload the browser (the panel file
-is cache-busted on its modification time, but some browsers hold on to it).
+is cache-busted on its modification time, but some browsers and the companion
+app hold on to it).
 
 ### How Estimated Savings is calculated (beta)
 
@@ -288,7 +301,7 @@ A dashboard view for the Nord Pool price sensors created by `nordpool.yaml`.
 | `sensor.pumpsteer_outdoor_temperature` | Validated real outdoor temperature used for control (°C) | — |
 | `sensor.pumpsteer_estimated_savings` | Accumulated estimated value (currency) — beta | `reduced_kwh`, `added_kwh`, `kwh_per_c_hour`, `method`, `beta` |
 | `sensor.pumpsteer_dhw_temperature` | Validated tank temperature (°C), when enabled | — |
-| `sensor.pumpsteer_dhw_status` | Advisory hot water decision | `reason`, `explanation`, `next_charge`, `price_plan_status`, `price_reason` (price source status), `price_plan_reason` (planner window choice), `learning_status`, `hygiene_status`, `decision_stage`, `production_active` (true, false or null) |
+| `sensor.pumpsteer_dhw_status` | Advisory hot water decision | `reason`, `explanation`, `next_charge`, `price_plan_status`, `price_reason` (price source status), `price_plan_reason` (planner window choice), `learning_status`, `hygiene_status`, `control_mode`, `advisory_only`, `decision_stage`, `production_active` (true, false or null) |
 | `sensor.pumpsteer_dhw_remaining` | Estimated minutes until comfort minimum | `basis`, `learning_status`, `margin_source`, `margin_reason`, `usage_adjusted` |
 | `sensor.pumpsteer_dhw_confidence` | Internal model confidence, not measured accuracy | `meaning`, `heating_rate_c_per_hour`, `passive_loss_c_per_hour` (learned loss), `loss_model`, `passive_hours`, `passive_segment_count`, `heating_segment_count`, `validation_error_c`, `usage_confidence` (data coverage, not forecast accuracy) |
 

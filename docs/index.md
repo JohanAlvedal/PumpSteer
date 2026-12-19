@@ -16,7 +16,8 @@ Smart heat pump optimization for Home Assistant.
 
 PumpSteer is a Home Assistant custom integration that saves money on electricity by
 dynamically adjusting the **virtual outdoor temperature** sent to your heat pump
-controller — without any cloud dependency, machine learning, or black-box logic.
+controller — without any cloud dependency or black-box logic. The house control loop
+uses no machine learning; the learned models it has are simple, inspectable statistics.
 
 Everything PumpSteer does is explainable directly from its inputs.
 
@@ -56,13 +57,17 @@ fake_outdoor_temp = PI_output + brake_overlay + preheat_boost
 | **Ohmigo support** | Pushes fake temp directly to Ohmigo WiFi controller |
 | **Ohmigo Relay Guard** | Optional recovery of a configured Active/Bypass relay, outside the control loop |
 | **Generic Output System** | Optional service-based output to Modbus, MQTT, ESPHome and other HA targets |
+| **Weighted indoor sensors** | Up to three indoor sensors with relative weights and automatic reweighting |
+| **Outdoor temperature source** | Own sensor with optional backup, a weather entity, or a weighted combination |
 | **Holiday mode** | Lowers target to 17 °C during absence |
-| **Sidebar panel** | Optional built-in page with status, 24 h price plan, comfort history and settings |
+| **Sidebar panel** | Optional built-in page with status, 24 h price plan, comfort history, guided settings and diagnostics |
+| **WaterSteer** *(experimental)* | Optional, advisory-only hot water planner; see [WaterSteer]({{ site.baseurl }}/WATERSTEER.html) |
 | **Estimated savings** *(beta)* | Observational estimate of the value of shifting heat in time; never affects control |
 | **Fully local** | No cloud dependency and no black-box control loop |
 
 ## Documentation
 
+- [WaterSteer – optional hot water optimization]({{ site.baseurl }}/WATERSTEER.html)
 - [Generic Output System (GOS)]({{ site.baseurl }}/GOS.html)
 - [Ohmigo ACTIVE renewal]({{ site.baseurl }}/OHMIGO_ACTIVE_SAFETY.html)
 - [GitHub Repository](https://github.com/JohanAlvedal/PumpSteer)
@@ -87,10 +92,10 @@ fake_outdoor_temp = PI_output + brake_overlay + preheat_boost
 
 ## Requirements
 
-- Home Assistant 2024.4 or later
+- Home Assistant 2024.11 or later (see [Installation]({{ site.baseurl }}/INSTALLATION.html#requirements))
 - A Nordpool (or compatible) electricity price source exposing `today` / `raw_today` and `tomorrow` / `raw_tomorrow` price lists
 - An indoor temperature sensor
-- An outdoor temperature sensor
+- An outdoor temperature sensor, or a weather entity used as the outdoor source
 - *(Optional)* A weather entity for forecast-based preheat
 - *(Optional)* An [Ohmigo](https://www.ohmigo.io/) device for direct hardware push
 

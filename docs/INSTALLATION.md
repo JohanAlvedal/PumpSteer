@@ -20,11 +20,14 @@ nav_order: 2
 
 Before installing, make sure you have:
 
-- **Home Assistant** 2024.4 or later
+- **Home Assistant** 2024.11 or later. PumpSteer's options dialog relies on an options-flow
+  API introduced in Home Assistant 2024.11.
 - A **Nordpool** (or compatible) electricity price source with `today` / `raw_today` and `tomorrow` / `raw_tomorrow` price lists
 - An **indoor temperature** sensor
-- An **outdoor temperature** sensor
+- An **outdoor temperature** sensor, or a **weather entity** used as the outdoor source
+  (*Weather only* or *Weighted combination*, see [Configuration](Configuration#outdoor-temperature-source-optional))
 - *(Optional)* A **weather entity** — required for forecast-based preheat and precool
+- *(Optional, WaterSteer)* A **hot water tank temperature** sensor in °C
 - *(Optional)* An **[Ohmigo](https://www.ohmigo.io/)** WiFi controller for direct hardware push
 
 ---
@@ -72,10 +75,15 @@ Fill in the required entities:
 | Field | Description |
 |---|---|
 | **Indoor temperature sensor** | Your indoor thermometer sensor |
-| **Outdoor temperature sensor** | The real outdoor temperature |
+| **Outdoor temperature sensor** | The real outdoor temperature. May be left empty only with *Weather only* |
+| **Weather entity** *(optional)* | Used for forecast-based preheat, and as outdoor source in *Weather only* / *Weighted combination* |
+| **Outdoor temperature source** | *Own sensors* (default), *Weather only* or *Weighted combination* |
 | **Electricity price sensor** | Today's price list (e.g. Nordpool) |
 | **Tomorrow price sensor** | Tomorrow's price list |
-| **Weather entity** *(optional)* | Used for forecast-based preheat |
+
+Weighted indoor sensors, a backup outdoor sensor, outputs (Ohmigo, Generic Output),
+notifications and WaterSteer are configured afterwards in **Configure** or in the
+sidebar panel under **Settings**.
 
 ### Step 4 — Verify
 
@@ -98,6 +106,11 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** and turn o
 **Show PumpSteer panel in the sidebar**. See [Dashboard Setup](DASHBOARD) for what
 the panel shows.
 
+### Step 6 — Optional: WaterSteer (hot water)
+
+WaterSteer is off by default. Read the [WaterSteer guide](WATERSTEER), including its
+safety information, before enabling it under **Settings → WaterSteer** in the panel.
+
 ---
 
 ## Manual Installation
@@ -115,8 +128,11 @@ If you prefer not to use HACS or the Marketplace:
 ## Updating PumpSteer
 
 Update from HACS or the Marketplace when a new release is offered, then restart
-Home Assistant. Settings and entity IDs are kept. Release-specific notes are in
-the [Changelog](CHANGELOG).
+Home Assistant. Settings, entity IDs and learned data are kept: the house thermal
+model is restored from `sensor.pumpsteer`, and WaterSteer's learning is stored in
+its own Home Assistant storage files. A full restart (not only a reload) is
+recommended after every update. Release-specific notes are in the
+[Changelog](CHANGELOG).
 
 ---
 
@@ -155,6 +171,14 @@ set up with an older PumpSteer version keep their original entity IDs (for examp
 | `switch.pumpsteer_holiday_mode` | Enable holiday mode (17 °C target) | Off |
 | `switch.pumpsteer_ohmigo_push` | Enable/disable Ohmigo push | On |
 | `switch.pumpsteer_ohmigo_relay_guard` | Optional Active/Bypass relay recovery guard; created only when a relay is configured | Off on first creation |
+
+### WaterSteer entities (only when WaterSteer is enabled)
+
+`binary_sensor.pumpsteer_dhw_block_requested`, `binary_sensor.pumpsteer_dhw_extra_requested`,
+`binary_sensor.pumpsteer_dhw_safety`, `sensor.pumpsteer_dhw_temperature`,
+`sensor.pumpsteer_dhw_status`, `sensor.pumpsteer_dhw_remaining`,
+`sensor.pumpsteer_dhw_confidence`, and in *Direct ON/OFF control* mode
+`binary_sensor.pumpsteer_dhw_heating_requested`. See [WaterSteer](WATERSTEER#entities).
 
 ### Datetime helpers
 | Entity | Description |
