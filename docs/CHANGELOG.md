@@ -75,17 +75,19 @@ approved. This entry summarizes everything since the last stable release
   created.
 
 ### Behavioral changes
-- **Ohmigo resolution 0.1 °C**: the value written to the Ohmigo number entity
-  is rounded to 0.1 °C instead of 0.5 °C. The 0.2 °C hysteresis and the
-  keepalive interval are unchanged. Writes follow the calculated temperature
-  more closely and can occur somewhat more often. Check that the Ohmigo number
-  entity accepts 0.1 °C steps.
+- **Ohmigo resolution 0.1 °C**: PumpSteer now sends Ohmigo temperature values
+  rounded to 0.1 °C instead of 0.5 °C. The configured push interval and 0.2 °C
+  hysteresis are unchanged. Verify that your configured output entity accepts
+  values with 0.1 °C resolution before upgrading. This applies to the Ohmigo
+  number entity and to any other number entity connected to the Ohmigo output.
 - **Relay Guard** follows the selected active outdoor source and the configured
   indoor sensor mix during a write; report-clock-only updates and unrelated
   standby sensors no longer revoke a valid write
   ([#312](https://github.com/JohanAlvedal/PumpSteer/pull/312)).
 - **Thermal confidence** may be lower after upgrading, because it is now judged
-  against the size of the predicted drops. Learned data is kept.
+  against the size of the predicted drops. Learned data is kept. Confidence is
+  evaluated continuously and can improve as new valid observations are
+  collected.
 - **Safe Mode status text** lists the outdoor sources when a weather, weighted
   or backup outdoor configuration is used. The single-sensor text is unchanged.
 - Changing only WaterSteer settings restarts only the WaterSteer module, not
@@ -102,6 +104,8 @@ approved. This entry summarizes everything since the last stable release
   2.4.0, PumpSteer prioritizes current Home Assistant versions over older
   installations. Update Home Assistant before updating PumpSteer. Existing
   backward-compatibility code is kept.
+- **Ohmigo users**: verify before upgrading that the configured output entity
+  accepts values with 0.1 °C resolution (see *Behavioral changes*).
 
 ### Compatibility and upgrade
 - Apart from the Home Assistant minimum, no breaking changes. Existing installations keep their
