@@ -20,8 +20,9 @@ nav_order: 2
 
 Before installing, make sure you have:
 
-- **Home Assistant** 2024.11 or later. PumpSteer's options dialog relies on an options-flow
-  API introduced in Home Assistant 2024.11.
+- **Home Assistant 2026.1.0** or later. This is the officially supported minimum from
+  PumpSteer 2.4.0 (also set in `hacs.json`). Older versions are not supported, even
+  where parts of PumpSteer might still load.
 - A **Nordpool** (or compatible) electricity price source with `today` / `raw_today` and `tomorrow` / `raw_tomorrow` price lists
 - An **indoor temperature** sensor
 - An **outdoor temperature** sensor, or a **weather entity** used as the outdoor source
@@ -126,6 +127,8 @@ If you prefer not to use HACS or the Marketplace:
 ---
 
 ## Updating PumpSteer
+
+From PumpSteer 2.4.0, update Home Assistant to 2026.1.0 or later first.
 
 Update from HACS or the Marketplace when a new release is offered, then restart
 Home Assistant. Settings, entity IDs and learned data are kept: the house thermal

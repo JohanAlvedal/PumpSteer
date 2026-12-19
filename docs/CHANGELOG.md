@@ -75,13 +75,18 @@ approved. This entry summarizes everything since the last stable release
   reviewed against the code. Adaptive learning principles for WaterSteer
   recorded in Design Decisions.
 
+### Breaking changes
+- **Minimum Home Assistant version raised to 2026.1.0** (`hacs.json`). From
+  2.4.0, PumpSteer prioritizes current Home Assistant versions over older
+  installations. Update Home Assistant before updating PumpSteer. Existing
+  backward-compatibility code is kept.
+
 ### Compatibility and upgrade
-- No breaking changes are intended. Existing installations keep their
+- Apart from the Home Assistant minimum, no breaking changes. Existing installations keep their
   configuration, entity IDs and behavior; new options default to the previous
   behavior (own outdoor sensor, single indoor sensor, WaterSteer off).
 - Learned data is kept. Thermal confidence may drop after upgrading from 2.3.0
   because older validation data is judged on the stricter scale.
-- Requires Home Assistant 2024.11 or later in practice (see Installation).
 - Restart Home Assistant fully after upgrading.
 
 
