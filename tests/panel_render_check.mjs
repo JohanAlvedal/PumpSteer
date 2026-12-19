@@ -142,6 +142,7 @@ function makeHass({
             title: "Main House",
             entities: {
               control: "sensor.pumpsteer_main",
+              controller_status: "sensor.pumpsteer_main_status",
               indoor: "sensor.pumpsteer_main_indoor",
             },
           },
@@ -262,3 +263,20 @@ await flush();
 html = panel.shadowRoot.innerHTML;
 assert.match(html, />Viktad inomhus</);
 assert.match(html, /Hallway<\/span><span>bortfallen<\/span>/);
+
+
+// 7. A missing numeric output cannot hide an independently published Safe Mode.
+const safeHass = makeHass({ language: "en", multiSensors: [] });
+safeHass.states["sensor.pumpsteer_main"] = { state: "unavailable", attributes: {}, last_updated: "2026-12-04T12:02:00Z" };
+safeHass.states["sensor.pumpsteer_main_status"] = {
+  state: "safe_mode",
+  attributes: { status: "safe_mode (no data): Missing sensors", receiver_state: "unverified" },
+  last_updated: "2026-12-04T12:02:00Z",
+};
+panel.hass = safeHass;
+await flush();
+html = panel.shadowRoot.innerHTML;
+assert.match(html, /Safe mode/);
+assert.match(html, /Missing sensors/);
+assert.equal(panel._controlAttributes(safeHass.states["sensor.pumpsteer_main"]).mode, "safe_mode");
+assert.equal(panel._buildDebugSnapshot().entities.controller_status.state, "safe_mode");

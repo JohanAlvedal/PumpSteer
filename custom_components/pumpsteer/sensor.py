@@ -14,6 +14,7 @@ from homeassistant.helpers.dispatcher import (
     async_dispatcher_send,
 )
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.typing import StateType
 
@@ -79,6 +80,8 @@ from .settings import (
     RAMP_MIN_MINUTES,
     RAMP_SCALE,
     STARTUP_REPORT_GRACE_MINUTES,
+    STARTUP_RETRY_SECONDS,
+    TEMPERATURE_UPDATE_TOLERANCE_C,
 )
 from .utils import (
     compute_price_slot_index,
@@ -177,6 +180,7 @@ class PumpSteerSensor(RestoreEntity):
         self._ohmigo_last_push = None
         self._temperature_reported_after: Optional[datetime] = None
         self._remove_start_listener = None
+        self._remove_start_retry = None
         self._temperature_unloaded = False
         self._update_in_progress = False
         self._options_update_pending = False
@@ -298,7 +302,7 @@ class PumpSteerSensor(RestoreEntity):
 
     @property
     def extra_restore_state_data(self):
-        """Persist brake ramp state and bounded diagnostic summaries."""
+        """Persist control memory and bounded diagnostic summaries."""
         from homeassistant.helpers.restore_state import ExtraStoredData
 
         try:
@@ -307,7 +311,11 @@ class PumpSteerSensor(RestoreEntity):
             _LOGGER.exception("Could not save thermal shadow diagnostics")
             shadow = None
 
-        class _BrakeData(ExtraStoredData):
+        pi_integral = self._pi.integral
+        preheat_ramp = self._preheat_ramp
+        previous_aggressiveness = self._prev_aggressiveness
+
+        class _ControlData(ExtraStoredData):
             def __init__(
                 self,
                 brake_ramp,
@@ -325,6 +333,9 @@ class PumpSteerSensor(RestoreEntity):
             def as_dict(self):
                 return {
                     "thermal_shadow": shadow,
+                    "pi_integral": pi_integral,
+                    "preheat_ramp": preheat_ramp,
+                    "previous_aggressiveness": previous_aggressiveness,
                     _RESTORE_WAS_BRAKING: self.was_braking,
                     _RESTORE_BRAKE_RAMP: self.brake_ramp,
                     _RESTORE_BRAKE_LAST_T: (
@@ -340,7 +351,7 @@ class PumpSteerSensor(RestoreEntity):
                     ),
                 }
 
-        return _BrakeData(
+        return _ControlData(
             self._brake_ramp,
             self._brake_last_t,
             self._brake_last_expensive_t,
@@ -374,7 +385,7 @@ class PumpSteerSensor(RestoreEntity):
                     if key != "friendly_name"
                 }
 
-        # Restore brake ramp state so braking survives HA restarts.
+        # Restore controller memory; the hold window is checked before use.
         extra = await self.async_get_last_extra_data()
         if extra is not None:
             data = extra.as_dict()
@@ -385,7 +396,9 @@ class PumpSteerSensor(RestoreEntity):
             # Older timestamps also record pre-brake/precool requests, so they
             # cannot prove that an expensive braking phase actually occurred.
             self._was_braking_last_cycle = data.get(_RESTORE_WAS_BRAKING) is True
-            self._brake_ramp = float(data.get(_RESTORE_BRAKE_RAMP, 0.0))
+            self._brake_ramp = (
+                safe_float(data.get(_RESTORE_BRAKE_RAMP), 0.0, 1.0) or 0.0
+            )
             raw_last_t = data.get(_RESTORE_BRAKE_LAST_T)
             raw_last_exp = data.get(_RESTORE_BRAKE_LAST_EXPENSIVE_T)
             try:
@@ -413,6 +426,53 @@ class PumpSteerSensor(RestoreEntity):
             # closest record of when PumpSteer last produced regular output.
             if self._last_control_t is None:
                 self._last_control_t = self._brake_last_t
+            clamp = safe_float(
+                self._cfg().get("pid_integral_clamp", PID_INTEGRAL_CLAMP), 0.0
+            )
+            if clamp is not None:
+                # Earlier versions only persisted brake history. A matching
+                # regular-control snapshot can supply the missing PI/ramp data.
+                attrs = self._attributes
+                legacy = (
+                    self._last_control_t is not None
+                    and attrs.get("last_updated") == self._last_control_t.isoformat()
+                    and attrs.get("status") == "ok"
+                    and attrs.get("mode")
+                    in (
+                        MODE_PI,
+                        MODE_PREHEAT,
+                        MODE_PREBRAKE,
+                        MODE_BRAKING,
+                        MODE_BRAKE_HOLD,
+                        MODE_HOLIDAY,
+                        MODE_PRECOOL,
+                        MODE_SUMMER,
+                    )
+                )
+                integral = safe_float(
+                    data.get("pi_integral", attrs.get("pi_i_term") if legacy else None),
+                    -clamp,
+                    clamp,
+                )
+                if integral is not None:
+                    self._pi.restore_integral(integral)
+                self._preheat_ramp = (
+                    safe_float(
+                        data.get(
+                            "preheat_ramp",
+                            attrs.get("preheat_factor") if legacy else None,
+                        ),
+                        0.0,
+                        1.0,
+                    )
+                    or 0.0
+                )
+                previous = data.get(
+                    "previous_aggressiveness",
+                    attrs.get("aggressiveness") if legacy else None,
+                )
+                if type(previous) is int and 0 <= previous <= 5:
+                    self._prev_aggressiveness = previous
             # Restored memory is only reused if the outage proves to be short.
             self._controller_held = True
         _LOGGER.debug(
@@ -457,9 +517,14 @@ class PumpSteerSensor(RestoreEntity):
         # Wait until Home Assistant is fully started before the first real update.
         # If HA is already running (for example on reload), update immediately.
         if self.hass.is_running:
-            await self.async_update()
-            self.async_write_ha_state()
+            if self._temperature_reported_after is not None:
+                # HA finished startup while restore data was being read.
+                await self._handle_ha_started(None)
+            else:
+                await self.async_update()
+                self.async_write_ha_state()
         else:
+            self._set_starting_state()
             self._remove_start_listener = self.hass.bus.async_listen_once(
                 "homeassistant_started", self._handle_ha_started
             )
@@ -473,6 +538,7 @@ class PumpSteerSensor(RestoreEntity):
         if self._remove_start_listener is not None:
             self._remove_start_listener()
             self._remove_start_listener = None
+        self._cancel_start_retry()
         if self._remove_update_listener is not None:
             self._remove_update_listener()
             self._remove_update_listener = None
@@ -505,6 +571,8 @@ class PumpSteerSensor(RestoreEntity):
     async def _handle_ha_started(self, event) -> None:
         """Run when HA is fully started and entities are ready."""
         self._remove_start_listener = None
+        if self._temperature_unloaded:
+            return
         now = dt_util.now()
         fired = getattr(event, "time_fired", None)
         # Producers may report after the event but before this coroutine runs.
@@ -515,15 +583,43 @@ class PumpSteerSensor(RestoreEntity):
             and fired <= now
             else now
         )
+        self._cancel_start_retry()
+        self._remove_start_retry = async_track_time_interval(
+            self.hass,
+            self._async_startup_retry,
+            timedelta(seconds=STARTUP_RETRY_SECONDS),
+        )
         await self.async_update()
         self.async_write_ha_state()
+
+    def _set_starting_state(self) -> None:
+        """Publish a deliberate startup pause without issuing any output."""
+        self._state = None
+        self._attributes = {
+            "mode": "starting",
+            "status": "starting",
+            "last_updated": dt_util.now().isoformat(),
+        }
+
+    def _cancel_start_retry(self) -> None:
+        if self._remove_start_retry is not None:
+            self._remove_start_retry()
+            self._remove_start_retry = None
+
+    async def _async_startup_retry(self, _now) -> None:
+        """Retry startup until a complete qualified temperature snapshot exists."""
+        if self._temperature_unloaded or self._update_in_progress:
+            return
+        await self.async_update()
+        if not self._temperature_unloaded:
+            self.async_write_ha_state()
 
     def _temperature_cutoff(self) -> Optional[datetime]:
         """Return the report-time cutoff for temperature inputs, if still active.
 
-        After HA start, inputs must report after the start event. The cutoff is
-        released after STARTUP_REPORT_GRACE_MINUTES so change-only sensors are
-        accepted with their current non-restored value (#290).
+        During the startup delay no control or physical output is allowed.
+        The cutoff is released once the delay has elapsed so change-only
+        sensors qualify with their current non-restored value (#290).
         """
         cutoff = self._temperature_reported_after
         if cutoff is None:
@@ -1055,6 +1151,7 @@ class PumpSteerSensor(RestoreEntity):
                 "status": f"safe_mode: {reason}",
                 "last_updated": now.isoformat(),
                 "outdoor_temperature": outdoor,
+                "receiver_state": "unverified",
                 "controller_state": controller_state,
             }
             await self._push_validated_temperature(
@@ -1091,57 +1188,68 @@ class PumpSteerSensor(RestoreEntity):
         if self._last_control_t is None:
             return True
         try:
+            if self._last_control_t.utcoffset() is None or now.utcoffset() is None:
+                return True
             elapsed = now.timestamp() - self._last_control_t.timestamp()
         except (AttributeError, OverflowError, OSError, ValueError):
             return True
         # A large clock jump in either direction cannot prove a short outage.
-        return abs(elapsed) > _SAFE_MODE_STATE_HOLD_SECONDS
+        return elapsed < 0 or elapsed > _SAFE_MODE_STATE_HOLD_SECONDS
 
     def _clear_input_temperatures(self) -> None:
         self._input_temperatures = {}
         self._input_temperature_attributes = {}
 
-    def _temperature_inputs_match(self, cfg, expected) -> bool:
+    def _temperature_inputs_match(self, cfg, expected, *, refresh=False) -> bool:
+        """Validate one snapshot, optionally refreshing it before calculation."""
         current_cfg = self._cfg()
         if self._temperature_unloaded or current_cfg != cfg:
+            _LOGGER.debug(
+                "Temperature validation interrupted by unload or options change"
+            )
             return False
         cutoff = self._temperature_cutoff()
+
+        refreshed = {}
         for key, value in expected.items():
             if value is None:
                 return False
             if key == "indoor_temp_entity":
                 reading = read_indoor_temperature(self.hass, current_cfg, cutoff)
-                if reading.temperature != value or (
+                current_val = reading.temperature
+                if (
                     self._indoor_source_identity is not None
                     and reading.source_identity != self._indoor_source_identity
                 ):
+                    _LOGGER.debug("Temperature validation: indoor source mix changed")
                     return False
             elif (
                 key == OUTDOOR_PRIMARY_KEY and outdoor_mode(cfg) != OUTDOOR_MODE_SENSOR
             ):
+                pair = read_pair_temperature(
+                    self.hass, cfg, self._outdoor_selected_sensor, cutoff
+                )
+                weather = read_weather_temperature(
+                    self.hass, cfg.get(WEATHER_ENTITY_KEY), cutoff
+                )
+                # A lost contributing source must not be hidden by an unchanged
+                # weighted average. Source selection is made on the next cycle.
+                identity = self._outdoor_source_identity or ()
+                if (self._outdoor_selected_sensor in identity and pair is None) or (
+                    cfg.get(WEATHER_ENTITY_KEY) in identity and weather is None
+                ):
+                    _LOGGER.debug("Temperature validation: outdoor source lost")
+                    return False
                 current_val = combine_outdoor_temperature(
                     outdoor_mode(cfg),
-                    read_pair_temperature(
-                        self.hass, cfg, self._outdoor_selected_sensor, cutoff
-                    ),
-                    read_weather_temperature(
-                        self.hass, cfg.get(WEATHER_ENTITY_KEY), cutoff
-                    ),
+                    pair,
+                    weather,
                     bool(self._outdoor_weather_active),
                     outdoor_weights(cfg),
                 )
-                if current_val != value:
-                    return False
             elif key == OUTDOOR_PRIMARY_KEY and (
                 cfg.get(OUTDOOR_BACKUP_KEY) or current_cfg.get(OUTDOOR_BACKUP_KEY)
             ):
-                primary = cfg.get(OUTDOOR_PRIMARY_KEY)
-                backup = cfg.get(OUTDOOR_BACKUP_KEY)
-                if (
-                    current_cfg.get(OUTDOOR_PRIMARY_KEY) != primary
-                    or current_cfg.get(OUTDOOR_BACKUP_KEY) != backup
-                ):
-                    return False
                 active = self._outdoor_active_entity
                 if active is None:
                     return False
@@ -1150,23 +1258,76 @@ class PumpSteerSensor(RestoreEntity):
                     if active == cfg.get(OUTDOOR_BACKUP_KEY)
                     else get_temperature(self.hass, active, cutoff)
                 )
-                if current_val != value:
-                    return False
-            elif (
-                current_cfg.get(key) != cfg.get(key)
-                or get_temperature(self.hass, cfg.get(key), cutoff) != value
+            else:
+                current_val = get_temperature(self.hass, cfg.get(key), cutoff)
+            if current_val is None or not math.isclose(
+                current_val,
+                value,
+                rel_tol=0.0,
+                abs_tol=TEMPERATURE_UPDATE_TOLERANCE_C + 1e-9,
             ):
+                _LOGGER.debug(
+                    "Temperature validation: %s changed from %s to %s",
+                    key,
+                    value,
+                    current_val,
+                )
                 return False
+            refreshed[key] = current_val
+        if refresh:
+            expected.update(refreshed)
         return True
 
-    async def _temperature_interrupted(self, cfg) -> None:
+    def _read_outdoor(self, cfg, cutoff, *, recheck=False):
+        """Read and track the currently qualified outdoor sources."""
+        outdoor_reading = read_outdoor_temperature(
+            self.hass,
+            cfg,
+            cutoff,
+            previous_active=self._outdoor_selected_sensor,
+            previous_primary=self._outdoor_primary_entity,
+            # A second read in the same control cycle must not count as a
+            # second healthy cycle when a preferred sensor is recovering.
+            recovery_count=max(0, self._outdoor_primary_recovery - int(recheck)),
+            previous_weather_active=self._outdoor_weather_active,
+            weather_recovery_count=max(
+                0, self._outdoor_weather_recovery - int(recheck)
+            ),
+        )
+        if (
+            self._outdoor_source_identity
+            and outdoor_reading.source_identity != self._outdoor_source_identity
+        ):
+            self._thermal_model.cancel_validation_session()
+            self._report_shadow("outdoor_source_changed")
+        self._outdoor_source_identity = outdoor_reading.source_identity
+        self._outdoor_selected_sensor = outdoor_reading.selected_sensor
+        self._outdoor_weather_active = (
+            outdoor_reading.weather_active
+            if outdoor_reading.mode != OUTDOOR_MODE_SENSOR
+            else None
+        )
+        self._outdoor_weather_recovery = outdoor_reading.weather_recovery_count
+        self._outdoor_active_entity = outdoor_reading.active_entity
+        self._outdoor_primary_entity = outdoor_reading.primary_entity
+        self._outdoor_primary_recovery = outdoor_reading.primary_recovery_count
+        return outdoor_reading
+
+    async def _temperature_interrupted(self, cfg, *, before_dispatch=False) -> None:
         self._clear_input_temperatures()
         # Options invalidation is retried; it must not reset PI/ramp history.
         if self._cfg() != cfg:
             return
+        # Before any output starts, a new qualified outdoor snapshot can be
+        # used for passthrough. Never reauthorize a partially dispatched cycle.
+        outdoor = None
+        if before_dispatch and not self._temperature_unloaded:
+            outdoor = self._read_outdoor(
+                cfg, self._temperature_cutoff(), recheck=True
+            ).temperature
         # No receiver reset/bypass is implied: its physical fallback is unknown.
         await self._enter_safe_mode(
-            "Temperature inputs changed during update", None, dt_util.now()
+            "Temperature inputs changed during update", outdoor, dt_util.now()
         )
         self._attributes["temperature_input_status"] = "interrupted"
 
@@ -1304,14 +1465,21 @@ class PumpSteerSensor(RestoreEntity):
                 self._options_update_pending = False
                 self._clear_input_temperatures()
                 try:
-                    if self._temperature_unloaded or not getattr(
-                        self.hass, "is_running", True
+                    if self._temperature_unloaded:
+                        return
+                    if (
+                        not getattr(self.hass, "is_running", True)
+                        or self._remove_start_listener is not None
+                        or self._temperature_cutoff() is not None
                     ):
-                        await self._enter_safe_mode(
-                            "Waiting for Home Assistant startup", None, dt_util.now()
-                        )
+                        self._set_starting_state()
                         return
                     await self._do_update()
+                    if all(
+                        self._input_temperatures.get(key) is not None
+                        for key in ("indoor_temperature", "outdoor_temperature")
+                    ):
+                        self._cancel_start_retry()
                 except Exception as err:
                     self._clear_input_temperatures()
                     self._thermal_model.cancel_validation_session()
@@ -1321,7 +1489,9 @@ class PumpSteerSensor(RestoreEntity):
                     self._last_pi_result = None
                     self._state = None
                     self._attributes = {
+                        "mode": MODE_ERROR,
                         "status": "error",
+                        "receiver_state": "unverified",
                         "last_error": str(err),
                         "last_updated": dt_util.now().isoformat(),
                     }
@@ -1363,33 +1533,7 @@ class PumpSteerSensor(RestoreEntity):
             self._thermal_model.cancel_validation_session()
             self._thermal_model.record_temp(now, None)
         self._indoor_source_identity = indoor_reading.source_identity
-        outdoor_reading = read_outdoor_temperature(
-            self.hass,
-            cfg,
-            cutoff,
-            previous_active=self._outdoor_selected_sensor,
-            previous_primary=self._outdoor_primary_entity,
-            recovery_count=self._outdoor_primary_recovery,
-            previous_weather_active=self._outdoor_weather_active,
-            weather_recovery_count=self._outdoor_weather_recovery,
-        )
-        if (
-            self._outdoor_source_identity
-            and outdoor_reading.source_identity != self._outdoor_source_identity
-        ):
-            self._thermal_model.cancel_validation_session()
-            self._report_shadow("outdoor_source_changed")
-        self._outdoor_source_identity = outdoor_reading.source_identity
-        self._outdoor_selected_sensor = outdoor_reading.selected_sensor
-        self._outdoor_weather_active = (
-            outdoor_reading.weather_active
-            if outdoor_reading.mode != OUTDOOR_MODE_SENSOR
-            else None
-        )
-        self._outdoor_weather_recovery = outdoor_reading.weather_recovery_count
-        self._outdoor_active_entity = outdoor_reading.active_entity
-        self._outdoor_primary_entity = outdoor_reading.primary_entity
-        self._outdoor_primary_recovery = outdoor_reading.primary_recovery_count
+        outdoor_reading = self._read_outdoor(cfg, cutoff)
         outdoor = outdoor_reading.temperature
         self._input_temperatures = {
             "indoor_temperature": indoor,
@@ -1412,9 +1556,8 @@ class PumpSteerSensor(RestoreEntity):
         aggressiveness = self._aggressiveness(cfg)
         house_inertia = self._house_inertia(cfg)
 
-        self._thermal_model.record_temp(now, indoor)
-
         if indoor is None or outdoor is None:
+            self._thermal_model.record_temp(now, indoor)
             missing = []
             if indoor is None:
                 missing.append(
@@ -1470,10 +1613,11 @@ class PumpSteerSensor(RestoreEntity):
 
         expected = {"indoor_temp_entity": indoor, "real_outdoor_entity": outdoor}
         if not self._temperature_inputs_match(cfg, expected):
-            await self._temperature_interrupted(cfg)
+            await self._temperature_interrupted(cfg, before_dispatch=True)
             return
 
         if not prices:
+            self._thermal_model.record_temp(now, indoor)
             today_entity_id = cfg.get("electricity_price_entity") or "not configured"
             tomorrow_entity_id = cfg.get("price_tomorrow_entity") or today_entity_id
             await self._enter_safe_mode(
@@ -1498,7 +1642,6 @@ class PumpSteerSensor(RestoreEntity):
         ramp_out = max(RAMP_MIN_MINUTES, ramp_in * RAMP_OUT_FACTOR)
 
         comfort_floor = self._comfort_floor(target, aggressiveness)
-        comfort_floor_reached = indoor < comfort_floor
         self._weather_cache.begin_cycle()
         forecast_temps = await self._forecast_temps()
 
@@ -1526,9 +1669,16 @@ class PumpSteerSensor(RestoreEntity):
             except Exception as _err:
                 _LOGGER.debug("ThermalOutlook computation failed: %s", _err)
 
-        if not self._temperature_inputs_match(cfg, expected):
-            await self._temperature_interrupted(cfg)
+        if not self._temperature_inputs_match(cfg, expected, refresh=True):
+            await self._temperature_interrupted(cfg, before_dispatch=True)
             return
+        indoor = expected["indoor_temp_entity"]
+        outdoor = expected["real_outdoor_entity"]
+        self._input_temperatures.update(
+            indoor_temperature=indoor, outdoor_temperature=outdoor
+        )
+        comfort_floor_reached = indoor < comfort_floor
+        self._thermal_model.record_temp(now, indoor)
 
         # 1. Summer mode.
         if outdoor >= summer_threshold:
@@ -2600,6 +2750,68 @@ class PumpSteerInputTemperatureSensor(SensorEntity):
             self.async_write_ha_state()
 
 
+class PumpSteerControllerStatusSensor(SensorEntity):
+    """Expose controller mode even when the numeric output is unavailable."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "controller_status"
+    _attr_native_value = "starting"
+    _attr_icon = "mdi:shield-check-outline"
+    _attr_extra_state_attributes = None
+
+    def __init__(self, controller: PumpSteerSensor) -> None:
+        self._controller = controller
+        self._attr_unique_id = f"{controller.unique_id}_controller_status"
+        self._attr_device_info = controller._attr_device_info
+        self.entity_id = "sensor.pumpsteer_controller_status"
+
+    @property
+    def available(self) -> bool:
+        return not self._controller._temperature_unloaded
+
+    @property
+    def extra_state_attributes(self):
+        return self._attr_extra_state_attributes
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                self._controller._input_temperature_signal,
+                self._async_update_from_controller,
+            )
+        )
+        if not self._controller._update_in_progress:
+            self._async_update_from_controller()
+
+    @callback
+    def _async_update_from_controller(self) -> None:
+        source = self._controller.extra_state_attributes
+        mode = source.get("mode") or "starting"
+        attrs = {
+            key: source[key]
+            for key in (
+                "status",
+                "last_error",
+                "receiver_state",
+                "controller_state",
+                "temperature_input_status",
+                "outdoor_temperature",
+            )
+            if key in source
+        }
+        if (
+            mode != self._attr_native_value
+            or attrs != self._attr_extra_state_attributes
+            or not self.available
+        ):
+            self._attr_native_value = mode
+            self._attr_extra_state_attributes = attrs
+            self.async_write_ha_state()
+
+
 class ThermalOutlookSensor(SensorEntity):
     """Exposes ThermalOutlook as a HA sensor for visualization and debugging."""
 
@@ -2719,6 +2931,7 @@ async def async_setup_entry(
             PumpSteerSavingsSensor(
                 hass, config_entry.entry_id, sensor._attr_device_info
             ),
+            PumpSteerControllerStatusSensor(sensor),
         ],
         update_before_add=False,
     )

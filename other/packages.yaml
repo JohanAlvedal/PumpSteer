@@ -6,7 +6,8 @@ template:
       - name: "PumpSteer Operating Mode"
         unique_id: ps_operating_mode
         state: >
-          {% set mode = state_attr('sensor.pumpsteer', 'mode') %}
+          {% set status = states('sensor.pumpsteer_controller_status') %}
+          {% set mode = status if status not in ['unknown', 'unavailable'] else state_attr('sensor.pumpsteer', 'mode') %}
           {% if mode == 'normal' %}        Regulating
           {% elif mode == 'preheating' %}  Pre-heating
           {% elif mode == 'pre_braking' %} Brake warming
@@ -15,10 +16,14 @@ template:
           {% elif mode == 'summer_mode' %} Summer
           {% elif mode == 'precool' %}     Pre-cooling
           {% elif mode == 'holiday' %}     Holiday
-          {% else %}                       {{ mode | default('Starting...') | title }}
+          {% elif mode == 'safe_mode' %}  Safe mode
+          {% elif mode == 'starting' %}   Starting
+          {% elif mode == 'error' %}      Error
+          {% else %}                       Unavailable
           {% endif %}
         icon: >
-          {% set mode = state_attr('sensor.pumpsteer', 'mode') %}
+          {% set status = states('sensor.pumpsteer_controller_status') %}
+          {% set mode = status if status not in ['unknown', 'unavailable'] else state_attr('sensor.pumpsteer', 'mode') %}
           {% if mode == 'normal' %}        mdi:tune
           {% elif mode == 'preheating' %}  mdi:fire-alert
           {% elif mode == 'pre_braking' %} mdi:car-brake-alert
@@ -27,13 +32,15 @@ template:
           {% elif mode == 'summer_mode' %} mdi:weather-sunny
           {% elif mode == 'precool' %}     mdi:snowflake-alert
           {% elif mode == 'holiday' %}     mdi:beach
+          {% elif mode in ['safe_mode', 'error'] %} mdi:alert-circle
           {% else %}                       mdi:help-circle
           {% endif %}
 
       - name: "PumpSteer Status"
         unique_id: ps_status_summary
         state: >
-          {% set mode = state_attr('sensor.pumpsteer', 'mode') %}
+          {% set status = states('sensor.pumpsteer_controller_status') %}
+          {% set mode = status if status not in ['unknown', 'unavailable'] else state_attr('sensor.pumpsteer', 'mode') %}
           {% set price = state_attr('sensor.pumpsteer', 'price_category') | default('') %}
           {% set indoor = state_attr('sensor.pumpsteer', 'indoor_temperature') | float(0) %}
           {% set target = state_attr('sensor.pumpsteer', 'target_temperature') | float(0) %}
@@ -54,8 +61,14 @@ template:
             🧊 Pre-cooling — warm period ahead
           {% elif mode == 'holiday' %}
             🏖️ Holiday mode
-          {% else %}
+          {% elif mode == 'safe_mode' %}
+            ⚠️ Safe mode — optimization paused
+          {% elif mode == 'starting' %}
             🔄 Starting up...
+          {% elif mode == 'error' %}
+            ⚠️ Controller error
+          {% else %}
+            ⚠️ Controller unavailable
           {% endif %}
         icon: mdi:information-outline
 

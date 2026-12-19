@@ -267,3 +267,113 @@ def test_normal_day_still_uses_today_and_tomorrow():
     assert len(prices) == 192
     assert slot == 48
     assert sensor._current_price == pytest.approx(1.48)
+
+
+def test_short_restart_keeps_integral_and_preheat_memory(ctl, monkeypatch):
+    """Recreate a restart with a large learned PI correction."""
+    from custom_components.pumpsteer.sensor import PumpSteerSensor
+    from homeassistant.helpers import restore_state
+
+    old, states, clock = ctl
+    states["sensor.indoor"].state = "21.0"
+    asyncio.run(old.async_update())
+    old._pi._integral = -5.8
+    asyncio.run(old.async_update())
+    expected = old.state
+    monkeypatch.setattr(restore_state, "ExtraStoredData", object, raising=False)
+    saved = old.extra_restore_state_data.as_dict()
+    new = PumpSteerSensor(old.hass, old._config_entry)
+    new.hass.is_running = False
+    new.hass.bus = SimpleNamespace(async_listen_once=lambda *a: lambda: None)
+    new._config_entry.add_update_listener = lambda callback: lambda: None
+    new.async_get_last_extra_data = lambda: _extra(saved)
+    new.async_write_ha_state = lambda: None
+    new._get_prices = old._get_prices
+    new._forecast_temps = old._forecast_temps
+    clock[0] += timedelta(minutes=2)
+    asyncio.run(new.async_added_to_hass())
+    assert new._pi._integral == pytest.approx(-5.8)
+    assert new.state is None
+    assert new.extra_state_attributes["mode"] == "starting"
+    new.hass.is_running = True
+    calls_before_start = list(new.hass.services.calls)
+    asyncio.run(new._handle_ha_started(SimpleNamespace(time_fired=clock[0])))
+    clock[0] += timedelta(seconds=59)
+    asyncio.run(new.async_update())
+    assert new.hass.services.calls == calls_before_start
+    assert new.state is None
+    clock[0] += timedelta(seconds=1)
+    asyncio.run(new.async_update())
+    assert new.extra_state_attributes["mode"] == "normal"
+    assert new._pi._integral == pytest.approx(-5.8)
+    assert new.state == expected
+
+
+async def _extra(saved):
+    return SimpleNamespace(as_dict=lambda: saved)
+
+
+def test_restored_preheat_ramp_is_not_reset(monkeypatch):
+    saved = _stored(0.0, 2)
+    saved.update(pi_integral=-3.0, preheat_ramp=0.65, previous_aggressiveness=3)
+    sensor, states = _restarted(monkeypatch, saved)
+    assert sensor._pi._integral == -3.0
+    assert sensor._preheat_ramp == 0.65
+    prices = states["sensor.price"].attributes["today"]
+    prices[:] = [1.0] * 96
+    prices[40:42] = [10.0] * 2
+    # A two-minute outage must not reset or fast-forward the actual preheat ramp.
+    sample = _cycle(sensor, monkeypatch, 70, [0.0] * 6)
+    assert sample["mode"] == "preheating"
+    assert 0.65 < sensor._preheat_ramp <= 0.75
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), 99, "bad"])
+def test_restart_rejects_corrupt_control_memory(monkeypatch, value):
+    saved = _stored(0.0, 2)
+    saved.update(pi_integral=value, preheat_ramp=value, previous_aggressiveness=99)
+    sensor, _ = _restarted(monkeypatch, saved)
+    assert sensor._pi.integral == 0.0
+    assert sensor._preheat_ramp == 0.0
+    assert sensor._prev_aggressiveness is None
+
+
+def test_restart_discards_expired_pi_and_preheat_memory(monkeypatch):
+    saved = _stored(0.0, 31)
+    saved.update(pi_integral=-3.0, preheat_ramp=0.65, previous_aggressiveness=3)
+    sensor, _ = _restarted(monkeypatch, saved)
+    asyncio.run(
+        sensor._enter_safe_mode("Missing sensors", None, BASE + timedelta(minutes=70))
+    )
+    assert sensor._pi.integral == 0.0
+    assert sensor._preheat_ramp == 0.0
+
+
+def test_upgrade_recovers_matching_legacy_pi_snapshot(ctl, monkeypatch):
+    from custom_components.pumpsteer.sensor import PumpSteerSensor
+    from homeassistant.helpers import restore_state
+
+    old, _, clock = ctl
+    asyncio.run(old.async_update())
+    old._pi._integral = -5.8
+    asyncio.run(old.async_update())
+    monkeypatch.setattr(restore_state, "ExtraStoredData", object, raising=False)
+    saved = old.extra_restore_state_data.as_dict()
+    for key in ("pi_integral", "preheat_ramp", "previous_aggressiveness"):
+        del saved[key]
+    new = PumpSteerSensor(old.hass, old._config_entry)
+    new.hass.is_running = False
+    new.hass.bus = SimpleNamespace(async_listen_once=lambda *a: lambda: None)
+    new._config_entry.add_update_listener = lambda callback: lambda: None
+    new.async_get_last_extra_data = lambda: _extra(saved)
+
+    async def last_state():
+        return SimpleNamespace(
+            state=str(old.state), attributes=old.extra_state_attributes
+        )
+
+    new.async_get_last_state = last_state
+    clock[0] += timedelta(minutes=2)
+    asyncio.run(new.async_added_to_hass())
+    assert new._pi.integral == pytest.approx(-5.8)
+    assert new._prev_aggressiveness == 0

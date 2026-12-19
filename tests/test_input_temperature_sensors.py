@@ -91,7 +91,7 @@ def test_start_restore_then_reload_uses_live_values(temperatures, monkeypatch):
     _report(states, clock, restored=True)
     asyncio.run(controller._handle_ha_started(None))
     assert [e.available for e in entities] == [False, False]
-    clock[0] += timedelta(seconds=1)
+    clock[0] += timedelta(minutes=1)
     _report(states, clock)
     asyncio.run(controller.async_update())
     assert [e.native_value for e in entities] == [21.0, -3.3]
@@ -256,7 +256,7 @@ def test_setup_registers_two_inputs_with_original_controller(request):
             controller.hass, controller._config_entry, add_entities
         )
     )
-    assert len(added) == 5
+    assert len(added) == 6
     assert added[0].unique_id == "safe-mode-test"
     assert [e._attr_translation_key for e in added[2:4]] == [
         "indoor_temperature",
@@ -264,6 +264,8 @@ def test_setup_registers_two_inputs_with_original_controller(request):
     ]
     assert all(e._controller is added[0] for e in added[2:4])
     assert added[4]._attr_unique_id == "safe-mode-test_estimated_savings"
+    assert added[5]._attr_unique_id == "safe-mode-test_controller_status"
+    assert added[5]._controller is added[0]
 
 
 def test_control_temperature_keeps_legacy_id_suggestion(temperatures):

@@ -394,8 +394,9 @@ def test_startup_rejects_restored_both_and_fails_over_to_live_backup(temperature
     assert controller.hass.services.calls == []
     assert outdoor_entity.available is False
 
-    # Backup receives a fresh live report while primary remains restored.
-    clock[0] += timedelta(seconds=1)
+    # Backup receives a fresh live report after the startup pause while the
+    # primary remains restored.
+    clock[0] += timedelta(minutes=1)
     states["sensor.indoor"].attributes = {}
     states["sensor.indoor"].last_reported = clock[0]
     states["sensor.outdoor_backup"].attributes = {"unit_of_measurement": "°C"}
@@ -683,3 +684,35 @@ def test_guard_keeps_both_outdoor_listeners_if_selection_unknown(
         watched["sensor.backup"](None)
         assert not valid()
     assert not watched
+
+
+def test_interrupted_cycle_does_not_count_twice_for_primary_failback(
+    temperatures, monkeypatch
+):
+    controller, states, clock, _, _ = temperatures
+    controller._config_entry.options["outdoor_temp_entity_2"] = "sensor.outdoor_backup"
+    states["sensor.outdoor_backup"] = SimpleNamespace(
+        state="-5.5", attributes={"unit_of_measurement": "°C"}
+    )
+    states["sensor.outdoor"].state = "unavailable"
+    asyncio.run(controller.async_update())
+    assert controller._outdoor_active_entity == "sensor.outdoor_backup"
+
+    # The preferred source recovers, but this is only its first healthy cycle.
+    states["sensor.outdoor"].state = "-3.3"
+    clock[0] += timedelta(minutes=10)
+
+    async def forecast():
+        states["sensor.indoor"].state = "unavailable"
+        return []
+
+    monkeypatch.setattr(controller, "_forecast_temps", forecast)
+    asyncio.run(controller.async_update())
+    assert controller.extra_state_attributes["mode"] == MODE_SAFE
+    assert controller.state == -5.5
+    assert controller._outdoor_primary_recovery == 1
+    assert controller._outdoor_active_entity == "sensor.outdoor_backup"
+    assert [call[2]["value"] for call in controller.hass.services.calls[-2:]] == [
+        -5.5,
+        -5.5,
+    ]

@@ -107,6 +107,9 @@ async def main():
         for entity, value in (("sensor.indoor", "21"), ("sensor.outdoor", "-3.3")):
             hass.states.async_set(entity, value, {"unit_of_measurement": "°C"})
         await sensor.async_update()
+        assert calls == []  # Fresh sources must not skip the startup pause.
+        await asyncio.sleep(60)
+        await sensor.async_update()
         await hass.async_block_till_done()
         assert calls == ["number_applied", "ACTIVE"], calls
         result["scenarios"].append("awaited_number_handler_before_ACTIVE")

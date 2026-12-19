@@ -1,5 +1,58 @@
 # PumpSteer – arbetsstatus
 
+## Startup and temperature-input stability regression
+
+2026-12-19 · `fix/startup-temperature-stability` (PR against `develop`)
+
+- Reproduced the reported false Safe Mode in six cases (0.01–0.05 °C
+  temperature updates during price/forecast awaits or output dispatch) and
+  the premature control start in a seventh test. All seven failed on
+  `develop` before the fix.
+- Wait 60 seconds after HA starts, publishing a distinct `starting` status
+  without output; retry missing temperature inputs every 15 seconds and
+  cancel the retry on qualification or unload. Integration reload while HA
+  is running remains immediate. Current non-restored change-only inputs
+  qualify when the delay ends; restored, invalid and unavailable readings
+  remain rejected.
+- Allow up to 0.1 °C drift from the same valid source mix and refresh the
+  qualified snapshot before control. Reject actual source loss even when a
+  weighted outdoor average would stay unchanged. Log mismatch details at
+  debug level. Keep the existing safety behavior for larger changes,
+  configuration changes, and the Relay Guard's separate Active permission.
+- PI, price/brake/preheat logic, output intervals, watchdog, configuration,
+  and storage keys are unchanged. No version bump, release or production
+  deployment; the planned 2.4.0 release remains a separate decision.
+- Verification: 1404 offline pytest cases passed on Python 3.12; Ruff
+  0.15.8 lint and format, Node syntax and version validation passed. The
+  real-Core probe was updated for the delay but not run; physical equipment
+  and the GitHub Python matrix still require verification.
+- Next decision: review the PR, confirm all CI checks, then owner approval
+  before merging into `develop` or deploying to physical equipment.
+
+## Restart control memory and observable Safe Mode (PR #322 follow-up)
+
+2026-12-19 · `fix/startup-temperature-stability`
+
+- Reproduced loss of PI integral and preheat ramp across a restart, a missing
+  indoor sensor during forecast preparation discarding a still-valid outdoor
+  reading, and unavailable virtual temperature hiding controller status.
+- Persist bounded PI/preheat state and previous aggressiveness alongside
+  existing brake history. A matching legacy regular-control snapshot can
+  recover PI diagnostics on upgrade. Preserve the 30-minute hold window;
+  invalid values, expired memory and backwards clocks cannot restore old
+  control corrections. A simulated restart with a -5.8 °C integral now keeps
+  the same virtual temperature after the 60-second startup delay.
+- Requalify outdoor input before sending passthrough when calculation is
+  interrupted before dispatch; keep receiver state unverified, normal output
+  intervals, failback hysteresis and partial-dispatch/Relay Guard safeguards.
+- Add an independent controller status entity and use it in the panel,
+  debug export and sample templates. Existing configured templates are not
+  automatically changed.
+- Verification: 1415 offline pytest cases passed on Python 3.12; Ruff lint
+  and format, Node syntax and panel/WaterSteer render checks, and version
+  validation passed. GitHub CI matrix and owner review are required before
+  merge. No physical receiver test, version bump, release or deployment.
+
 ## 2.4.0 final release review
 
 2026-12-19 · `docs/final-release-notes-2.4.0` (PR against `develop`, feature freeze)

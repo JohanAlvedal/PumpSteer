@@ -136,7 +136,11 @@ shown above the form.
 
 Read-only and available to every panel user: the selected PumpSteer entity's
 state, operating mode, input temperatures, price/braking data, Thermal
-Learning diagnostics and expandable raw attributes. With WaterSteer enabled,
+Learning diagnostics and expandable raw attributes. The controller status sensor
+(`sensor.pumpsteer_controller_status` by default) keeps startup, Safe Mode and
+errors visible even if the virtual temperature is unavailable. Use this entity
+instead of relying on the numeric sensor's mode attribute in custom dashboards.
+With WaterSteer enabled,
 a **WaterSteer – decision details** section shows the latest published
 decision, the stage that decided it and the full decision chain.
 

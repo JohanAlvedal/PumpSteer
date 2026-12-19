@@ -46,6 +46,7 @@ _DATA_KEY = "pumpsteer_frontend"
 # Entity keys exposed to the panel: (domain, unique_id suffix or "" for entry_id).
 _ENTITY_MAP: dict[str, tuple[str, str]] = {
     "control": ("sensor", ""),
+    "controller_status": ("sensor", "_controller_status"),
     "savings": ("sensor", "_estimated_savings"),
     "outlook": ("sensor", "_thermal_outlook"),
     "indoor": ("sensor", "_indoor_temperature"),
