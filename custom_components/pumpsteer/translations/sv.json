@@ -1,4 +1,130 @@
 {
+  "config": {
+    "step": {
+      "user": {
+        "title": "PumpSteer – inställningar",
+        "data": {
+          "indoor_temp_entity": "Inomhustemperatursensor",
+          "real_outdoor_entity": "Utomhustemperatursensor",
+          "electricity_price_entity": "Elprisensor",
+          "outdoor_source_mode": "Källa för utomhustemperatur",
+          "weather_entity": "Väderentitet (valfri)",
+          "price_tomorrow_entity": "Elprisensor (imorgon)"
+        },
+        "data_description": {
+          "outdoor_source_mode": "Egna givare (standard) använder utomhusgivaren. Endast väder använder väderentitetens aktuella temperatur; utomhusgivaren blir då en valfri reserv. Viktad kombination väger samman båda. Varning: med Endast väder och ingen egen utomhusgivare går PumpSteer i säkert läge så fort väderdata saknas, till exempel vid internetavbrott.",
+          "weather_entity": "Används för prognosbaserad förvärmning och förkylning, och som utomhuskälla i Endast väder och Viktad kombination.",
+          "price_tomorrow_entity": "Morgondagens priser. Kan vara samma entitet som för idag om den har tomorrow eller raw_tomorrow."
+        }
+      }
+    },
+    "error": {
+      "required": "Det här fältet är obligatoriskt",
+      "entity_not_found": "Entiteten hittades inte",
+      "entity_unavailable": "Entiteten är otillgänglig",
+      "unknown": "Ett okänt fel uppstod",
+      "required_for_outdoor_mode": "Den här källan för utomhustemperatur kräver en väderentitet",
+      "invalid_outdoor_mode": "Okänd källa för utomhustemperatur",
+      "invalid_control_mode": "Okänt WaterSteer-styrläge"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PumpSteer – alternativ",
+        "data": {
+          "indoor_temp_entity": "Inomhustemperatursensor",
+          "real_outdoor_entity": "Utomhustemperatursensor",
+          "outdoor_temp_entity_2": "Reservsensor för utomhustemperatur (valfri)",
+          "outdoor_source_mode": "Källa för utomhustemperatur",
+          "outdoor_sensor_weight": "Utomhusvikt – egna givare",
+          "outdoor_weather_weight": "Utomhusvikt – väder",
+          "electricity_price_entity": "Elprisensor (idag)",
+          "price_tomorrow_entity": "Elprisensor (imorgon)",
+          "pid_kp": "Temperaturrespons (Kp)",
+          "pid_ki": "Långsiktig korrigering (Ki)",
+          "pid_kd": "Dämpning vid snabba förändringar (Kd)",
+          "pid_integral_clamp": "Gräns för långsiktig korrigering",
+          "pid_output_clamp": "Maximal temperaturjustering",
+          "notify_service": "Notifieringstjänst (valfri, t.ex. notify.mobile_app_min_telefon)",
+          "preheat_boost_enabled": "Aktivera förvärmning",
+          "ohmigo_entity": "Ohmigo-entitet (valfri)",
+          "ohmigo_interval_minutes": "Ohmigo push-intervall",
+          "modbus_service": "Generisk utgångstjänst",
+          "modbus_payload_template": "Mall för generisk utgångspayload",
+          "modbus_interval_minutes": "Intervall för generisk utgång",
+          "ohmigo_relay_entity": "Ohmigo Active/Bypass-relä (valfritt)",
+          "notification_level": "Prisnotiser",
+          "notification_cooldown_minutes": "Spärrtid för upprepade prisnotiser",
+          "savings_kwh_per_c_hour": "Uppskattad besparing: kWh per °C och timme",
+          "show_panel": "Visa PumpSteer-panel i sidomenyn",
+          "indoor_temp_weight_1": "Vikt för primär inomhusgivare",
+          "indoor_temp_entity_2": "Sekundär inomhustemperaturgivare (valfri)",
+          "indoor_temp_weight_2": "Vikt för sekundär inomhusgivare",
+          "indoor_temp_entity_3": "Tredje inomhustemperaturgivare (valfri)",
+          "indoor_temp_weight_3": "Vikt för tredje inomhusgivare",
+          "hot_water_enabled": "Aktivera WaterSteer (varmvattenoptimering)",
+          "hot_water_temperature_entity": "Varmvattentemperaturgivare (valfri)",
+          "hot_water_production_entity": "Signal för varmvattenproduktion (valfri)",
+          "hot_water_production_change_driven": "Produktionssignalen rapporterar bara vid ändring",
+          "hot_water_hygiene_entity": "Signal för värmepumpens hygienprogram (valfri)",
+          "hot_water_control_mode": "WaterSteer-styrläge",
+          "weather_entity": "Väderentitet (valfri)"
+        },
+        "data_description": {
+          "pid_kp": "Hur kraftigt PumpSteer reagerar på aktuell temperaturdifferens. Typiskt intervall: 2,0 till 5,0.",
+          "pid_ki": "Hur mycket PumpSteer korrigerar långsiktig drift. Typiskt intervall: 0,01 till 0,05.",
+          "pid_kd": "Hur mycket PumpSteer reagerar på snabba temperaturförändringar. Håll på 0,0 om du inte trimmar det medvetet.",
+          "pid_integral_clamp": "Begränsar uppbyggd långsiktig korrigering för att minska windup. Typiskt intervall: 5,0 till 10,0.",
+          "pid_output_clamp": "Begränsar hur många grader PumpSteer maximalt justerar börvärdet.",
+          "notify_service": "Lämna tomt för att använda beständiga notifieringar i HA:s sidofält istället.",
+          "preheat_boost_enabled": "När aktiverad värmer PumpSteer extra inför dyra perioder för att bygga upp termisk massa.",
+          "ohmigo_entity": "PumpSteer skickar den virtuella utetemperaturen till den här entiteten efter varje uppdatering. Lämna tomt för att inaktivera. Slå av/på utan att konfigurera om via brytaren 'Ohmigo Push'.",
+          "ohmigo_interval_minutes": "Minsta tid mellan push-uppdateringar till Ohmigo. Standard 5 minuter. Förändringar under 0,2 °C behandlas som oförändrade, men aktuellt börvärde skickas på nytt när intervallet löpt ut för att hålla Ohmigos watchdog aktiv.",
+          "modbus_service": "Home Assistant-tjänsten som ska anropas, till exempel modbus.write_register, mqtt.publish eller input_number.set_value.",
+          "modbus_payload_template": "YAML-mall för tjänsteanropets payload. Mallen kan använda variabeln fake_temp.",
+          "modbus_interval_minutes": "Minsta tid mellan anrop från Generic Output System.",
+          "ohmigo_relay_entity": "Valfri switch-entitet för Ohmigos Active/Bypass-relä. När den är konfigurerad skapar PumpSteer en separat Relay Guard-brytare. Skyddet återställer bara ett uttryckligt OFF-läge när Ohmigo Push är på; unknown eller unavailable skickar aldrig något reläkommando.",
+          "notification_level": "Välj alla prisnotiser, endast bromsning eller inga. Den befintliga notisbrytaren är fortfarande huvudbrytare.",
+          "notification_cooldown_minutes": "Minsta tid mellan två notiser av samma typ. Välj 0 för ingen spärr; 60 minuter rekommenderas. Bromsning och förvärmning har separata spärrtider.",
+          "savings_kwh_per_c_hour": "Antagen elförbrukning per °C signalförskjutning och timme. Används bara för sensorn Estimated Savings. 0,07 är en grov standard för ett hus som förlorar ~200 W/K med COP ~3. Påverkar inte styrningen.",
+          "show_panel": "Lägger till PumpSteer-sidan i Home Assistants sidomeny, med status, diagram, guidade inställningar för administratörer och diagnostik. Stängs den av försvinner sidan; styrningen fortsätter.",
+          "indoor_temp_weight_1": "Relativ vikt för den primära inomhusgivaren när flera inomhusgivare är konfigurerade.",
+          "indoor_temp_entity_2": "Valfri andra inomhusgivare för viktad medeltemperatur.",
+          "indoor_temp_weight_2": "Relativ vikt för den sekundära inomhusgivaren.",
+          "indoor_temp_entity_3": "Valfri tredje inomhusgivare för viktad medeltemperatur.",
+          "indoor_temp_weight_3": "Relativ vikt för den tredje inomhusgivaren.",
+          "hot_water_enabled": "WaterSteer: separat rådgivande varmvattenoptimering. Inga fysiska tjänsteanrop utförs.",
+          "hot_water_temperature_entity": "Välj en givare i °C. Utan givare begärs aldrig blockering.",
+          "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
+          "hot_water_production_change_driven": "Av (standard): signalen måste rapportera minst varannan timme, annars räknas den som otillgänglig. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat 'ingen produktion' kan då tillåta blockering medan värmepumpen värmer.",
+          "hot_water_hygiene_entity": "Valfri signal som är på under hygienprogrammet. Okänd signal stoppar blockeringsbegäran.",
+          "hot_water_control_mode": "Värmepump – endast blockering (standard): WaterSteer begär bara blockering av varmvattenproduktionen medan det lönar sig att vänta. Extra varmvatten föreslås som tidigare vid säkerhetsåterhämtning. Värmepump – blockering och extra varmvatten: WaterSteer kan även begära extra varmvatten för planerade billiga laddningar som värmepumpen inte startar själv. Varning: på många värmepumpar startar extra varmvatten elpatronen, vilket kan kosta mer än det sparar. Direkt ON/OFF-styrning: för en vanlig elektrisk varmvattenberedare utan egen smart styrning. WaterSteer planerar när den ska värma och publicerar en separat uppvärmningsbegäran; blockering och extra är alltid av. Säkert läge är PÅ: en otillgänglig begäran ska ge beredaren ström så att dess egen termostat styr, och en oberoende watchdog som fungerar utan Home Assistant krävs. Beredarens termostat, överhettningsskydd och hygienfunktioner har alltid företräde.",
+          "outdoor_source_mode": "Egna givare (standard) använder primär- och reservgivaren. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman båda. Varning: med Endast väder och ingen egen utomhusgivare går PumpSteer i säkert läge så fort väderdata saknas, till exempel vid internetavbrott.",
+          "outdoor_sensor_weight": "Relativ vikt för de egna utomhusgivarna i viktat läge.",
+          "outdoor_weather_weight": "Relativ vikt för vädertemperaturen i viktat läge.",
+          "weather_entity": "Används för prognosbaserad förvärmning och förkylning, och som utomhuskälla i Endast väder och Viktad kombination."
+        }
+      }
+    },
+    "error": {
+      "required": "Det här fältet är obligatoriskt",
+      "entity_not_found": "Entiteten hittades inte",
+      "entity_unavailable": "Entiteten är otillgänglig",
+      "unsupported_unit": "Temperaturenheten stöds inte",
+      "duplicate_outdoor_sensor": "Reservgivaren måste skilja sig från den primära utegivaren",
+      "invalid_notification_setting": "Ogiltig notisinställning",
+      "duplicate_indoor_sensor": "Varje inomhusgivare kan bara väljas en gång",
+      "invalid_weight": "Vikten måste vara ett positivt tal",
+      "invalid_outdoor_mode": "Okänd källa för utomhustemperatur",
+      "required_for_outdoor_mode": "Den här källan för utomhustemperatur kräver en väderentitet",
+      "backup_requires_primary": "En reservgivare för utomhus kräver en primär utomhusgivare",
+      "invalid_control_mode": "Okänt WaterSteer-styrläge",
+      "concurrent_change": "Inställningarna ändrades på annat ställe (till exempel i PumpSteer-panelen) medan dialogen var öppen. De aktuella värdena visas; gör din ändring igen.",
+      "invalid_domain": "Den här typen av entitet kan inte användas här",
+      "unknown": "Ett okänt fel uppstod"
+    }
+  },
   "entity": {
     "sensor": {
       "indoor_temperature": {
@@ -10,66 +136,47 @@
       "control_temperature": {
         "name": "Styrtemperatur"
       },
-      "temperature": { "name": "Varmvattentemperatur" },
-      "status": { "name": "WaterSteer-status" },
-      "remaining": { "name": "Återstående varmvattenkapacitet" },
-      "confidence": { "name": "WaterSteers konfidens" }
-    },
-    "binary_sensor": {
-      "block_requested": { "name": "WaterSteer begär blockering" },
-      "extra_requested": { "name": "WaterSteer begär extra varmvatten" },
-      "heating_requested": { "name": "WaterSteer begär uppvärmning" },
-      "safety": { "name": "WaterSteer-säkerhet" }
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "data": {
-          "hot_water_enabled": "Aktivera WaterSteer (varmvattenoptimering)",
-          "hot_water_temperature_entity": "Varmvattentemperaturgivare (valfri)",
-          "hot_water_production_entity": "Signal för varmvattenproduktion (valfri)",
-          "hot_water_production_change_driven": "Produktionssignalen rapporterar bara vid ändring",
-          "hot_water_hygiene_entity": "Signal för värmepumpens hygienprogram (valfri)",
-          "hot_water_control_mode": "WaterSteer-styrläge",
-          "outdoor_source_mode": "Källa för utomhustemperatur",
-          "outdoor_sensor_weight": "Utomhusvikt – egna givare",
-          "outdoor_weather_weight": "Utomhusvikt – väder"
-        },
-        "data_description": {
-          "hot_water_enabled": "WaterSteer: separat rådgivande varmvattenoptimering. Inga fysiska tjänsteanrop utförs.",
-          "hot_water_temperature_entity": "Välj en givare i °C. Utan givare begärs aldrig blockering.",
-          "hot_water_production_entity": "Valfri signal som visar om värmepumpen redan producerar varmvatten.",
-          "hot_water_production_change_driven": "Av (standard): signalen måste rapportera minst varannan timme, annars räknas den som otillgänglig. På: ett oförändrat värde godtas utan åldersgräns. Slå bara på om källintegrationen pålitligt gör entiteten otillgänglig vid kommunikationsfel. Tillgänglighet ensam garanterar inte kommunikationshälsa: en källa som tappar kontakten utan att bli otillgänglig behåller sitt senaste värde, och ett fastnat 'ingen produktion' kan då tillåta blockering medan värmepumpen värmer.",
-          "hot_water_hygiene_entity": "Valfri signal som är på under hygienprogrammet. Okänd signal stoppar blockeringsbegäran.",
-          "hot_water_control_mode": "Värmepump – endast blockering (standard): WaterSteer begär bara blockering av varmvattenproduktionen medan det lönar sig att vänta. Extra varmvatten föreslås som tidigare vid säkerhetsåterhämtning. Värmepump – blockering och extra varmvatten: WaterSteer kan även begära extra varmvatten för planerade billiga laddningar som värmepumpen inte startar själv. Varning: på många värmepumpar startar extra varmvatten elpatronen, vilket kan kosta mer än det sparar. Direkt ON/OFF-styrning: för en vanlig elektrisk varmvattenberedare utan egen smart styrning. WaterSteer planerar när den ska värma och publicerar en separat uppvärmningsbegäran; blockering och extra är alltid av. Säkert läge är PÅ: en otillgänglig begäran ska ge beredaren ström så att dess egen termostat styr, och en oberoende watchdog som fungerar utan Home Assistant krävs. Beredarens termostat, överhettningsskydd och hygienfunktioner har alltid företräde.",
-          "outdoor_source_mode": "Egna givare (standard) använder primär- och reservgivaren. Endast väder använder väderentitetens aktuella temperatur, med egna givare som valfri reserv. Viktad kombination väger samman båda. Varning: med Endast väder och ingen egen utomhusgivare går PumpSteer i säkert läge så fort väderdata saknas, till exempel vid internetavbrott.",
-          "outdoor_sensor_weight": "Relativ vikt för de egna utomhusgivarna i viktat läge.",
-          "outdoor_weather_weight": "Relativ vikt för vädertemperaturen i viktat läge."
-        }
+      "temperature": {
+        "name": "Varmvattentemperatur"
+      },
+      "status": {
+        "name": "WaterSteer-status"
+      },
+      "remaining": {
+        "name": "Återstående varmvattenkapacitet"
+      },
+      "confidence": {
+        "name": "WaterSteers konfidens"
       }
     },
-    "error": {
-      "invalid_control_mode": "Okänt WaterSteer-styrläge",
-      "invalid_outdoor_mode": "Okänd källa för utomhustemperatur",
-      "required_for_outdoor_mode": "Den här källan för utomhustemperatur kräver en väderentitet",
-      "backup_requires_primary": "En reservgivare för utomhus kräver en primär utomhusgivare",
-      "concurrent_change": "Inställningarna ändrades på annat ställe (till exempel i PumpSteer-panelen) medan dialogen var öppen. De aktuella värdena visas; gör din ändring igen."
+    "binary_sensor": {
+      "block_requested": {
+        "name": "WaterSteer begär blockering"
+      },
+      "extra_requested": {
+        "name": "WaterSteer begär extra varmvatten"
+      },
+      "heating_requested": {
+        "name": "WaterSteer begär uppvärmning"
+      },
+      "safety": {
+        "name": "WaterSteer-säkerhet"
+      }
     }
   },
   "selector": {
-    "hot_water_control_mode": {
-      "options": {
-        "block_only": "Värmepump – endast blockering",
-        "block_and_extra": "Värmepump – blockering och extra varmvatten",
-        "direct_on_off": "Direkt ON/OFF-styrning (elektrisk varmvattenberedare)"
-      }
-    },
     "outdoor_source_mode": {
       "options": {
         "sensor": "Egna givare",
         "weather": "Endast väder",
         "weighted": "Viktad kombination"
+      }
+    },
+    "hot_water_control_mode": {
+      "options": {
+        "block_only": "Värmepump – endast blockering",
+        "block_and_extra": "Värmepump – blockering och extra varmvatten",
+        "direct_on_off": "Direkt ON/OFF-styrning (elektrisk varmvattenberedare)"
       }
     }
   }

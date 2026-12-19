@@ -7,10 +7,14 @@
           "indoor_temp_entity": "Indoor temperature sensor",
           "real_outdoor_entity": "Outdoor temperature sensor",
           "electricity_price_entity": "Electricity price sensor",
-          "outdoor_source_mode": "Outdoor temperature source"
+          "outdoor_source_mode": "Outdoor temperature source",
+          "weather_entity": "Weather entity (optional)",
+          "price_tomorrow_entity": "Electricity price sensor (tomorrow)"
         },
         "data_description": {
-          "outdoor_source_mode": "Own sensors (default) uses the outdoor sensor. Weather only uses the weather entity's current temperature; the outdoor sensor is then an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage."
+          "outdoor_source_mode": "Own sensors (default) uses the outdoor sensor. Weather only uses the weather entity's current temperature; the outdoor sensor is then an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage.",
+          "weather_entity": "Used for forecast-based preheat and precool, and as the outdoor source in Weather only and Weighted combination.",
+          "price_tomorrow_entity": "Tomorrow's prices. Can be the same entity as today's when it exposes tomorrow or raw_tomorrow."
         }
       }
     },
@@ -69,7 +73,12 @@
           "hot_water_production_entity": "Hot water production signal (optional)",
           "hot_water_production_change_driven": "Production signal reports only on change",
           "hot_water_hygiene_entity": "Heat pump hygiene program signal (optional)",
-          "hot_water_control_mode": "WaterSteer control mode"
+          "hot_water_control_mode": "WaterSteer control mode",
+          "weather_entity": "Weather entity (optional)",
+          "notify_service": "Notification service (optional, e.g. notify.mobile_app_my_phone)",
+          "ohmigo_entity": "Ohmigo setpoint entity (optional)",
+          "ohmigo_interval_minutes": "Ohmigo push interval",
+          "preheat_boost_enabled": "Enable preheat boost"
         },
         "data_description": {
           "pid_kp": "How strongly PumpSteer reacts to current temperature error. Typical range: 2.0 to 5.0.",
@@ -88,7 +97,7 @@
           "notification_level": "Choose all price alerts, braking only, or none. The existing Notifications switch remains the master on/off control.",
           "notification_cooldown_minutes": "Minimum time between repeated alerts of the same type. Choose 0 for no limit; 60 minutes is recommended. Braking and preheating have independent timers.",
           "savings_kwh_per_c_hour": "Assumed electricity use per °C of signal offset per hour, used only for the Estimated Savings sensor. 0.07 is a rough default for a house losing ~200 W/K with COP ~3. Has no effect on control.",
-          "show_panel": "Adds a PumpSteer page to the Home Assistant sidebar. Display only; turning it off removes the page.",
+          "show_panel": "Adds the PumpSteer page to the Home Assistant sidebar, with status, charts, guided settings for administrators and diagnostics. Turning it off removes the page; control keeps running.",
           "indoor_temp_weight_1": "Relative weight for the primary indoor sensor when multiple indoor sensors are configured.",
           "indoor_temp_entity_2": "Optional second indoor sensor for a weighted average indoor temperature.",
           "indoor_temp_weight_2": "Relative weight for the secondary indoor sensor.",
@@ -102,7 +111,12 @@
           "hot_water_control_mode": "Heat pump – block only (default): WaterSteer only asks to block hot water production while it is cheaper to wait. Extra hot water is still suggested for safety recovery, as before. Heat pump – block and extra hot water: WaterSteer may also request extra hot water for planned cheap charges that the heat pump does not start on its own. Warning: on many heat pumps extra hot water engages the immersion heater, which can cost more than it saves. Direct ON/OFF control: for a plain electric water heater without its own smart control. WaterSteer plans when it should heat and publishes a separate heating request; block and extra are always off. The safe state is ON: an unavailable request must give the heater power so its own thermostat decides, and an independent watchdog that works without Home Assistant is required. The heater's thermostat, overheating protection and hygiene functions always take precedence.",
           "outdoor_source_mode": "Own sensors (default) uses the primary and backup sensors. Weather only uses the current temperature of the weather entity, with own sensors as an optional fallback. Weighted combines both. Warning: with Weather only and no own outdoor sensor, PumpSteer enters safe mode whenever weather data is missing, for example during an internet outage.",
           "outdoor_sensor_weight": "Relative weight for the own outdoor sensors in weighted mode.",
-          "outdoor_weather_weight": "Relative weight for the weather temperature in weighted mode."
+          "outdoor_weather_weight": "Relative weight for the weather temperature in weighted mode.",
+          "weather_entity": "Used for forecast-based preheat and precool, and as the outdoor source in Weather only and Weighted combination.",
+          "notify_service": "Leave empty to use persistent notifications in the HA sidebar instead.",
+          "ohmigo_entity": "PumpSteer will push the fake outdoor temperature to this number entity after each update. Leave empty to disable. Toggle without reconfiguring using the 'Ohmigo Push' switch.",
+          "ohmigo_interval_minutes": "Minimum time between pushes to Ohmigo. Default 5 minutes. Changes below 0.2 °C are treated as unchanged, but the current setpoint is resent when the interval is due to keep the Ohmigo watchdog alive.",
+          "preheat_boost_enabled": "When enabled, PumpSteer heats extra before expensive periods to build up thermal mass."
         }
       }
     },
@@ -121,7 +135,8 @@
       "required_for_outdoor_mode": "A weather entity is required for this outdoor temperature source",
       "backup_requires_primary": "A backup outdoor sensor requires a primary outdoor sensor",
       "invalid_control_mode": "Unknown WaterSteer control mode",
-      "concurrent_change": "These settings were changed elsewhere (for example in the PumpSteer panel) while this dialog was open. The current values are shown; make your change again."
+      "concurrent_change": "These settings were changed elsewhere (for example in the PumpSteer panel) while this dialog was open. The current values are shown; make your change again.",
+      "invalid_domain": "This type of entity cannot be used here"
     }
   },
   "entity": {
