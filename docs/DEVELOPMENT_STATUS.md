@@ -1,5 +1,15 @@
 # PumpSteer – arbetsstatus
 
+## 2.4.0 documentation and release review
+
+2026-12-19 · `docs/release-2.4.0` (PR against `develop`, feature freeze)
+
+- Panel: static WaterSteer safety and responsibility card (sv/en) on the WaterSteer tab and above the Settings → WaterSteer form. No confirmation dialog, setting, storage key or activation step. Checked in light/dark and desktop/mobile in a browser harness (not a real Home Assistant).
+- Docs: new `docs/WATERSTEER.md`; README, index, Installation, Configuration, Dashboard, Troubleshooting, Architecture, Roadmap, Changelog (2.4.0 draft) and Decisions (safety information, adaptive learning principles with a status review) updated against `develop`.
+- No change to control logic, WaterSteer decisions, safety limits, entity IDs, storage keys or learning data. Version still `2.3.1-beta.4`; no tag or release.
+- Open findings reported to the owner: `hacs.json` minimum 2024.4.0 vs code needing 2024.11; incomplete `translations/sv.json` (Swedish setup/options dialog mostly English) next to an unused `se.json`; `DEFAULT_SUMMER_THRESHOLD` 18 vs entity default 17; Lovelace example entities not created by `packages.yaml`; panel screenshots in docs missing.
+- Next decision: owner review of the PR before merge into `develop`; release approval for 2.4.0.
+
 ## WaterSteer stage 1: separate settings (PR #317)
 
 2026-12-17 · `feat/watersteer-settings` (draft PR #317 against `develop`)
