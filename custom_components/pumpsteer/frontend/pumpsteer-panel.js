@@ -95,6 +95,14 @@ const TEXT = {
       learning: "Inlärning", safety: "Säkerhetsvarning", price: "Prisplan",
       unknown: "Inte tillgängligt än", noSensor: "Ingen temperaturgivare vald. Normal varmvattenproduktion tillåts.",
       advisory: "Rådgivande läge: en ON-signal är endast en begäran, inte bekräftad fysisk blockering.",
+      safetyTitle: "Säkerhet och ansvar",
+      safetyIntro: "WaterSteer är en experimentell funktion för varmvattenoptimering. Den används på eget ansvar och är inget självständigt säkerhetssystem.",
+      safetyPoints: [
+        "Fel i mjukvara, hårdvara, temperaturgivare, kommunikation och externa automationer kan orsaka oväntade driftförhållanden.",
+        "Kontrollera regelbundet varmvattentemperaturen, värmepumpens funktion och ansluten styrutrustning.",
+        "WaterSteer ersätter inte värmepumpens ordinarie säkerhetsfunktioner, hygienprogram eller tillverkarens drift- och säkerhetsanvisningar.",
+        "Rådgivande läge (Ghost Mode): WaterSteer styr ingenting fysiskt själv. Externa Home Assistant-automationer kan ändå agera på signalerna och därmed påverka värmepumpen fysiskt.",
+      ],
       reason: "Beslutsskäl", reasonFallback: "Normal produktion tillåts för säkerhets skull.",
       simulation: "Planeringsvärden är uppskattningar, inte uppmätta besparingar.",
       planTitle: "WaterSteer – plan", planSub: "Validerade elpriser, temperaturgränser och planerad uppvärmning framåt.",
@@ -541,6 +549,14 @@ const TEXT = {
       learning: "Learning", safety: "Safety warning", price: "Price plan",
       unknown: "Not available yet", noSensor: "No temperature sensor selected. Normal hot water production is allowed.",
       advisory: "Advisory mode: ON is only a request, not confirmed physical blocking.",
+      safetyTitle: "Safety and responsibility",
+      safetyIntro: "WaterSteer is an experimental hot water optimization feature. You use it at your own risk, and it is not an independent safety system.",
+      safetyPoints: [
+        "Faults in software, hardware, temperature sensors, communication and external automations can cause unexpected operating conditions.",
+        "Check the hot water temperature, the heat pump's operation and any connected control equipment regularly.",
+        "WaterSteer does not replace the heat pump's own safety functions, hygiene program or the manufacturer's operating and safety instructions.",
+        "Advisory mode (Ghost Mode): WaterSteer does not control anything physically itself. External Home Assistant automations can still act on its signals and so affect the heat pump physically.",
+      ],
       reason: "Decision reason", reasonFallback: "Normal production is allowed for safety.",
       simulation: "Planning values are estimates, not measured savings.",
       planTitle: "WaterSteer Plan", planSub: "Validated electricity prices, temperature limits and planned heating ahead.",
@@ -2196,6 +2212,17 @@ class PumpSteerPanel extends HTMLElement {
     return note ? `<p class="small source-status warning" role="note" data-hw-mode-note>⚠ ${esc(note)}</p>` : "";
   }
 
+  _hotWaterSafetyNotice() {
+    // Static safety information. It adds no confirmation, setting or stored
+    // state, and it uses text plus a symbol, never colour alone.
+    const t = this._t.hotWater;
+    return `<section class="card safety-note" role="note" aria-labelledby="hw-safety-title" data-hw-safety>
+      <h2 id="hw-safety-title"><span aria-hidden="true">⚠</span> ${esc(t.safetyTitle)}</h2>
+      <p class="small">${esc(t.safetyIntro)}</p>
+      <ul class="small">${t.safetyPoints.map((point) => `<li>${esc(point)}</li>`).join("")}</ul>
+    </section>`;
+  }
+
   _renderHotWater() {
     const t = this._t.hotWater;
     const charts = this._hotWaterChartsOn();
@@ -2247,6 +2274,7 @@ class PumpSteerPanel extends HTMLElement {
     this.shadowRoot.innerHTML = `${this._style()}<div class="page">
       ${this._header(null)}${this._navigation()}${this._entryTabs()}
       ${statusCard}${chartCards}${settingsCard}
+      ${this._hotWaterSafetyNotice()}
     </div>`;
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
@@ -2295,6 +2323,7 @@ class PumpSteerPanel extends HTMLElement {
     const focus = this._captureFocus();
     this.shadowRoot.innerHTML = `${this._style()}<div class="page">
       ${this._header(null)}${this._navigation()}${this._entryTabs()}
+      ${this._hotWaterSafetyNotice()}
       ${config}
     </div>`;
     const menu = this.shadowRoot.querySelector("ha-menu-button");
@@ -4787,6 +4816,10 @@ class PumpSteerPanel extends HTMLElement {
       .unit { font-size: 15px; font-weight: 500; color: var(--secondary-text-color); }
       .small { font-size: 13px; }
       .muted { color: var(--secondary-text-color); }
+      .safety-note { border-left: 4px solid var(--ps-warn); }
+      .safety-note h2 { color: var(--primary-text-color); }
+      .safety-note ul { margin: 8px 0 0; padding-left: 20px; }
+      .safety-note li + li { margin-top: 4px; }
       .indoor-mix { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
       .mix-row.off { opacity: 0.55; }
       .mix-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--secondary-text-color); }

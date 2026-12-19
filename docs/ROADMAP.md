@@ -16,14 +16,25 @@ nav_order: 10
 
 ---
 
-## Current release line: 2.3.x
+## Current release line: 2.4.0 (planned)
 
-PumpSteer 2.3.x adds an optional built-in sidebar panel and a beta savings estimate on
-top of the PI-first control core, which has gained stronger comfort protection,
-forecast-aware preheating, clearer brake-state observability and more resilient Ohmigo
-output handling through the 2.2.x releases.
+PumpSteer 2.4.0 is planned for 20 December 2026. It collects the 2.3.1 beta
+work: guided panel settings, weighted indoor sensors, a backup outdoor sensor,
+the weather entity as outdoor source, diagnostics with JSON export, light/dark
+theme support and the optional, experimental WaterSteer hot water planner in
+advisory mode (Ghost Mode). The control core is unchanged in principle.
 
 See the [Changelog](CHANGELOG) for release-by-release details.
+
+### Planned for 2.4.0
+
+- ✅ Guided settings in the sidebar panel with validation on save, searchable sensor pickers and drafts
+- ✅ Up to three weighted indoor sensors; optional backup outdoor sensor
+- ✅ Outdoor temperature from own sensors, a weather entity or a weighted combination
+- ✅ Settings → Debug with PumpSteer and WaterSteer diagnostics and JSON export
+- ✅ Light/dark theme support and a per-panel theme choice
+- ✅ WaterSteer (optional, experimental, advisory only): plan and history charts, control modes including direct ON/OFF for electric water heaters, separate settings form, safety information
+- ✅ Hourly weather reuse across control and Thermal Outlook; thermal confidence and Relay Guard fixes
 
 ### Delivered in 2.3.x
 
@@ -115,7 +126,22 @@ default for `savings_kwh_per_c_hour`, and only then drop the beta label.
 
 ## 🟡 Planned
 
-### Hot water follow-up
+### WaterSteer follow-up (after 2.4.0)
+
+Approved as one pull request per stage against `develop` (see
+[Design Decisions](DECISIONS#approved-plan-for-the-next-stages-2026-12-17)).
+None of these stages is started or implemented in 2.4.0:
+
+- Stage 2: configurable temperature limits (40/45/50/55 °C stay the defaults).
+- Stage 3: optional read-only physical feedback entities per signal.
+- Stage 4: passive deviation monitoring and `binary_sensor.pumpsteer_dhw_deviation`.
+- Stage 5: per-event notifications, off by default.
+- A confirmation or activation step for WaterSteer's safety information.
+- Adaptive learning along the [learning principles](DECISIONS#watersteer-adaptive-learning-principles-2026-12-19):
+  gradual recency weighting, change detection, confidence that can fall on
+  mismatch, and draw detection validated across household types.
+
+Also still open:
 
 - Validate tank forecasts, demand profiles and advisory requests against real
   installation history before claiming measured savings or physical safety.
@@ -163,6 +189,9 @@ a hardware requirement.
 
 ### Configuration and UX improvements
 
+- Align the summer threshold: the number entity starts at 17 °C, the controller
+  fallback (`DEFAULT_SUMMER_THRESHOLD`) is 18 °C, and Thermal Outlook does not read the
+  entity value. Unchanged in 2.4.0 by decision.
 - Continue simplifying user-facing option labels and descriptions
 - Keep advanced constants out of the normal UI unless they have a clear user benefit
 - Improve diagnostics before adding new tuning controls
@@ -175,7 +204,7 @@ PR #314. Discover automatically, suggest intelligently, confirm explicitly.
 1. **House heating:** Suggest indoor sensors, including the existing weighted
    sensor setup. Let the user choose a physical outdoor sensor or a compatible
    Home Assistant weather integration as the primary current-temperature
-   source; a physical sensor is not required. Offer a backup source and retain
+   source (the weather source already exists in 2.4.0); a physical sensor is not required. Offer a backup source and retain
    the existing fallback behavior. Validate values, units and freshness, and
    make source loss/recovery transitions safe for the controller. Reuse the
    selected weather integration for forecasts when supported. Suggest price

@@ -101,9 +101,14 @@ entries. This cannot prove whether a list of 48 values is genuinely made of
 These can be changed at any time without restarting HA. They take effect on the next
 polling cycle after saving.
 
-Changing the optional hot water module's enabled state or source sensors
-reloads the integration so its independent models and entities start or stop
-cleanly. House heating settings and controller behavior are unchanged.
+Changing WaterSteer's enabled state, sensors or control mode restarts only the
+WaterSteer module so its independent models and entities start or stop cleanly.
+House heating keeps running and its settings and controller behavior are
+unchanged. Changing the Ohmigo Active/Bypass relay reloads the whole integration.
+
+The same options can be edited in the sidebar panel: PumpSteer's options under
+**Settings → Sensors & Connections** and WaterSteer's under **Settings → WaterSteer**
+(administrators only). See [Dashboard Setup](DASHBOARD#built-in-sidebar-panel).
 
 Go to **Settings → Devices & Services → PumpSteer → Configure** to access these options.
 
@@ -123,13 +128,19 @@ Go to **Settings → Devices & Services → PumpSteer → Configure** to access 
 | **Enable WaterSteer (hot water optimization)** | Starts a separate advisory planner. It makes no physical DHW service calls. | Off |
 | **Hot water temperature sensor** | Optional tank sensor in °C. With no valid sensor, blocking is never requested. | None |
 | **Hot water production signal** | Optional binary or power entity indicating whether the heat pump is already producing hot water. | None |
+| **Production signal reports only on change** | Off (default): the production signal must report at least every two hours. On: an unchanged value is accepted without an age limit; only for sources that reliably turn unavailable when communication fails. | Off |
 | **Heat pump hygiene program signal** | Optional on/off entity that is on during the heat pump's hygiene cycle. An active or unreliable configured signal prevents blocking. | None |
-| **WaterSteer control mode** | *Heat pump – block only* publishes block requests, plus extra hot water for safety recovery as before. *Heat pump – block and extra hot water* also requests extra hot water for planned cheap charges the heat pump does not start on its own; on many heat pumps this engages the immersion heater. Changing the mode restarts WaterSteer; learning data is kept. *Direct ON/OFF control* plans heating of a plain electric water heater through `binary_sensor.pumpsteer_dhw_heating_requested` (safe state on, independent watchdog required; see the README). | Heat pump – block only |
+| **WaterSteer control mode** | *Heat pump – block only* publishes block requests, plus extra hot water for safety recovery as before. *Heat pump – block and extra hot water* also requests extra hot water for planned cheap charges the heat pump does not start on its own; on many heat pumps this engages the immersion heater. Changing the mode restarts WaterSteer; learning data is kept. *Direct ON/OFF control* plans heating of a plain electric water heater through `binary_sensor.pumpsteer_dhw_heating_requested` (safe state on, independent watchdog required; see the [WaterSteer guide](WATERSTEER#control-modes)). | Heat pump – block only |
+
+{: .warning }
+WaterSteer is experimental and advisory only (Ghost Mode). Read the
+[WaterSteer guide](WATERSTEER), including its safety and responsibility
+information, before connecting any request to real hardware.
 
 Hot water normally reuses the configured today/tomorrow electricity price
 sensors. The current day's list must pass the same completeness and timestamp
-checks as house heating. Internal tank thresholds and confidence limits are
-not ordinary user settings; they do not replace the heat pump's legionella or
+checks as house heating. The tank thresholds (40/45/50/55 °C) and confidence limits are fixed in this
+release and are not user settings; they do not replace the heat pump's legionella or
 other hygiene controls. Advisory requests require an external automation and
 an independent physical block timeout before any real blocking is considered.
 The block request expires after 90 seconds without a successful renewal. This
@@ -188,6 +199,15 @@ unchanged.
 |---|---|
 | Higher | Summer mode activates later (more heating in spring/autumn) |
 | Lower | Summer mode activates earlier |
+
+{: .note }
+17 °C is the **initial value** of the number entity when it is first created; after
+that the entity keeps the value you set. The controller has a separate **fallback** of
+18 °C (`DEFAULT_SUMMER_THRESHOLD` in `settings.py`), used only when the entity value
+cannot be read. The Thermal Outlook sensor reads the threshold from the integration
+options and otherwise uses the same 18 °C fallback, so it does not follow the entity
+value. The difference is known and kept unchanged for 2.4.0; it is listed in the
+[Roadmap](ROADMAP).
 
 ---
 

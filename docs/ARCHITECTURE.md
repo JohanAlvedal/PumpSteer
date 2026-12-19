@@ -399,6 +399,16 @@ require a temperature change and report within two hours.
 No DHW actuator is installed. Physical control and coordination between house
 and hot water optimization remain separate future decisions.
 
+Enabling, disabling or changing WaterSteer's sensors or control mode stops
+and restarts only this coordinator (under a transition lock); the house
+controller is not reloaded. Learning is separated into two models with their
+own storage: `DhwThermalModel` (passive loss and heating rate, 72-hour
+rolling window) and `DhwUsageModel` (draw probability per hour and day type,
+42-day rolling window). Both keep learning while the module runs. The
+adaptive learning principles for future work, and how far the current code
+supports them, are recorded in [Design Decisions](DECISIONS#watersteer-adaptive-learning-principles-2026-12-19).
+User-facing behavior is described in the [WaterSteer guide](WATERSTEER).
+
 Every published decision carries a diagnostics block in the read-only
 `pumpsteer/hot_water/plan` WebSocket answer, never in the recorder. It is
 built from objects the same calculation already made and bound to the
@@ -425,8 +435,9 @@ thermal models, and normal `settings.py` behavior remain stable.
 
 Discovery produces suggestions for explicit user confirmation. The house step
 may use a compatible weather entity's current outdoor temperature as the
-primary source instead of requiring a physical sensor. That future adapter
-must validate values, units and freshness and preserve safe backup/failback
+primary source instead of requiring a physical sensor. The weather source
+itself already exists (`outdoor_source_mode`, see [Configuration](Configuration#outdoor-temperature-source-optional));
+onboarding would only suggest it. It must validate values, units and freshness and preserve safe backup/failback
 behavior without causing unreasonable control jumps. The same weather entity
 may supply forecasts if supported. Optional output setup must not operate
 hardware while configuring. The final step validates the complete selection
@@ -437,7 +448,9 @@ before it is saved; users may add optional capabilities later.
 ## What is Out of Scope
 
 - Machine learning control loops
-- Self-modifying parameters
+- Self-modifying parameters in the house PI controller (WaterSteer's learned
+  tank and usage statistics are explainable model inputs, not self-tuning
+  control parameters)
 - Black-box optimization
 - Any behavior that cannot be explained from its inputs alone
 - Cloud dependencies

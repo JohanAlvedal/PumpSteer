@@ -686,6 +686,83 @@ Home Assistant (for example a light panel on a wall tablet with a dark HA
 theme) without changing their global theme.
 
 
+## WaterSteer safety information and adaptive learning
+
+### Why WaterSteer shows safety information without a confirmation step (2026-12-19)
+
+**Decision:** For 2.4.0, WaterSteer's safety and responsibility information
+is shown as static text in Swedish and English: a card on the WaterSteer tab
+and above the form in Settings → WaterSteer, and the same message in the
+README and the [WaterSteer guide](WATERSTEER). It states that WaterSteer is
+experimental, that faults in software, hardware, sensors, communication and
+external automations can cause unexpected operating conditions, that users
+must check temperature, heat pump and control equipment regularly, that it
+does not replace the heat pump's safety functions, hygiene program or the
+manufacturer's instructions, that it is used at the user's own risk and is
+not an independent safety system, and that Ghost Mode (advisory mode) does no
+physical control itself while external automations can still act on its
+signals.
+
+No confirmation dialog, storage key or mandatory activation step is added
+before 2.4.0; that is a later development stage. The text does not replace
+any safety logic. "Ghost Mode" is the user-facing name for the existing
+advisory mode (`advisory`); no new mode or setting is introduced.
+
+**Reason:** Owner request for the 2.4.0 documentation review, during the
+feature freeze on `develop`.
+
+### WaterSteer adaptive learning principles (2026-12-19)
+
+**Decision:** WaterSteer must keep adapting to the household's current
+conditions. Its models must never be locked permanently to historical
+consumption patterns. These principles govern future learning work:
+
+1. Newer relevant observations gradually get more weight than older ones.
+2. Temporary deviations do not immediately change the whole model.
+3. Persistent changes in household behavior are identified and change the
+   usage profile.
+4. Model confidence can decrease when new observations no longer match what
+   was learned.
+5. High confidence never means that learning stops.
+6. Users normally do not need to reset learning manually when household
+   habits change.
+7. Thermal properties and usage patterns are handled separately, because
+   they can change at different rates.
+8. The absence of detected hot water draws does not automatically mean that
+   the model performs badly.
+9. The absence of detected draws is not proof that no hot water is used.
+10. The model must work for different household types and must not be
+    hard-coded for the developer's own installation.
+
+**Field-test background:** the developer's household is two adults. Normal
+showers with efficient shower heads cause very small temperature changes at
+the tank's upper probe; larger draws, such as a bath, are clearly visible.
+This is not necessarily representative of other households, so draw
+detection sensitivity must not be changed based on this installation alone.
+
+**Status in 2.4.0 (reviewed against `develop`, no learning logic changed):**
+
+| # | Status | What the code does today |
+|---|---|---|
+| 1 | Partly | Hard rolling windows instead of gradual weighting: thermal samples older than 72 h and usage samples older than 42 days are dropped. Inside a window all observations weigh the same. |
+| 2 | Partly | Passive loss uses a duration-weighted median of whole cooling runs, heating rate a median, and usage probabilities are shares of observed days per hour and day type, so a single unusual run or day has limited effect. |
+| 3 | Partly | Persistent changes take over only as old data leaves the window (days for thermal, up to 42 days for usage). There is no explicit change detection. |
+| 4 | Partly | Thermal loss confidence is reduced by a leave-one-out validation of cooling runs and falls when runs leave the 72 h window. Heating confidence counts recent segments only. Usage confidence only measures observed days and never falls on a mismatch. |
+| 5 | Supported | Observations are added every cycle while WaterSteer runs; no confidence level stops learning. |
+| 6 | Largely | No manual reset exists or is needed; the rolling windows replace old data. Changing the tank sensor starts learning over. |
+| 7 | Supported | Thermal and usage models are separate classes with separate storage keys and windows. |
+| 8 | Supported | Usage confidence is based on observed days, not on detected draws, so few draws do not lower it. |
+| 9 | Not yet | Hours without detected draws lower the predicted demand probability. Safety guards (comfort minimum, shadow veto, hold limits) do not depend on usage learning. |
+| 10 | Partly | No installation-specific entities or values are hard-coded; detection thresholds (for example a 1.5 °C drop at 3 °C/h) are generic fixed constants and have not been validated across household types. |
+
+Everything marked *Partly* or *Not yet* is future development and needs its
+own analysis, approval and pull request. Learning must stay explainable from
+its inputs; these principles do not introduce black-box or machine-learning
+control.
+
+**Reason:** Owner decision for the 2.4.0 documentation review, based on the
+real field test.
+
 ## WaterSteer settings, limits, feedback and notifications
 
 ### Approved plan for the next stages (2026-12-17)

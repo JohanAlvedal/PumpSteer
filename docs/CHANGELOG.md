@@ -13,6 +13,88 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Planned as 2.4.0 on 2026-12-20 (not yet released).** When the release is
+approved, this section becomes `## [2.4.0]` together with the version bump.
+
+Draft prepared during the feature freeze on `develop`. The version number in
+`manifest.json` is still `2.3.1-beta.4`; it is bumped only when the release is
+approved. This entry summarizes everything since the last stable release
+**2.3.0**; the 2.3.1 beta entries below have the details.
+
+### Added
+- **WaterSteer** (optional, **experimental**, off by default): an independent,
+  advisory-only domestic hot water planner (Ghost Mode). It learns tank heat
+  loss, heating rate and usage pattern, reads PumpSteer's validated prices and
+  publishes advisory `pumpsteer_dhw_*` entities, a WaterSteer tab with plan
+  and history charts, and decision diagnostics in Settings → Debug. Control
+  modes: *Heat pump – block only* (default), *Heat pump – block and extra hot
+  water* and *Direct ON/OFF control* for plain electric water heaters. It
+  makes no physical service calls. See the
+  [WaterSteer guide](WATERSTEER).
+- **Settings → WaterSteer**: WaterSteer's own settings form with separate save
+  and discard ([#317](https://github.com/JohanAlvedal/PumpSteer/pull/317)).
+- **WaterSteer safety and responsibility information** in Swedish and English
+  in the panel (WaterSteer tab and Settings → WaterSteer), the README and the
+  documentation. Information only; no confirmation step or new setting.
+- **Outdoor temperature source**: own sensors (default), weather only, or a
+  weighted combination; optional **backup outdoor sensor** with failover
+  ([#300](https://github.com/JohanAlvedal/PumpSteer/pull/300)).
+- **Up to three weighted indoor sensors** with automatic reweighting
+  ([#299](https://github.com/JohanAlvedal/PumpSteer/pull/299)).
+- **Guided settings in the panel** (Settings → Sensors & Connections) for all
+  integration options ([#304](https://github.com/JohanAlvedal/PumpSteer/pull/304),
+  [#305](https://github.com/JohanAlvedal/PumpSteer/pull/305)).
+- **Settings → Debug** with **Download debug data** (allowlisted JSON snapshot)
+  ([#308](https://github.com/JohanAlvedal/PumpSteer/pull/308)).
+- Diagnostic-only thermal shadow predictions at 60/120/180 minutes
+  ([#303](https://github.com/JohanAlvedal/PumpSteer/pull/303)).
+
+### Improved
+- Panel menu **PumpSteer | WaterSteer | Settings**; free editing with
+  validation on save, searchable sensor pickers, decimal comma, drafts kept
+  across tabs, weighting explanation with preview.
+- Light/dark and custom theme support, plus a per-panel Auto/Light/Dark choice.
+- Live On/Off controls with pending and failure feedback
+  ([#309](https://github.com/JohanAlvedal/PumpSteer/pull/309)).
+- Hourly weather forecasts are reused for up to five minutes across control and
+  Thermal Outlook ([#316](https://github.com/JohanAlvedal/PumpSteer/pull/316)).
+- The options dialog and the panel detect concurrent edits (`concurrent_change`)
+  instead of overwriting each other.
+
+### Fixed
+- Thermal confidence is judged against the size of the predicted drops
+  ([#298](https://github.com/JohanAlvedal/PumpSteer/pull/298),
+  [#313](https://github.com/JohanAlvedal/PumpSteer/pull/313)).
+- Relay Guard keeps valid writes across report-clock-only updates
+  ([#312](https://github.com/JohanAlvedal/PumpSteer/pull/312)).
+- WaterSteer learning is kept across Home Assistant restarts.
+- The Home Assistant setup and options dialogs are fully translated into
+  Swedish (`sv`); labels for the weather entity and tomorrow's price sensor
+  and two error messages were missing in all languages.
+- The Lovelace example in `other/` no longer refers to entities that are not
+  created.
+
+### Documentation
+- New [WaterSteer guide](WATERSTEER); README, Installation, Configuration,
+  Dashboard, Troubleshooting, Architecture, Roadmap and Design Decisions
+  reviewed against the code. Adaptive learning principles for WaterSteer
+  recorded in Design Decisions.
+
+### Breaking changes
+- **Minimum Home Assistant version raised to 2026.1.0** (`hacs.json`). From
+  2.4.0, PumpSteer prioritizes current Home Assistant versions over older
+  installations. Update Home Assistant before updating PumpSteer. Existing
+  backward-compatibility code is kept.
+
+### Compatibility and upgrade
+- Apart from the Home Assistant minimum, no breaking changes. Existing installations keep their
+  configuration, entity IDs and behavior; new options default to the previous
+  behavior (own outdoor sensor, single indoor sensor, WaterSteer off).
+- Learned data is kept. Thermal confidence may drop after upgrading from 2.3.0
+  because older validation data is judged on the stricter scale.
+- Restart Home Assistant fully after upgrading.
+
+
 ## [2.3.1-beta.4] — WaterSteer control modes (Pre-release)
 
 ### Added
@@ -416,5 +498,5 @@ This allows compatible heat pumps to receive PumpSteer's calculated fake outdoor
 ## [1.x] — Legacy
 
 Version 1.x used heuristic control with ML features and cloud-optional components.
-No longer supported. See the [Installation Guide](INSTALLATION#upgrade-from-1x--2x)
+No longer supported. See the [Installation Guide](INSTALLATION#updating-pumpsteer)
 for migration instructions.

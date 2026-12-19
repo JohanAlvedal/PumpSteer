@@ -1,4 +1,7 @@
 ##### PumpSteer Lovelace Cards ######################################################################################
+# Helper sensors such as sensor.pumpsteer_operating_mode, sensor.pumpsteer_price and
+# sensor.pumpsteer_is_saving are template sensors from other/packages.yaml; install it first.
+# sensor.elpris_spot_avgifter and sensor.temperatur_nu are installation-specific examples.
 
 type: sections
 sections:
@@ -14,7 +17,8 @@ sections:
             entities:
               - entity: sensor.pumpsteer_operating_mode
                 name: Mode
-              - entity: sensor.pumpsteer_price_category
+              # Template sensor from other/packages.yaml ("PumpSteer Price").
+              - entity: sensor.pumpsteer_price
                 name: Price
               - entity: sensor.pumpsteer_is_saving
                 name: Saving
@@ -139,16 +143,6 @@ sections:
           - entity: sensor.elpris_spot_avgifter
             name: Price Now
             secondary_info: last-changed
-          - type: conditional
-            conditions:
-              - entity: sensor.pumpsteer_minutes_until_expensive
-                state_not: unknown
-              - entity: sensor.pumpsteer_minutes_until_expensive
-                state_not: unavailable
-            row:
-              entity: sensor.pumpsteer_minutes_until_expensive
-              name: Minutes to expensive
-              icon: mdi:chart-bell-curve
           - type: attribute
             entity: sensor.pumpsteer
             attribute: last_updated
