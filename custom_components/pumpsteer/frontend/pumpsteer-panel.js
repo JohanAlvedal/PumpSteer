@@ -482,7 +482,7 @@ const TEXT = {
     modes: {
       normal: "Normal", braking: "Bromsar", pre_braking: "Förbromsar", brake_hold: "Håller broms",
       preheating: "Förvärmer", precool: "Förkyler", summer_mode: "Sommarläge", holiday: "Semester",
-      safe_mode: "Säkert läge", error: "Fel",
+      starting: "Startar", safe_mode: "Säkert läge", error: "Fel",
     },
   },
   en: {
@@ -924,7 +924,7 @@ const TEXT = {
     modes: {
       normal: "Normal", braking: "Braking", pre_braking: "Pre-braking", brake_hold: "Holding brake",
       preheating: "Preheating", precool: "Precooling", summer_mode: "Summer mode", holiday: "Holiday",
-      safe_mode: "Safe mode", error: "Error",
+      starting: "Starting", safe_mode: "Safe mode", error: "Error",
     },
   },
 };
@@ -935,7 +935,7 @@ const CAT_COLOR = { cheap: "var(--ps-cheap)", normal: "var(--ps-neutral)", expen
 const MODE_COLOR = {
   braking: "var(--ps-warn)", pre_braking: "var(--ps-warn)", brake_hold: "var(--ps-warn)", precool: "var(--ps-warn)",
   preheating: "var(--ps-info)", normal: "var(--ps-ok)", holiday: "var(--ps-violet)",
-  summer_mode: "var(--ps-neutral)", safe_mode: "var(--ps-error)", error: "var(--ps-error)",
+  summer_mode: "var(--ps-neutral)", starting: "var(--ps-neutral)", safe_mode: "var(--ps-error)", error: "var(--ps-error)",
 };
 const SAVE_COLOR = "var(--ps-ok)";
 // Readable text in a semantic color: darkened toward the theme's text color in
@@ -3837,6 +3837,10 @@ class PumpSteerPanel extends HTMLElement {
           : `Outdoor is above the summer threshold – the real outdoor temperature is passed through.`;
       case "holiday":
         return sv ? `Semesterläge: lägre måltemperatur, annars samma prislogik.` : `Holiday mode: lower target, otherwise the same price logic.`;
+      case "starting":
+        return sv
+          ? "Väntar på att Home Assistant och temperaturkällorna ska stabiliseras. Ingen styrsignal skickas."
+          : "Waiting for Home Assistant and the temperature sources to settle. No control signal is sent.";
       case "safe_mode":
       case "error":
         return sv

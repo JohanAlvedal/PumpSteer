@@ -10,12 +10,14 @@ THERMAL_SHADOW_HORIZONS: Final = (60, 120, 180)
 THERMAL_SHADOW_TOLERANCE_MINUTES: Final[int] = 2
 
 # === TEMPERATURE INPUT QUALIFICATION ===
-# After a Home Assistant start, temperature inputs must report after the start
-# event so that unmarked cached values (e.g. RestoreSensor) are not trusted.
-# Change-only sensors may stay silent for hours, so the requirement is released
-# after this grace period and the current non-restored value is used.
-# Not applied on integration reload while HA is running (sources are live).
-STARTUP_REPORT_GRACE_MINUTES: Final[int] = 5
+# Wait for source integrations to settle after HA has started. After the
+# window, use current non-restored inputs even if they report only on changes.
+# Not applied on integration reload while HA is running.
+STARTUP_REPORT_GRACE_MINUTES: Final[int] = 1
+STARTUP_RETRY_SECONDS: Final[int] = 15
+# Accept ordinary sensor noise within a single control cycle. Source identity,
+# validity and configuration must still match; a larger change invalidates it.
+TEMPERATURE_UPDATE_TOLERANCE_C: Final[float] = 0.1
 
 # === FAKE TEMPERATURE LIMITS ===
 MIN_FAKE_TEMP: Final[float] = -20.0

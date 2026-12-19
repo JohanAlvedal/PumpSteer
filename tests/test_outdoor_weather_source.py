@@ -365,3 +365,43 @@ def test_config_flow_allows_weather_only_without_own_sensor(request):
     assert flow._validate_entities(
         {**weather_only, "outdoor_source_mode": "weighted"}
     ) == {"real_outdoor_entity": "required"}
+
+
+@pytest.mark.parametrize("lost", [WEATHER, "sensor.outdoor"])
+def test_weighted_outdoor_source_loss_even_at_same_temperature(
+    request, monkeypatch, lost
+):
+    controller, states, clock = request.getfixturevalue("control")
+    _weather(states, clock, temp=-3.3)
+    _mode(controller, "weighted", outdoor_sensor_weight=3.0, outdoor_weather_weight=1.0)
+
+    async def forecast():
+        states[lost].state = "unavailable"
+        return []
+
+    monkeypatch.setattr(controller, "_forecast_temps", forecast)
+    asyncio.run(controller.async_update())
+    assert controller.extra_state_attributes["mode"] == MODE_SAFE
+    assert controller.hass.services.calls == []
+    # The next cycle selects the still-valid source normally.
+    asyncio.run(controller.async_update())
+    assert controller.extra_state_attributes["mode"] == MODE_PI
+    assert controller.extra_state_attributes["outdoor_temperature"] == -3.3
+
+
+def test_weighted_weather_small_report_refreshes_control_input(request, monkeypatch):
+    controller, states, clock = request.getfixturevalue("control")
+    _weather(states, clock, temp=-3.3)
+    _mode(controller, "weighted", outdoor_sensor_weight=3.0, outdoor_weather_weight=1.0)
+
+    async def forecast():
+        states[WEATHER].attributes["temperature"] = -3.1
+        return []
+
+    monkeypatch.setattr(controller, "_forecast_temps", forecast)
+    asyncio.run(controller.async_update())
+    assert controller.extra_state_attributes["mode"] == MODE_PI
+    assert controller.extra_state_attributes["outdoor_temperature"] == pytest.approx(
+        -3.25
+    )
+    assert len(controller.hass.services.calls) == 2

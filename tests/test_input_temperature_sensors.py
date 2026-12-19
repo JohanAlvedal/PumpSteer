@@ -91,7 +91,7 @@ def test_start_restore_then_reload_uses_live_values(temperatures, monkeypatch):
     _report(states, clock, restored=True)
     asyncio.run(controller._handle_ha_started(None))
     assert [e.available for e in entities] == [False, False]
-    clock[0] += timedelta(seconds=1)
+    clock[0] += timedelta(minutes=1)
     _report(states, clock)
     asyncio.run(controller.async_update())
     assert [e.native_value for e in entities] == [21.0, -3.3]

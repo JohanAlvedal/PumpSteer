@@ -1,5 +1,34 @@
 # PumpSteer – arbetsstatus
 
+## Startup and temperature-input stability regression
+
+2026-12-19 · `fix/startup-temperature-stability` (PR against `develop`)
+
+- Reproduced the reported false Safe Mode in six cases (0.01–0.05 °C
+  temperature updates during price/forecast awaits or output dispatch) and
+  the premature control start in a seventh test. All seven failed on
+  `develop` before the fix.
+- Wait 60 seconds after HA starts, publishing a distinct `starting` status
+  without output; retry missing temperature inputs every 15 seconds and
+  cancel the retry on qualification or unload. Integration reload while HA
+  is running remains immediate. Current non-restored change-only inputs
+  qualify when the delay ends; restored, invalid and unavailable readings
+  remain rejected.
+- Allow up to 0.1 °C drift from the same valid source mix and refresh the
+  qualified snapshot before control. Reject actual source loss even when a
+  weighted outdoor average would stay unchanged. Log mismatch details at
+  debug level. Keep the existing safety behavior for larger changes,
+  configuration changes, and the Relay Guard's separate Active permission.
+- PI, price/brake/preheat logic, output intervals, watchdog, configuration,
+  and storage keys are unchanged. No version bump, release or production
+  deployment; the planned 2.4.0 release remains a separate decision.
+- Verification: 1404 offline pytest cases passed on Python 3.12; Ruff
+  0.15.8 lint and format, Node syntax and version validation passed. The
+  real-Core probe was updated for the delay but not run; physical equipment
+  and the GitHub Python matrix still require verification.
+- Next decision: review the PR, confirm all CI checks, then owner approval
+  before merging into `develop` or deploying to physical equipment.
+
 ## 2.4.0 final release review
 
 2026-12-19 · `docs/final-release-notes-2.4.0` (PR against `develop`, feature freeze)

@@ -394,8 +394,9 @@ def test_startup_rejects_restored_both_and_fails_over_to_live_backup(temperature
     assert controller.hass.services.calls == []
     assert outdoor_entity.available is False
 
-    # Backup receives a fresh live report while primary remains restored.
-    clock[0] += timedelta(seconds=1)
+    # Backup receives a fresh live report after the startup pause while the
+    # primary remains restored.
+    clock[0] += timedelta(minutes=1)
     states["sensor.indoor"].attributes = {}
     states["sensor.indoor"].last_reported = clock[0]
     states["sensor.outdoor_backup"].attributes = {"unit_of_measurement": "°C"}

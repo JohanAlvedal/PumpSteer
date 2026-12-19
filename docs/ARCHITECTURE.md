@@ -319,7 +319,17 @@ instead of safe passthrough.
 
 ---
 
-## Safe Mode
+## Startup and Safe Mode
+
+After Home Assistant starts, PumpSteer publishes `starting` for 60 seconds
+without sending a control output. It then uses qualified current non-restored
+temperature readings, retrying every 15 seconds until both inputs are available.
+Reloading PumpSteer while HA is running does not impose this delay.
+
+During calculation, changes of at most 0.1 °C in the same qualified source mix
+do not cause Safe Mode. The snapshot is refreshed before the control decision;
+output validation still rejects invalid sources, source changes and larger
+deviations. The Relay Guard's separate Active permission checks are unchanged.
 
 When required control input is missing or invalid:
 
