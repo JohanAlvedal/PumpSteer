@@ -62,10 +62,19 @@ panel._renderHotWater();
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
 assert.match(panel.shadowRoot.innerHTML, /WaterSteer är avstängt/);
 assert.match(panel.shadowRoot.innerHTML, /data-value="hot_water_settings"/);
+// Static safety information is shown on the tab, also while WaterSteer is off.
+assert.match(panel.shadowRoot.innerHTML, /data-hw-safety/);
+assert.match(panel.shadowRoot.innerHTML, /Säkerhet och ansvar/);
+assert.match(panel.shadowRoot.innerHTML, /eget ansvar/);
+assert.match(panel.shadowRoot.innerHTML, /Ghost Mode/);
 panel._view = "hot_water_settings";
 panel._lastSig = null;
 panel._renderHotWaterSettings();
 assert.match(panel.shadowRoot.innerHTML, /Aktivera WaterSteer/);
+// The same notice precedes the settings form; it adds no input or button.
+assert.match(panel.shadowRoot.innerHTML, /data-hw-safety/);
+assert.ok(panel.shadowRoot.innerHTML.indexOf("data-hw-safety") < panel.shadowRoot.innerHTML.indexOf("Aktivera WaterSteer"));
+assert.doesNotMatch(panel.shadowRoot.innerHTML.match(/<section class="card safety-note"[\s\S]*?<\/section>/)[0], /<input|<button|<select/);
 assert.match(panel.shadowRoot.innerHTML, /data-scope="hot_water"/);
 assert.doesNotMatch(panel.shadowRoot.innerHTML, /ps-source-hot_water_temperature_entity/);
 assert.equal(panel._sourceCandidates("hot_water_temperature_entity")[0].entity_id, "sensor.tank");
@@ -123,3 +132,19 @@ def test_hot_water_tab_and_sensor_selection():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_watersteer_safety_notice_in_both_languages():
+    """The safety notice exists in Swedish and English with the same points."""
+    source = PANEL.read_text(encoding="utf-8")
+    assert source.count("safetyPoints: [") == 2
+    for text in (
+        "Säkerhet och ansvar",
+        "eget ansvar",
+        "inget självständigt säkerhetssystem",
+        "Safety and responsibility",
+        "own risk",
+        "not an independent safety system",
+        "Ghost Mode",
+    ):
+        assert text in source
