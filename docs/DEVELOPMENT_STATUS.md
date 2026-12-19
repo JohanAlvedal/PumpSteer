@@ -1,5 +1,16 @@
 # PumpSteer – arbetsstatus
 
+## 2.4.0 final release review
+
+2026-12-19 · `docs/final-release-notes-2.4.0` (PR against `develop`, feature freeze)
+
+- Breaking-changes review of `develop` (9f4cf27) against `v2.3.0`: only breaking change is the Home Assistant minimum 2026.1.0. Option keys and defaults, entity IDs, unique IDs, `MODE_*` values, existing attributes, storage keys, manifest dependencies and GOS/Modbus are unchanged; `control.py` is unchanged. WebSocket commands are new and panel-only.
+- Behavioral changes added to the changelog: Ohmigo value rounding 0.5 °C → 0.1 °C (5630f54, matches the documented 0.1 °C resolution; hysteresis unchanged), Relay Guard active-source tracking, possibly lower thermal confidence after upgrade, Safe Mode text listing outdoor sources, WaterSteer-only option changes restart only WaterSteer.
+- Final GitHub/HACS release notes in `release-notes/v2.4.0.md` (10 sections; WaterSteer experimental, not verified physical control, savings not measured; not-yet-implemented items listed separately from features).
+- Verification: 1392 pytest, Ruff 0.15.8 check/format, `node --check`, panel and WaterSteer Node checks, Jekyll build, `check_version.py`. Version bump simulated in a scratch worktree (manifest + `PUMPSTEER_VERSION` 2.4.0, `[Unreleased]` → `[2.4.0]`): `check_version.py` and `--tag v2.4.0` pass, wrong tag fails, `test_release_version.py` passes. Discarded; version still `2.3.1-beta.4`.
+- No code, control logic, limits, entity IDs, storage keys or learning data changed. No tag, release or merge to `main`.
+- Next decision: owner approval of the release notes, then the separately approved release sequence (version bump PR → `develop` → `main` → tag `v2.4.0` → publish).
+
 ## 2.4.0 documentation and release review
 
 2026-12-19 · `docs/release-2.4.0` (PR against `develop`, feature freeze)

@@ -74,6 +74,23 @@ approved. This entry summarizes everything since the last stable release
 - The Lovelace example in `other/` no longer refers to entities that are not
   created.
 
+### Behavioral changes
+- **Ohmigo resolution 0.1 °C**: the value written to the Ohmigo number entity
+  is rounded to 0.1 °C instead of 0.5 °C. The 0.2 °C hysteresis and the
+  keepalive interval are unchanged. Writes follow the calculated temperature
+  more closely and can occur somewhat more often. Check that the Ohmigo number
+  entity accepts 0.1 °C steps.
+- **Relay Guard** follows the selected active outdoor source and the configured
+  indoor sensor mix during a write; report-clock-only updates and unrelated
+  standby sensors no longer revoke a valid write
+  ([#312](https://github.com/JohanAlvedal/PumpSteer/pull/312)).
+- **Thermal confidence** may be lower after upgrading, because it is now judged
+  against the size of the predicted drops. Learned data is kept.
+- **Safe Mode status text** lists the outdoor sources when a weather, weighted
+  or backup outdoor configuration is used. The single-sensor text is unchanged.
+- Changing only WaterSteer settings restarts only the WaterSteer module, not
+  the house control.
+
 ### Documentation
 - New [WaterSteer guide](WATERSTEER); README, Installation, Configuration,
   Dashboard, Troubleshooting, Architecture, Roadmap and Design Decisions
@@ -88,11 +105,13 @@ approved. This entry summarizes everything since the last stable release
 
 ### Compatibility and upgrade
 - Apart from the Home Assistant minimum, no breaking changes. Existing installations keep their
-  configuration, entity IDs and behavior; new options default to the previous
+  configuration and entity IDs, and behave as before apart from the
+  behavioral changes above; new options default to the previous
   behavior (own outdoor sensor, single indoor sensor, WaterSteer off).
 - Learned data is kept. Thermal confidence may drop after upgrading from 2.3.0
   because older validation data is judged on the stricter scale.
 - Restart Home Assistant fully after upgrading.
+- Final release notes: `release-notes/v2.4.0.md` in the repository.
 
 
 ## [2.3.1-beta.4] — WaterSteer control modes (Pre-release)
