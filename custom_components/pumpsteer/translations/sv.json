@@ -127,6 +127,9 @@
   },
   "entity": {
     "sensor": {
+      "controller_status": {
+        "name": "Regulatorstatus"
+      },
       "indoor_temperature": {
         "name": "Inomhustemperatur"
       },

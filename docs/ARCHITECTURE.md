@@ -336,13 +336,22 @@ When required control input is missing or invalid:
 - Missing indoor/outdoor temperature enters safe mode
 - Missing or unusable price-list data also currently enters safe mode
 - If real outdoor temperature is available, it is passed through unchanged
+  (subject to normal output intervals). An interrupted calculation before
+  dispatch re-reads outdoor sources and may send only the qualified real
+  temperature. A partially dispatched cycle is never reauthorized.
+  Safe mode reports the physical receiver state as unverified.
 - If the outdoor sensor itself is unavailable, the PumpSteer sensor becomes unavailable
 - Controller memory (PI integral, brake and preheat ramps) is held for up to 30 minutes
   since the last regular output, so a brief sensor dropout, a restart or the price-list
   rollover at midnight does not restart braking from zero. The PI clock restarts so the
   outage is never integrated. After a longer outage, or a large clock jump, PI and both
-  ramps are reset as before. The `controller_state` attribute shows `held` or `reset`
-- `status` contains the specific failure reason
+  ramps are reset as before. The `controller_state` attribute shows `held` or `reset`.
+  Extra restore data persists the PI integral, preheat ramp and last aggressiveness
+  as well as brake history. A matching last regular snapshot can recover legacy
+  diagnostic values when upgrading, but missing history cannot be reconstructed.
+- `status` contains the specific failure reason. The independent
+  `sensor.pumpsteer_controller_status` publishes `starting`, `safe_mode`,
+  `error` or the regular operating mode even if the numeric output is unavailable.
 - Safe mode resolves automatically when valid data returns
 
 ---

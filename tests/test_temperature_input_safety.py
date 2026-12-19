@@ -287,8 +287,16 @@ def test_loss_or_changed_input_during_calculation_aborts(
         prices if stage == "prices" else forecast,
     )
     asyncio.run(sensor.async_update())
-    assert sensor.hass.services.calls == []
-    assert sensor.state is None
+    if value == "-10":
+        assert sensor.state == -10.0
+        assert [call[2]["value"] for call in sensor.hass.services.calls] == [
+            -10.0,
+            -10.0,
+        ]
+    else:
+        assert sensor.hass.services.calls == []
+        assert sensor.state is None
+    assert sensor.extra_state_attributes["mode"] == MODE_SAFE
     assert sensor.extra_state_attributes["temperature_input_status"] == "interrupted"
     assert sensor.extra_state_attributes["receiver_state"] == "unverified"
 
@@ -613,3 +621,39 @@ def test_startup_retry_is_cancelled_on_unload(control, monkeypatch):
     clock[0] += timedelta(minutes=1)
     asyncio.run(callback(clock[0]))
     assert sensor.hass.services.calls == []
+
+
+def test_indoor_loss_before_dispatch_uses_live_outdoor_fallback(control, monkeypatch):
+    sensor, states, _ = control
+
+    async def forecast():
+        states["sensor.indoor"].state = "unavailable"
+        return []
+
+    monkeypatch.setattr(sensor, "_forecast_temps", forecast)
+    asyncio.run(sensor.async_update())
+    assert sensor.extra_state_attributes["mode"] == MODE_SAFE
+    assert sensor.state == -3.3
+    assert len(sensor.hass.services.calls) == 2
+    assert sensor.hass.services.calls[0][2]["value"] == -3.3
+    assert sensor.hass.services.calls[1][2]["value"] == -3.3
+
+
+def test_controller_status_survives_unavailable_temperature(control):
+    from custom_components.pumpsteer import sensor as sensor_module
+
+    sensor, states, _ = control
+    status = sensor_module.PumpSteerControllerStatusSensor(sensor)
+    status.hass = sensor.hass
+    status.async_write_ha_state = lambda: None
+    asyncio.run(status.async_added_to_hass())
+    states["sensor.outdoor"].state = "unavailable"
+    asyncio.run(sensor.async_update())
+    assert sensor.available is False
+    assert status.available is True
+    assert status.native_value == MODE_SAFE
+    assert status.extra_state_attributes["receiver_state"] == "unverified"
+    states["sensor.outdoor"].state = "-3.3"
+    asyncio.run(sensor.async_update())
+    assert status.native_value == MODE_PI
+    assert "receiver_state" not in status.extra_state_attributes

@@ -52,6 +52,16 @@ class PIController:
         self._last_error = 0.0
         _LOGGER.debug("PIController reset")
 
+    @property
+    def integral(self) -> float:
+        """Return the accumulated PI correction for restart persistence."""
+        return self._integral
+
+    def restore_integral(self, integral: float) -> None:
+        """Restore a validated correction without integrating downtime."""
+        self._integral = integral
+        self._last_time = None
+
     def restart_clock(self, now: datetime) -> None:
         """Keep the integral but restart the time base.
 

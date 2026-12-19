@@ -382,8 +382,9 @@ def test_weighted_outdoor_source_loss_even_at_same_temperature(
     monkeypatch.setattr(controller, "_forecast_temps", forecast)
     asyncio.run(controller.async_update())
     assert controller.extra_state_attributes["mode"] == MODE_SAFE
-    assert controller.hass.services.calls == []
-    # The next cycle selects the still-valid source normally.
+    assert controller.state == -3.3
+    assert [call[2]["value"] for call in controller.hass.services.calls] == [-3.3, -3.3]
+    # The next cycle regulates normally using the still-valid source.
     asyncio.run(controller.async_update())
     assert controller.extra_state_attributes["mode"] == MODE_PI
     assert controller.extra_state_attributes["outdoor_temperature"] == -3.3

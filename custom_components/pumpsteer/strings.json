@@ -141,6 +141,9 @@
   },
   "entity": {
     "sensor": {
+      "controller_status": {
+        "name": "Controller status"
+      },
       "indoor_temperature": {
         "name": "Indoor temperature"
       },

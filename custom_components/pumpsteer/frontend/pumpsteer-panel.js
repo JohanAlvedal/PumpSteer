@@ -3144,6 +3144,9 @@ class PumpSteerPanel extends HTMLElement {
       price_plan: { total_slots: plan.length, included_slots: pricePlan },
       thermal_shadow: shadowSummary,
       entities: {
+        controller_status: snapshotEntity("controller_status", [
+          "status", "receiver_state", "controller_state", "temperature_input_status", "outdoor_temperature",
+        ]),
         indoor,
         outdoor: snapshotEntity("outdoor"),
         outlook: snapshotEntity("outlook", outlookKeys),
@@ -3334,7 +3337,7 @@ class PumpSteerPanel extends HTMLElement {
   _renderDebug() {
     const t = this._t;
     const ctrl = this._state("control");
-    const attrs = ctrl?.attributes || {};
+    const attrs = this._controlAttributes(ctrl);
     const hotWaterOn = this._hotWaterChartsOn();
     // Reuses the hot water tab's WebSocket call and its refresh limits.
     if (hotWaterOn) this._loadHotWaterPlan();
@@ -3344,7 +3347,7 @@ class PumpSteerPanel extends HTMLElement {
     if (signature === this._lastSig) return;
     this._lastSig = signature;
     const entries = [
-      { title: t.debugLive, keys: ["mode", "status", "last_updated", "last_error", "fallback_active", "physical_output_active", "reason_codes", "input_reasons", "constraints"] },
+      { title: t.debugLive, keys: ["mode", "status", "last_updated", "last_error", "receiver_state", "controller_state", "temperature_input_status", "fallback_active", "physical_output_active", "reason_codes", "input_reasons", "constraints"] },
       { title: t.debugInputs, keys: ["indoor_temperature", "outdoor_temperature", "target_temperature", "fake_outdoor_temperature", "current_price", "current_price_unit", "price_category", "price_offset_c", "p30", "p80", "brake_factor", "preheat_boost_c", "comfort_floor_c"] },
       { title: t.debugThermal, keys: ["thermal_k", "thermal_model_valid", "thermal_confidence", "thermal_confidence_percent", "thermal_fit_rmse_c_per_hour", "thermal_prediction_mae_c", "thermal_learning_sessions", "thermal_validated_sessions", "thermal_learning_reason", "thermal_shadow_predictions"] },
     ];
@@ -3556,6 +3559,16 @@ class PumpSteerPanel extends HTMLElement {
 
     const raw = section("raw", t.raw, `<pre class="debug-raw">${esc(JSON.stringify(d, null, 2))}</pre>`);
     return decisionCard + chainCard + controlCard + priceCard + learningCard + marginCard + inputsCard + safetyCard + raw;
+  }
+
+  _controlAttributes(ctrl) {
+    const attrs = ctrl?.attributes || {};
+    const status = this._state("controller_status");
+    if (num(ctrl?.state) !== null && attrs.mode) return attrs;
+    if (status?.state && !["unknown", "unavailable"].includes(status.state)) {
+      return { ...(status.attributes || {}), mode: status.state };
+    }
+    return { ...attrs, mode: attrs.mode || "error" };
   }
 
   _state(key) {
@@ -4651,8 +4664,8 @@ class PumpSteerPanel extends HTMLElement {
     if (this._confirm && this.shadowRoot.querySelector(".modal")) return; // keep the open dialog intact
     this._lastSig = sig;
 
-    const a = ctrl.attributes || {};
-    const mode = a.mode || "normal";
+    const a = this._controlAttributes(ctrl);
+    const mode = a.mode;
     const color = MODE_COLOR[mode] || MODE_COLOR.normal;
     const fake = num(ctrl.state);
     const out = num(a.outdoor_temperature);
