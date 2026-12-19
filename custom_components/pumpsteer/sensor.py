@@ -2,6 +2,7 @@ import asyncio
 import logging
 import math
 from datetime import datetime, timedelta, timezone
+from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
 import homeassistant.util.dt as dt_util
@@ -109,6 +110,13 @@ MODE_PI = "normal"
 MODE_HOLIDAY = "holiday"
 MODE_ERROR = "error"
 MODE_SAFE = "safe_mode"
+
+
+class _TemperatureValidation(Enum):
+    VALID = "valid"
+    UPDATED = "updated"
+    INVALID = "invalid"
+
 
 _RESTORE_BRAKE_RAMP = "brake_ramp"
 _RESTORE_BRAKE_LAST_T = "brake_last_t"
@@ -1200,20 +1208,28 @@ class PumpSteerSensor(RestoreEntity):
         self._input_temperatures = {}
         self._input_temperature_attributes = {}
 
-    def _temperature_inputs_match(self, cfg, expected, *, refresh=False) -> bool:
-        """Validate one snapshot, optionally refreshing it before calculation."""
+    def _validate_temperature_inputs(
+        self, cfg, expected, *, refresh=False
+    ) -> _TemperatureValidation:
+        """Distinguish source invalidation from movement of qualified readings.
+
+        Before control is calculated, refresh valid values without using an
+        obsolete snapshot. During dispatch, numeric movement can invalidate a
+        pending command without invalidating the controller's inputs.
+        """
         current_cfg = self._cfg()
         if self._temperature_unloaded or current_cfg != cfg:
             _LOGGER.debug(
                 "Temperature validation interrupted by unload or options change"
             )
-            return False
+            return _TemperatureValidation.INVALID
         cutoff = self._temperature_cutoff()
 
         refreshed = {}
+        updated = False
         for key, value in expected.items():
             if value is None:
-                return False
+                return _TemperatureValidation.INVALID
             if key == "indoor_temp_entity":
                 reading = read_indoor_temperature(self.hass, current_cfg, cutoff)
                 current_val = reading.temperature
@@ -1222,7 +1238,7 @@ class PumpSteerSensor(RestoreEntity):
                     and reading.source_identity != self._indoor_source_identity
                 ):
                     _LOGGER.debug("Temperature validation: indoor source mix changed")
-                    return False
+                    return _TemperatureValidation.INVALID
             elif (
                 key == OUTDOOR_PRIMARY_KEY and outdoor_mode(cfg) != OUTDOOR_MODE_SENSOR
             ):
@@ -1239,7 +1255,7 @@ class PumpSteerSensor(RestoreEntity):
                     cfg.get(WEATHER_ENTITY_KEY) in identity and weather is None
                 ):
                     _LOGGER.debug("Temperature validation: outdoor source lost")
-                    return False
+                    return _TemperatureValidation.INVALID
                 current_val = combine_outdoor_temperature(
                     outdoor_mode(cfg),
                     pair,
@@ -1252,7 +1268,7 @@ class PumpSteerSensor(RestoreEntity):
             ):
                 active = self._outdoor_active_entity
                 if active is None:
-                    return False
+                    return _TemperatureValidation.INVALID
                 current_val = (
                     read_backup_temperature(self.hass, active, cutoff)
                     if active == cfg.get(OUTDOOR_BACKUP_KEY)
@@ -1260,7 +1276,12 @@ class PumpSteerSensor(RestoreEntity):
                 )
             else:
                 current_val = get_temperature(self.hass, cfg.get(key), cutoff)
-            if current_val is None or not math.isclose(
+            if current_val is None:
+                _LOGGER.debug(
+                    "Temperature validation: %s is unavailable or invalid", key
+                )
+                return _TemperatureValidation.INVALID
+            if not math.isclose(
                 current_val,
                 value,
                 rel_tol=0.0,
@@ -1272,11 +1293,16 @@ class PumpSteerSensor(RestoreEntity):
                     value,
                     current_val,
                 )
-                return False
+                # Finish validating every input: a numeric change must not
+                # hide a simultaneous invalid reading or source change.
+                updated = True
             refreshed[key] = current_val
         if refresh:
             expected.update(refreshed)
-        return True
+            return _TemperatureValidation.VALID
+        return (
+            _TemperatureValidation.UPDATED if updated else _TemperatureValidation.VALID
+        )
 
     def _read_outdoor(self, cfg, cutoff, *, recheck=False):
         """Read and track the currently qualified outdoor sources."""
@@ -1334,14 +1360,19 @@ class PumpSteerSensor(RestoreEntity):
     async def _push_validated_temperature(self, fake_temp, cfg, expected) -> None:
         if not cfg.get("ohmigo_entity") and not cfg.get("modbus_service"):
             return
-        interrupted = False
+        validation = _TemperatureValidation.VALID
 
         def check():
-            nonlocal interrupted
-            interrupted = interrupted or not self._temperature_inputs_match(
-                cfg, expected
-            )
-            return not interrupted
+            nonlocal validation
+            current = self._validate_temperature_inputs(cfg, expected)
+            # Never revive an invalidated command, even if a reading returns
+            # to its old value. Continue checking for hard invalidation after
+            # numeric drift so that real source loss still enters Safe Mode.
+            if current is _TemperatureValidation.INVALID:
+                validation = current
+            elif validation is _TemperatureValidation.VALID:
+                validation = current
+            return validation is _TemperatureValidation.VALID
 
         if check():
             self._ohmigo_last_push = await async_push_ohmigo(
@@ -1352,8 +1383,20 @@ class PumpSteerSensor(RestoreEntity):
                 temperature_check=check,
                 active_outdoor=self._outdoor_active_entity,
             )
-        if not check():
+        check()
+        if validation is _TemperatureValidation.INVALID:
             await self._temperature_interrupted(cfg)
+        elif validation is _TemperatureValidation.UPDATED:
+            # The calculation used qualified inputs. Keep its mode, numeric
+            # value and PI/ramp history, but do not claim a verified receiver
+            # or retry an obsolete setpoint during this dispatch.
+            self._attributes["temperature_input_status"] = "updated_during_dispatch"
+            self._attributes["receiver_state"] = "unverified"
+            if self._attributes.get("mode") != MODE_SAFE:
+                self._attributes["status"] = "temperature_updated_during_dispatch"
+            _LOGGER.debug(
+                "Temperature updated during dispatch; next calculation will use live inputs"
+            )
 
     def _update_brake_ramp(
         self,
@@ -1612,9 +1655,17 @@ class PumpSteerSensor(RestoreEntity):
         )
 
         expected = {"indoor_temp_entity": indoor, "real_outdoor_entity": outdoor}
-        if not self._temperature_inputs_match(cfg, expected):
+        if (
+            self._validate_temperature_inputs(cfg, expected, refresh=True)
+            is _TemperatureValidation.INVALID
+        ):
             await self._temperature_interrupted(cfg, before_dispatch=True)
             return
+        indoor = expected["indoor_temp_entity"]
+        outdoor = expected["real_outdoor_entity"]
+        self._input_temperatures.update(
+            indoor_temperature=indoor, outdoor_temperature=outdoor
+        )
 
         if not prices:
             self._thermal_model.record_temp(now, indoor)
@@ -1669,7 +1720,10 @@ class PumpSteerSensor(RestoreEntity):
             except Exception as _err:
                 _LOGGER.debug("ThermalOutlook computation failed: %s", _err)
 
-        if not self._temperature_inputs_match(cfg, expected, refresh=True):
+        if (
+            self._validate_temperature_inputs(cfg, expected, refresh=True)
+            is _TemperatureValidation.INVALID
+        ):
             await self._temperature_interrupted(cfg, before_dispatch=True)
             return
         indoor = expected["indoor_temp_entity"]

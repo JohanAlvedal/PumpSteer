@@ -92,9 +92,10 @@ approved. This entry summarizes everything since the last stable release
   or backup outdoor configuration is used. The single-sensor text is unchanged.
 - **Startup stability:** wait 60 seconds after Home Assistant starts (no
   temperature output), retry missing temperature inputs every 15 seconds, and
-  tolerate ordinary changes of up to 0.1 °C in the qualified control snapshot.
-  Invalid or lost sources still block the affected write. Reloading PumpSteer
-  while HA is running remains immediate.
+  refresh valid temperature reports before calculation. A change above 0.1 °C
+  during physical dispatch still blocks pending stale writes without sending
+  the controller into Safe Mode; invalid/lost sources still trigger the
+  safety path. Reloading PumpSteer while HA is running remains immediate.
 - Changing only WaterSteer settings restarts only the WaterSteer module, not
   the house control.
 

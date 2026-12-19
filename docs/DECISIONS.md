@@ -288,13 +288,32 @@ This separation also explains why `safe_mode` alone does not disable Relay Guard
 PumpSteer may still be forwarding the real outdoor temperature through the same physical
 Active path.
 
+### Why numeric temperature movement does not enter Safe Mode
+
+**Decision:** Distinguish invalid source/configuration state from a changed
+numeric reading from the same qualified sources. Refresh valid readings before
+calculation; retain the 0.1 °C tolerance for an already calculated physical
+command. Beyond that tolerance, pending stale writes are blocked, but the
+completed calculation remains available and the receiver state is unverified.
+The next calculation uses new readings. Invalidated writes cannot revive;
+actual invalidation remains sticky even after a numeric change.
+
+**Reasoning:** A normal sensor report during a blocking service call is not a
+sensor failure. Treating every numeric mismatch as Safe Mode discarded valid
+control/price attributes once per output cycle and interrupted preheating.
+Keeping receiver authorization separate preserves the existing Relay Guard
+protection. A calculated virtual temperature does not prove a physical write
+or an Active relay renewal.
+
 ### Why short safe-mode outages keep controller memory
 
 **Decision:** Safe mode freezes the PI integral and the brake/preheat ramps for up to
 30 minutes after the last regular output instead of resetting them on entry. The age is
 checked both while safe mode lasts and when regular control resumes. Restored brake state
 after a restart follows the same rule, using the persisted time of the last regular
-output.
+output. Restoring PI memory does not reconstruct the previous error: the first
+derivative calculation establishes a new baseline, then normal derivative
+behavior resumes. The default Kd is zero.
 
 **Reasoning:** Safe mode is entered for causes that are usually brief: a sensor that
 drops out for seconds, the wait for fresh reports after a restart, or a price list that

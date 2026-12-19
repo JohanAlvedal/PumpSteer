@@ -74,6 +74,7 @@ async def main():
     calls = []
     applied = [None]
     fail = [False]
+    report_during_write = [None]
 
     async def number(call):
         await asyncio.sleep(0)  # real awaited HA handler boundary
@@ -82,6 +83,11 @@ async def main():
         applied[0] = call.data["value"]
         calls.append("number_applied")
         hass.states.async_set("number.receiver", str(applied[0]))
+        if report_during_write[0] is not None:
+            hass.states.async_set(
+                "sensor.indoor", report_during_write[0], {"unit_of_measurement": "°C"}
+            )
+            await asyncio.sleep(0)
 
     async def active(call):
         assert applied[0] is not None
@@ -138,6 +144,32 @@ async def main():
         await hass.async_block_till_done()
         assert calls == before + ["number_applied", "ACTIVE"]
         result["scenarios"].append("next_successful_write_requalifies")
+
+        # A normal numeric report occurs in the real awaited number handler.
+        # It must not hide the calculated mode or reauthorize an old ACTIVE.
+        hass.states.async_set("switch.relay", "off")
+        before = list(calls)
+        sensor._ohmigo_last_push = None
+        report_during_write[0] = "21.2"
+        await sensor.async_update()
+        await hass.async_block_till_done()
+        assert calls == before + ["number_applied"], calls
+        assert sensor.state is not None
+        assert sensor.extra_state_attributes["mode"] == "normal"
+        assert (
+            sensor.extra_state_attributes["temperature_input_status"]
+            == "updated_during_dispatch"
+        )
+        assert sensor.extra_state_attributes["receiver_state"] == "unverified"
+        result["scenarios"].append("valid_report_during_write_keeps_mode_no_old_ACTIVE")
+
+        report_during_write[0] = None
+        sensor._ohmigo_last_push = None
+        await sensor.async_update()
+        await hass.async_block_till_done()
+        assert calls == before + ["number_applied", "number_applied", "ACTIVE"], calls
+        assert sensor.extra_state_attributes["indoor_temperature"] == 21.2
+        result["scenarios"].append("next_clean_write_uses_new_temperature")
         result["calls"] = calls
         result["physical_ack_verified"] = False
         print(json.dumps(result, indent=2))

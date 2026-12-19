@@ -519,6 +519,36 @@ def test_pi_all_zero_gains_no_crash():
     assert result.offset == 0.0
 
 
+def test_restored_integral_suppresses_only_first_derivative_step():
+    import pytest
+    from custom_components.pumpsteer.control import PIController
+
+    pi = PIController()
+    now = now_utc()
+    pi.restore_integral(-3.0)
+    # A safe-mode clock restart before inputs return must not create a kick.
+    pi.restart_clock(now)
+
+    def compute(indoor, timestamp):
+        return pi.compute(
+            target_temp=21.0,
+            indoor_temp=indoor,
+            outdoor_temp=4.0,
+            aggressiveness=1.0,
+            update_time=timestamp,
+            kp=2.4,
+            ki=0.0,
+            kd=2.0,
+        )
+
+    first = compute(20.5, now + timedelta(minutes=1))
+    assert first.offset == pytest.approx(1.8)
+    assert first.i_term == -3.0
+    second = compute(20.3, now + timedelta(minutes=2))
+    assert second.offset == pytest.approx(0.92)
+    assert second.i_term == -3.0
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # 9. Safe mode + available
 # ═════════════════════════════════════════════════════════════════════════════

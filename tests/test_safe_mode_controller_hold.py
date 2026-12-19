@@ -269,13 +269,19 @@ def test_normal_day_still_uses_today_and_tomorrow():
     assert sensor._current_price == pytest.approx(1.48)
 
 
-def test_short_restart_keeps_integral_and_preheat_memory(ctl, monkeypatch):
+@pytest.mark.parametrize(
+    ("kd", "indoor", "ki"), [(0.0, "21.0", PID_KI), (2.0, "20.5", 0.0)]
+)
+def test_short_restart_keeps_integral_and_preheat_memory(
+    ctl, monkeypatch, kd, indoor, ki
+):
     """Recreate a restart with a large learned PI correction."""
     from custom_components.pumpsteer.sensor import PumpSteerSensor
     from homeassistant.helpers import restore_state
 
     old, states, clock = ctl
-    states["sensor.indoor"].state = "21.0"
+    old._config_entry.options.update(pid_kd=kd, pid_ki=ki)
+    states["sensor.indoor"].state = indoor
     asyncio.run(old.async_update())
     old._pi._integral = -5.8
     asyncio.run(old.async_update())
