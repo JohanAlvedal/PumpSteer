@@ -13,7 +13,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [2.4.0] — Planned for 2026-12-20 (not yet released)
+**Planned as 2.4.0 on 2026-12-20 (not yet released).** When the release is
+approved, this section becomes `## [2.4.0]` together with the version bump.
 
 Draft prepared during the feature freeze on `develop`. The version number in
 `manifest.json` is still `2.3.1-beta.4`; it is bumped only when the release is
