@@ -280,6 +280,11 @@ A complete Lovelace dashboard layout including:
 - Price vs P30/P80 chart (mini-graph-card)
 - Full ApexCharts card: braking factor vs price vs P80 over 24h
 
+The glance, status and chart cards use the helper template sensors from
+[`packages.yaml`](#packagesyaml); install that package first. Minutes until the next
+expensive period come from the `minutes_until_expensive` attribute on
+`sensor.pumpsteer`.
+
 Copy individual cards from this file into your own dashboard via the
 **Raw Configuration Editor**.
 
