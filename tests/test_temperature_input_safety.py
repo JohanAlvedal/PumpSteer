@@ -267,10 +267,8 @@ def test_before_ha_start_sends_nothing(control):
 
 
 @pytest.mark.parametrize("stage", ["prices", "forecast"])
-@pytest.mark.parametrize("value", ["unavailable", "unknown", "nan", "-10"])
-def test_loss_or_changed_input_during_calculation_aborts(
-    control, monkeypatch, stage, value
-):
+@pytest.mark.parametrize("value", ["unavailable", "unknown", "nan"])
+def test_invalid_input_during_calculation_aborts(control, monkeypatch, stage, value):
     sensor, states, _ = control
 
     async def prices(cfg, now):
@@ -287,18 +285,45 @@ def test_loss_or_changed_input_during_calculation_aborts(
         prices if stage == "prices" else forecast,
     )
     asyncio.run(sensor.async_update())
-    if value == "-10":
-        assert sensor.state == -10.0
-        assert [call[2]["value"] for call in sensor.hass.services.calls] == [
-            -10.0,
-            -10.0,
-        ]
-    else:
-        assert sensor.hass.services.calls == []
-        assert sensor.state is None
+    assert sensor.hass.services.calls == []
+    assert sensor.state is None
     assert sensor.extra_state_attributes["mode"] == MODE_SAFE
     assert sensor.extra_state_attributes["temperature_input_status"] == "interrupted"
     assert sensor.extra_state_attributes["receiver_state"] == "unverified"
+
+
+@pytest.mark.parametrize("stage", ["prices", "forecast"])
+def test_large_qualified_change_before_calculation_never_sends_stale_temperature(
+    control, monkeypatch, stage
+):
+    """Retain stale-command protection without treating valid data as missing."""
+    sensor, states, _ = control
+
+    async def prices(cfg, now):
+        states["sensor.outdoor"].state = "-10"
+        return [], [], 60, 0
+
+    async def forecast():
+        states["sensor.outdoor"].state = "-10"
+        return []
+
+    monkeypatch.setattr(
+        sensor,
+        "_get_prices" if stage == "prices" else "_forecast_temps",
+        prices if stage == "prices" else forecast,
+    )
+    asyncio.run(sensor.async_update())
+    assert sensor.state == -10.0
+    assert [call[2]["value"] for call in sensor.hass.services.calls] == [-10.0, -10.0]
+    assert sensor.extra_state_attributes["outdoor_temperature"] == -10.0
+    if stage == "prices":
+        # Missing price data still triggers real outdoor passthrough.
+        assert sensor.extra_state_attributes["mode"] == MODE_SAFE
+        assert "No price data" in sensor.extra_state_attributes["status"]
+        assert sensor.extra_state_attributes["receiver_state"] == "unverified"
+    else:
+        assert sensor.extra_state_attributes["mode"] == MODE_PI
+        assert sensor.extra_state_attributes["status"] == "ok"
 
 
 def test_loss_between_gos_and_ohmigo_blocks_second_write(control):
@@ -657,3 +682,216 @@ def test_controller_status_survives_unavailable_temperature(control):
     asyncio.run(sensor.async_update())
     assert status.native_value == MODE_PI
     assert "receiver_state" not in status.extra_state_attributes
+
+
+@pytest.mark.parametrize("stage", ["prices", "forecast", "generic", "number"])
+@pytest.mark.parametrize("source", ["indoor", "outdoor"])
+def test_valid_weighted_report_keeps_controller_available(
+    control, monkeypatch, stage, source
+):
+    """A legitimate report can exceed 0.1 C without any source disappearing."""
+    from custom_components.pumpsteer import sensor as sensor_module
+
+    sensor, states, clock = control
+    cfg = sensor._config_entry.options
+    cfg.update(
+        indoor_temp_entity_2="sensor.room2",
+        indoor_temp_weight_1=3,
+        indoor_temp_weight_2=1,
+        outdoor_source_mode="weighted",
+        outdoor_sensor_weight=3,
+        outdoor_weather_weight=1,
+        weather_entity="weather.example",
+        ohmigo_interval_minutes=3,
+    )
+    states["sensor.indoor"].state = "21.61"
+    states["sensor.room2"] = SimpleNamespace(state="20.78", attributes={})
+    states["weather.example"] = SimpleNamespace(
+        state="rainy",
+        attributes={"temperature": -3.3, "temperature_unit": "°C"},
+        last_reported=clock[0],
+    )
+    original_prices = sensor._get_prices
+    original_dispatch = sensor.hass.services.async_call
+    status = sensor_module.PumpSteerControllerStatusSensor(sensor)
+    status.hass = sensor.hass
+    status.async_write_ha_state = lambda: None
+    asyncio.run(status.async_added_to_hass())
+
+    def report():
+        # Both changes move the weighted average by 0.12 C.
+        states[f"sensor.{source}"].state = "21.77" if source == "indoor" else "-3.14"
+
+    async def prices(cfg, now):
+        if stage == "prices":
+            report()
+        return await original_prices(cfg, now)
+
+    async def forecast():
+        if stage == "forecast":
+            report()
+        return []
+
+    async def dispatch(domain, service, data, blocking=False):
+        await original_dispatch(domain, service, data, blocking)
+        if (stage == "generic" and domain == "test_output") or (
+            stage == "number" and domain == "number"
+        ):
+            report()
+
+    monkeypatch.setattr(sensor, "_get_prices", prices)
+    monkeypatch.setattr(sensor, "_forecast_temps", forecast)
+    monkeypatch.setattr(sensor.hass.services, "async_call", dispatch)
+    asyncio.run(sensor.async_update())
+    attrs = sensor.extra_state_attributes
+    assert sensor.available
+    assert attrs["mode"] == MODE_PI
+    assert status.native_value == MODE_PI
+    assert attrs["price_category"] == "normal"
+    if stage in ("prices", "forecast"):
+        assert attrs[f"{source}_temperature"] == pytest.approx(
+            21.5225 if source == "indoor" else -3.18
+        )
+        assert len(sensor.hass.services.calls) == 2
+        assert attrs["status"] == "ok"
+    else:
+        expected_calls = 1 if stage == "generic" else 2
+        assert len(sensor.hass.services.calls) == expected_calls
+        assert attrs["temperature_input_status"] == "updated_during_dispatch"
+        assert attrs["receiver_state"] == "unverified"
+        assert status.extra_state_attributes["receiver_state"] == "unverified"
+        # The published calculation remains the qualified snapshot, not an
+        # assertion that the receiver accepted a fresh value.
+        assert attrs[f"{source}_temperature"] == pytest.approx(
+            21.4025 if source == "indoor" else -3.3
+        )
+    clock[0] += timedelta(seconds=30)
+    asyncio.run(sensor.async_update())
+    assert sensor.available
+    assert sensor.extra_state_attributes["mode"] == MODE_PI
+    assert sensor.extra_state_attributes[f"{source}_temperature"] == pytest.approx(
+        21.5225 if source == "indoor" else -3.18
+    )
+
+
+def test_drift_does_not_hide_simultaneous_invalid_outdoor(control):
+    sensor, states, _ = control
+    calls = sensor.hass.services.calls
+
+    async def dispatch(domain, service, data, blocking=False):
+        calls.append((domain, service, data))
+        states["sensor.indoor"].state = "21.2"
+        states["sensor.outdoor"].state = "unavailable"
+
+    sensor.hass.services.async_call = dispatch
+    asyncio.run(sensor.async_update())
+    assert len(calls) == 1
+    assert sensor.state is None
+    assert sensor.extra_state_attributes["mode"] == MODE_SAFE
+    assert sensor.extra_state_attributes["temperature_input_status"] == "interrupted"
+
+
+def test_repeated_preheat_reports_during_three_minute_pushes(control, monkeypatch):
+    """Recreate repeated normal-price preheat dropouts at the Ohmigo cadence."""
+    sensor, states, clock = control
+    cfg = sensor._config_entry.options
+    cfg.update(aggressiveness=3, ohmigo_interval_minutes=3)
+    cfg.pop("modbus_service")
+    states["sensor.indoor"].state = "21.0"
+
+    async def prices(cfg, now):
+        return [1.0] * 24, ["normal"] * 3 + ["expensive"] * 21, 60, 0
+
+    async def forecast():
+        return [0.0] * 6
+
+    original = sensor.hass.services.async_call
+
+    async def dispatch(domain, service, data, blocking=False):
+        await original(domain, service, data, blocking)
+        value = float(states["sensor.indoor"].state)
+        states["sensor.indoor"].state = "21.15" if value == 21.0 else "21.0"
+
+    monkeypatch.setattr(sensor, "_get_prices", prices)
+    monkeypatch.setattr(sensor, "_forecast_temps", forecast)
+    monkeypatch.setattr(sensor.hass.services, "async_call", dispatch)
+    for _ in range(25):
+        asyncio.run(sensor.async_update())
+        assert sensor.available
+        assert sensor.extra_state_attributes["mode"] == "preheating"
+        assert sensor.extra_state_attributes["price_category"] == "normal"
+        clock[0] += timedelta(seconds=30)
+    assert len(sensor.hass.services.calls) == 5
+    assert sensor._preheat_ramp > 0.0
+
+
+def test_deferred_command_cannot_revive_and_later_loss_still_enters_safe_mode(
+    control, monkeypatch
+):
+    """Distinguish a latched value change from a subsequently invalid source."""
+    from custom_components.pumpsteer import sensor as sensor_module
+
+    sensor, states, _ = control
+
+    async def dispatch(hass, config_entry, value, previous, *, temperature_check, **_):
+        assert temperature_check()
+        states["sensor.indoor"].state = "21.2"
+        assert not temperature_check()
+        states["sensor.indoor"].state = "21"
+        assert not temperature_check()  # A returned value is not a new grant.
+        states["sensor.outdoor"].state = "unavailable"
+        assert not temperature_check()
+        states["sensor.outdoor"].state = "-3.3"
+        assert not temperature_check()  # A true dropout remains latched.
+        return previous
+
+    monkeypatch.setattr(sensor_module, "async_push_ohmigo", dispatch)
+    asyncio.run(sensor.async_update())
+    assert sensor.state is None
+    assert sensor.extra_state_attributes["mode"] == MODE_SAFE
+    assert sensor.extra_state_attributes["temperature_input_status"] == "interrupted"
+    assert sensor.hass.services.calls == []
+
+
+def test_new_indoor_value_below_comfort_floor_prevents_brake(control, monkeypatch):
+    sensor, states, _ = control
+    sensor._config_entry.options["aggressiveness"] = 3
+    states["sensor.indoor"].state = "19.6"
+
+    async def prices(cfg, now):
+        return [1.0] * 24, ["expensive"] * 24, 60, 0
+
+    async def forecast():
+        states["sensor.indoor"].state = "19.4"
+        return []
+
+    monkeypatch.setattr(sensor, "_get_prices", prices)
+    monkeypatch.setattr(sensor, "_forecast_temps", forecast)
+    asyncio.run(sensor.async_update())
+    attrs = sensor.extra_state_attributes
+    assert attrs["mode"] == MODE_PI
+    assert attrs["indoor_temperature"] == 19.4
+    assert attrs["comfort_floor_c"] == 19.5
+    assert attrs["brake_factor"] == 0
+    assert sensor.state < -3.3  # PI supplies heat rather than applying a brake.
+
+
+def test_valid_outdoor_report_during_safe_passthrough_stays_safe(control):
+    sensor, states, _ = control
+    states["sensor.indoor"].state = "unavailable"
+    calls = sensor.hass.services.calls
+
+    async def dispatch(domain, service, data, blocking=False):
+        calls.append((domain, service, data))
+        states["sensor.outdoor"].state = "-3.1"
+
+    sensor.hass.services.async_call = dispatch
+    asyncio.run(sensor.async_update())
+    assert len(calls) == 1
+    assert calls[0][2]["value"] == -3.3
+    assert sensor.state == -3.3
+    attrs = sensor.extra_state_attributes
+    assert attrs["mode"] == MODE_SAFE
+    assert "Missing sensors" in attrs["status"]
+    assert attrs["receiver_state"] == "unverified"
+    assert attrs["temperature_input_status"] == "updated_during_dispatch"

@@ -43,7 +43,7 @@ class PIController:
     def __init__(self) -> None:
         self._integral: float = 0.0
         self._last_time: Optional[datetime] = None
-        self._last_error: float = 0.0
+        self._last_error: Optional[float] = 0.0
 
     def reset(self, now: datetime) -> None:
         """Reset controller state (on mode switch or safe mode entry)."""
@@ -61,6 +61,9 @@ class PIController:
         """Restore a validated correction without integrating downtime."""
         self._integral = integral
         self._last_time = None
+        # The previous error is not known after process restart. Establish the
+        # derivative baseline from the first qualified control calculation.
+        self._last_error = None
 
     def restart_clock(self, now: datetime) -> None:
         """Keep the integral but restart the time base.
@@ -108,7 +111,7 @@ class PIController:
         i_term = self._integral
 
         d_term = 0.0
-        if kd > 0 and dt_minutes > 0:
+        if kd > 0 and dt_minutes > 0 and self._last_error is not None:
             d_term = kd * (error - self._last_error) / dt_minutes
         self._last_error = error
 

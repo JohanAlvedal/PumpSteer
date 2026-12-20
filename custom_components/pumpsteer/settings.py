@@ -15,8 +15,9 @@ THERMAL_SHADOW_TOLERANCE_MINUTES: Final[int] = 2
 # Not applied on integration reload while HA is running.
 STARTUP_REPORT_GRACE_MINUTES: Final[int] = 1
 STARTUP_RETRY_SECONDS: Final[int] = 15
-# Accept ordinary sensor noise within a single control cycle. Source identity,
-# validity and configuration must still match; a larger change invalidates it.
+# Maximum drift permitted for an already calculated physical command.
+# Larger valid changes defer stale commands, not the controller itself.
+# Source identity, validity and configuration are checked independently.
 TEMPERATURE_UPDATE_TOLERANCE_C: Final[float] = 0.1
 
 # === FAKE TEMPERATURE LIMITS ===

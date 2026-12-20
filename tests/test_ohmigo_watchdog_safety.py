@@ -662,3 +662,34 @@ def test_report_clock_cannot_hide_or_undo_interruption(rig, monkeypatch, change)
         allowed = True
         listeners[0](SimpleNamespace(data={"old_state": old, "new_state": live}))
         assert not valid()
+
+
+def test_valid_report_during_number_write_preserves_controller_but_not_old_active_grant(
+    rig,
+):
+    sensor, states, clock, manager, receiver = rig
+    original = sensor.hass.services.async_call
+
+    async def dispatch(domain, service, data, blocking=False):
+        await original(domain, service, data, blocking)
+        if domain == "number":
+            states["sensor.indoor"].state = "21.2"
+
+    async def scenario():
+        sensor.hass.services.async_call = dispatch
+        await update(sensor, manager)
+        assert [call[0] for call in receiver.calls] == ["number"]
+        assert not receiver.active
+        assert sensor.state is not None
+        assert sensor.extra_state_attributes["mode"] == "normal"
+        assert sensor.extra_state_attributes["receiver_state"] == "unverified"
+        await manager.async_check("periodic")
+        assert not receiver.active
+
+        sensor.hass.services.async_call = original
+        clock[0] += timedelta(minutes=5)
+        await update(sensor, manager)
+        assert receiver.active
+        assert sensor.extra_state_attributes["indoor_temperature"] == 21.2
+
+    asyncio.run(scenario())
